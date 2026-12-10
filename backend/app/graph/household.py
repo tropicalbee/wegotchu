@@ -36,7 +36,8 @@ async def build_household(actor, seed: Seed, seed_dir: Path, embedder: Embedder)
                 "depends_on_id": today_ids.get(edge.depends_on_uid),
             }
         )
-    people = [p.model_dump() for p in household.people]
+    # seq keeps the household.yaml order so flat views list people the same way.
+    people = [{**p.model_dump(), "seq": i} for i, p in enumerate(household.people)]
     places = [p.model_dump() for p in household.locations]
     travel = []
     for edge in household.travel:

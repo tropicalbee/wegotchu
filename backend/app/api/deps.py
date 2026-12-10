@@ -59,8 +59,6 @@ def get_record(state: AppState, run_id: str) -> RunRecord:
 async def current_member(
     request: Request, authorization: str | None = Header(default=None)
 ) -> Member:
-    if request.url.path == "/auth/join":
-        return None  # type: ignore[return-value]
     state = get_state(request)
     parts = authorization.split() if authorization else []
     if len(parts) != 2 or parts[0].lower() != "bearer":

@@ -25,6 +25,11 @@ def test_household_graph_edges_and_ledger(tmp_path):
             counts = await build_household(actor, load_seed(SEED), SEED, HashEmbedder())
             assert counts["Person"] == 5 and counts["Location"] == 5
             assert counts["TRAVEL"] == 12
+            seqs = await actor.read(
+                "MATCH (p:Person) RETURN p.id AS id, p.seq AS seq ORDER BY p.seq"
+            )
+            assert [row["id"] for row in seqs] == [p.id for p in load_seed(SEED).household.people]
+            assert [row["seq"] for row in seqs] == list(range(5))
             pickup = await actor.read(
                 "MATCH (c:Commitment)-[:FOR]->(p:Person), "
                 "(c)-[r:REQUIRES]->(d:Person) WHERE c.uid = $uid "

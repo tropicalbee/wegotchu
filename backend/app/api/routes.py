@@ -18,6 +18,7 @@ from icalendar import Calendar
 from pydantic import BaseModel, Field
 
 from ..agents.coordinator import RunContext, run_graph
+from ..agents.disruption import has_words
 from ..agents.graph_builder import confirm, propose
 from ..auth.tokens import InvalidInvite
 from ..graph.actor import ReadOnlyViolation
@@ -48,6 +49,8 @@ QUERY_ROW_CAP = 50
 SEED_DIR_NAME = "seed"
 
 router = APIRouter(dependencies=[Depends(current_member)])
+# Only joining a household works without a member token.
+public_router = APIRouter()
 
 
 class RunBody(BaseModel):
@@ -107,7 +110,7 @@ def _require_self(request: Request, person_id: str) -> None:
 # ---- household -------------------------------------------------------------------------
 
 
-@router.post("/auth/join")
+@public_router.post("/auth/join")
 async def auth_join(body: JoinBody, request: Request):
     now = time.monotonic()
     key = request.client.host if request.client else "unknown"
@@ -219,14 +222,23 @@ async def import_ics(request: Request):
     if any(row["owner_id"] != person_id for row in existing):
         raise HTTPException(status_code=422, detail="calendar ids belong to another person")
     locations = await state.household.read("MATCH (l:Location) RETURN l.id AS id, l.name AS name")
-    location_ids = {loc["name"]: loc["id"] for loc in locations}
+    location_ids = {}
+    for loc in locations:
+        location_ids[str(loc["id"]).casefold()] = loc["id"]
+    for loc in locations:
+        location_ids.setdefault(str(loc["name"]).casefold(), loc["id"])
+    unknown_locations: list[str] = []
     vectors = state.embedder.embed([record.title for record in records]) if records else []
     rows = []
     for record, vector in zip(records, vectors, strict=True):
         row = asdict(record)
         row.update(start=record.start.isoformat(), end=record.end.isoformat(), embedding=vector)
-        row["location_id"] = location_ids.get(record.location_name, "import-" + uuid4().hex)
-        location_ids[record.location_name] = row["location_id"]
+        key = (record.location_name or "").casefold()
+        if key not in location_ids:
+            location_ids[key] = "import-" + uuid4().hex
+            if record.location_name:
+                unknown_locations.append(record.location_name)
+        row["location_id"] = location_ids[key]
         rows.append(row)
     imports_dir = state.settings.imports_dir
     if not imports_dir.is_absolute():
@@ -270,7 +282,11 @@ async def import_ics(request: Request):
                 ),
             ]
         )
-    return {"imported": len(rows) - len(existing), "updated": len(existing)}
+    return {
+        "imported": len(rows) - len(existing),
+        "updated": len(existing),
+        "unknown_locations": unknown_locations,
+    }
 
 
 EDGE_QUERIES = {
@@ -502,6 +518,11 @@ async def start_run(body: RunBody, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    if not has_words(body.text):
+        raise HTTPException(
+            status_code=422,
+            detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
+        )
     record = RunRecord(run_id=uuid4().hex)
     state.runs[record.run_id] = record
     task = asyncio.create_task(_execute(state, record, body.text, body.mode, llm_factory))

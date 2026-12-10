@@ -30,7 +30,10 @@ def test_builder_import_and_privacy(tmp_path):
             ) as client:
                 await use_member(app, client, "emma")
                 calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-                for expected in ({"imported": 2, "updated": 0}, {"imported": 0, "updated": 2}):
+                for expected in (
+                    {"imported": 2, "updated": 0, "unknown_locations": []},
+                    {"imported": 0, "updated": 2, "unknown_locations": []},
+                ):
                     response = await client.post(
                         "/household/import-ics",
                         data={"person_id": "emma"},
@@ -91,6 +94,57 @@ def test_builder_import_and_privacy(tmp_path):
                         "/builder/confirm", json={"person_id": "sarah", "proposal_ids": ["p999"]}
                     )
                 ).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_import_matches_existing_locations_and_reports_unknown(tmp_path):
+    def event(uid, hour, location):
+        return (
+            f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20261215T{hour:02d}0000Z\r\n"
+            f"DTEND:20261215T{hour + 1:02d}0000Z\r\nSUMMARY:{uid}\r\nLOCATION:{location}\r\n"
+            "END:VEVENT\r\n"
+        )
+
+    calendar = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+        + event("loc-one", 9, "school")
+        + event("loc-two", 11, "Beach")
+        + "END:VCALENDAR\r\n"
+    ).encode()
+
+    async def scenario():
+        app = create_app(
+            Settings(
+                data_dir=tmp_path / "data",
+                imports_dir=tmp_path / "imports",
+                embeddings="mock",
+                llm_provider="mock",
+                _env_file=None,
+            )
+        )
+        async with app.router.lifespan_context(app):
+            state = app.state.wegotchu
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                await use_member(app, client, "emma")
+                response = await client.post(
+                    "/household/import-ics",
+                    data={"person_id": "emma"},
+                    files={"file": ("events.ics", calendar)},
+                )
+                assert response.status_code == 200, response.text
+                assert response.json()["unknown_locations"] == ["Beach"]
+                rows = await state.household.read(
+                    "MATCH (c:Commitment)-[:AT]->(l:Location) WHERE c.uid STARTS WITH 'loc-' "
+                    "RETURN c.uid AS uid, l.id AS id ORDER BY c.uid"
+                )
+                assert rows[0] == {"uid": "loc-one", "id": "school"}
+                assert rows[1]["id"].startswith("import-")
+                assert await state.household.read(
+                    "MATCH (l:Location) WHERE toLower(l.name) = 'school' RETURN l.id AS id"
+                ) == [{"id": "school"}]
 
     asyncio.run(scenario())
 

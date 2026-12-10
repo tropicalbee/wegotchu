@@ -107,6 +107,30 @@ def test_person_rejects_private_text_leak_and_foreign_flexibility(
     asyncio.run(run())
 
 
+def test_person_rejects_reworded_private_text_but_allows_plain_offer(
+    household_store, seed_dir, tmp_path
+):
+    async def run():
+        llm = ScriptedLLM(
+            {
+                "decision": "COUNTER",
+                "public_text": "The appointment the clinic offered is available earlier.",
+            }
+        )
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            with pytest.raises(LLMOutputError, match="disclosed private text"):
+                await agent.handle(request())
+            llm.result = {"decision": "COUNTER", "public_text": "I can move to 16:30."}
+            reply = await agent.handle(request())
+            assert reply.public_text == "I can move to 16:30."
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())
+
+
 def test_person_private_read_rejects_write(household_store, seed_dir, tmp_path):
     async def run():
         agent, private, household = await make_agent(

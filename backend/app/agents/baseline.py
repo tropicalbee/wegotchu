@@ -1,10 +1,8 @@
 """Baseline mode: an LLM sees only a flat calendar and picks who covers the break."""
 
 from datetime import date, datetime
-from pathlib import Path
 from uuid import uuid4
 
-import yaml
 from pydantic import BaseModel, ConfigDict
 
 from ..llm.client import load_prompt
@@ -101,9 +99,10 @@ def _extra_travel(subgraph, change: PlanChange) -> int:
 async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)) -> RunResult:
     run_id = uuid4().hex
     rows = await load_day_rows(ctx.household, day)
-    seed_path = Path(__file__).resolve().parents[3] / "seed" / "household.yaml"
-    people = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["people"]
-    person_order = {person["id"]: index for index, person in enumerate(people)}
+    ordered = await ctx.household.read(
+        "MATCH (p:Person) WHERE p.seq IS NOT NULL RETURN p.id AS id ORDER BY p.seq"
+    )
+    person_order = {row["id"]: index for index, row in enumerate(ordered)}
     flat = flat_calendar_text(rows, person_order=person_order)
     match = await match_disruption(ctx.household, ctx.embedder, ctx.llm, text, day=day)
     change = match.change

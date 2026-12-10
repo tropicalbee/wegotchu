@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .api.deps import AppState
-from .api.routes import register_errors, router
+from .api.routes import public_router, register_errors, router
 from .auth.tokens import AuthStore
 from .config import Settings
 from .embed.embedder import get_embedder
@@ -86,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.wegotchu = None
 
     app = FastAPI(title="wegotchu", lifespan=lifespan)
+    app.include_router(public_router)
     app.include_router(router)
     register_errors(app)
 

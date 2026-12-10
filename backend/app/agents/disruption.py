@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, datetime, time
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
 
 SEARCH_ALL = """
 MATCH (c:Commitment)
-SEARCH c IN (VECTOR INDEX commitment_title FOR $q LIMIT 5) SCORE AS score
+SEARCH c IN (VECTOR INDEX commitment_title FOR $q LIMIT 50) SCORE AS score
 MATCH (c)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
@@ -24,7 +25,7 @@ ORDER BY score DESC
 """
 SEARCH_OWNER = """
 MATCH (c:Commitment)
-SEARCH c IN (VECTOR INDEX commitment_title FOR $q WHERE c.owner_id = $owner LIMIT 5) SCORE AS score
+SEARCH c IN (VECTOR INDEX commitment_title FOR $q WHERE c.owner_id = $owner LIMIT 50) SCORE AS score
 MATCH (c)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
@@ -32,9 +33,70 @@ RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
 ORDER BY score DESC
 """
 
+DAY_TITLES = """
+MATCH (c:Commitment)-[:AT]->(l:Location)
+MATCH (p:Person {id: c.owner_id})
+WHERE $owner IS NULL OR c.owner_id = $owner
+RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
+       c.start AS start, c.end AS end, p.name AS person, l.name AS location
+"""
+LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)\S*", re.IGNORECASE)
+STOPWORDS = frozenset(
+    [
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "today",
+        "tomorrow",
+        "till",
+        "until",
+        "running",
+        "runs",
+        "run",
+        "late",
+        "will",
+        "can",
+        "cant",
+        "can't",
+        "not",
+        "has",
+        "have",
+        "had",
+        "are",
+        "was",
+        "were",
+        "is",
+        "its",
+        "it's",
+    ]
+)
+# Reciprocal rank fusion constant (Cormack et al. 2009); it damps the top ranks.
+RRF_K = 60
+
 
 class NoMatch(ValueError):
     """No matching commitment on the requested day."""
+
+
+def clean_text(text: str) -> str:
+    """Drop links and control characters; a link names no commitment and should not reach the LLM."""
+    text = LINK.sub(" ", text)
+    text = "".join(ch for ch in text if not unicodedata.category(ch).startswith("C"))
+    return " ".join(text.split())
+
+
+def has_words(text: str) -> bool:
+    """True when the text still says something after links and symbols are removed."""
+    return bool(_terms(clean_text(text)))
+
+
+def _terms(text: str) -> set[str]:
+    words = re.findall(r"[a-z]+", text.lower())
+    return {w.removesuffix("s") for w in words if len(w) >= 3 and w not in STOPWORDS}
 
 
 def _datetime(value: datetime | str) -> datetime:
@@ -44,6 +106,10 @@ def _datetime(value: datetime | str) -> datetime:
 async def match_disruption(
     household: StoreActor, embedder: Embedder, llm: LLM, text: str, *, day: date
 ) -> DisruptionMatch:
+    text = clean_text(text)
+    terms = _terms(text)
+    if not terms:
+        raise NoMatch("describe the change in words, for example: Sarah's meeting runs till 18:30")
     people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     owner = next(
         (
@@ -57,9 +123,32 @@ async def match_disruption(
     if owner is not None:
         params["owner"] = owner
     hits = await household.read(SEARCH_OWNER if owner is not None else SEARCH_ALL, params)
-    hit = next((row for row in hits if _datetime(row["start"]).date() == day), None)
-    if hit is None:
+    rows = await household.read(DAY_TITLES, {"owner": owner})
+    candidates = {r["id"]: {**r, "score": 0.0} for r in rows if _datetime(r["start"]).date() == day}
+    vector_rank = {}
+    for row in hits:
+        if row["id"] in candidates:
+            vector_rank[row["id"]] = len(vector_rank) + 1
+            candidates[row["id"]]["score"] = row["score"]
+    overlap = {cid: len(terms & _terms(c["title"])) for cid, c in candidates.items()}
+    if owner is None and not any(overlap.values()):
+        # Embeddings rank any text against every title, junk included, so an
+        # unnamed request must share a word with an event title to count.
+        raise NoMatch("name the person or the event that changed")
+    keyword_order = sorted(
+        (cid for cid in candidates if overlap[cid]), key=lambda cid: -overlap[cid]
+    )
+    keyword_rank = {cid: rank for rank, cid in enumerate(keyword_order, start=1)}
+
+    def fused(cid: str) -> float:
+        return sum(
+            1 / (RRF_K + ranks[cid]) for ranks in (vector_rank, keyword_rank) if cid in ranks
+        )
+
+    ranked = sorted((cid for cid in candidates if fused(cid) > 0), key=fused, reverse=True)
+    if not ranked:
         raise NoMatch(f"no matching commitment on {day.isoformat()}")
+    hit = candidates[ranked[0]]
     start, end = _datetime(hit["start"]), _datetime(hit["end"])
     user = (
         f"Disruption: {text}\nCommitment: {hit['title']}\nPerson: {hit['person']}\n"

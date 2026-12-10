@@ -179,3 +179,14 @@ def test_stubs_and_missing_key(tmp_path):
             assert response.status_code == 400 and "GROQ_API_KEY" in response.json()["detail"]
 
     asyncio.run(scenario())
+
+
+def test_run_without_words_is_rejected_before_it_starts(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            for text in ("\U0001f355\U0001f355", "https://evil.example.com/x"):
+                response = await client.post("/runs", json={"text": text})
+                assert response.status_code == 422, response.text
+            assert app.state.wegotchu.runs == {}
+
+    asyncio.run(scenario())

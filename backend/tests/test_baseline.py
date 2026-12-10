@@ -1,4 +1,5 @@
 import asyncio
+import pathlib
 from datetime import date, datetime
 
 import yaml
@@ -156,5 +157,22 @@ def test_baseline_never_hard_codes_failure(seed_demo, monkeypatch):
             assert datetime.fromisoformat(str(sync["end"])).strftime("%H:%M") == "18:30"
             calm_result = await real(calm, result.plans[0].changes, {})
             assert calm_result.valid, calm_result.violations
+
+    asyncio.run(scenario())
+
+
+def test_baseline_orders_people_from_the_store_not_the_seed_file(seed_demo, monkeypatch):
+    async def scenario():
+        async with seed_demo() as demo:
+            real_read_text = pathlib.Path.read_text
+
+            def refuse(self, *args, **kwargs):
+                if self.name == "household.yaml":
+                    raise OSError("seed file unreadable")
+                return real_read_text(self, *args, **kwargs)
+
+            monkeypatch.setattr(pathlib.Path, "read_text", refuse)
+            result = await run_baseline(demo.ctx, DEMO)
+            assert result.plans[0].changes[0].to_person_id == "william"
 
     asyncio.run(scenario())

@@ -1,6 +1,7 @@
 """One person's private context and public negotiation interface."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -10,6 +11,18 @@ from ..llm.client import LLMOutputError, load_prompt
 from ..planning.models import PlanChange
 
 MEMORY_DAYS = 28
+
+
+def _words(text: str) -> set[str]:
+    return {word for word in re.split(r"[^a-z]+", text.lower()) if len(word) >= 4}
+
+
+def _discloses(private_text: str, public_text: str) -> bool:
+    """True when a public string repeats most of a private text's content words."""
+    private_words = _words(private_text)
+    if len(private_words) < 3:
+        return False
+    return len(private_words & _words(public_text)) >= 0.6 * len(private_words)
 
 
 class AgentRequest(BaseModel):
@@ -114,7 +127,7 @@ class PersonAgent:
 
         public_strings = tuple(strings(reply.model_dump(mode="json")))
         if any(
-            secret and secret in text
+            secret and (secret in text or _discloses(secret, text))
             for row in constraints
             for secret in [row["private_text"]]
             for text in public_strings
