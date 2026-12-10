@@ -1,0 +1,10 @@
+person_id: sarah
+constraints:
+  - commitment_uid: sarah-meeting@wegotchu
+    flexibility: fixed
+    alternatives: []
+    private_text: The meeting cannot be moved.
+preferences:
+  - {id: sarah-pref-1, text: Prefers advance notice for changes., weight: 1}
+limits:
+  - {id: sarah-limit-1, text: Cannot leave a fixed work meeting early., kind: availability}

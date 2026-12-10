@@ -1,0 +1,10 @@
+person_id: priya
+constraints:
+  - commitment_uid: priya-gym@wegotchu
+    flexibility: droppable
+    alternatives: []
+    private_text: Gym can be skipped when needed.
+preferences:
+  - {id: priya-pref-1, text: Prefers to keep her gym routine., weight: 1}
+limits:
+  - {id: priya-limit-1, text: Max 1 extra pickup per week., kind: pickup_frequency}

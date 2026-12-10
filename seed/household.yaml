@@ -1,0 +1,37 @@
+date: 2026-12-15
+timezone: Asia/Kolkata
+people:
+  - {id: sarah, name: Sarah, role: mom, has_agent: true, can_drive: true, is_dependent: false}
+  - {id: dev, name: Dev, role: dad, has_agent: true, can_drive: true, is_dependent: false}
+  - {id: mia, name: Mia, role: daughter, has_agent: false, can_drive: false, is_dependent: true}
+  - {id: rosa, name: Rosa, role: Dev's mother, has_agent: true, can_drive: false, is_dependent: false}
+  - {id: priya, name: Priya, role: Sarah's sister, has_agent: true, can_drive: true, is_dependent: false}
+locations:
+  - {id: home, name: Home}
+  - {id: office, name: Office}
+  - {id: school, name: School}
+  - {id: clinic, name: Clinic}
+  - {id: gym, name: Gym}
+travel:
+  - {from: office, to: school, minutes: 35}
+  - {from: office, to: clinic, minutes: 30}
+  - {from: school, to: clinic, minutes: 10}
+  - {from: home, to: school, minutes: 15}
+  - {from: home, to: clinic, minutes: 15}
+  - {from: gym, to: school, minutes: 20}
+cares_for:
+  - {from: sarah, to: mia}
+  - {from: dev, to: mia}
+  - {from: dev, to: rosa}
+ledger:
+  - {from: priya, to: sarah, date: 2026-11-23, cost: 2}
+  - {from: priya, to: dev, date: 2026-12-01, cost: 2}
+  - {from: priya, to: sarah, date: 2026-12-08, cost: 2}
+  - {from: sarah, to: dev, date: 2026-12-10, cost: 2}
+  - {from: dev, to: sarah, date: 2026-10-20, cost: 2}
+relationships:
+  - {type: FOR, commitment_uid: mia-pickup@wegotchu, person_id: mia}
+  - {type: REQUIRES, commitment_uid: mia-pickup@wegotchu, capability: driver, person_id: sarah}
+  - {type: FOR, commitment_uid: rosa-appointment@wegotchu, person_id: rosa}
+  - {type: REQUIRES, commitment_uid: rosa-appointment@wegotchu, capability: driver, person_id: dev}
+  - {type: DEPENDS_ON, commitment_uid: rosa-appointment@wegotchu, depends_on_uid: rosa-ride@wegotchu}
