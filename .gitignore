@@ -1,0 +1,17 @@
+.env
+imports/
+exports/
+**/.relate.lock
+**/.relate.writer
+.scratch/
+.tools/
+AGENTS.md
+CLAUDE.md
+docs/
+.claude/
+.ruff_cache/
+__pycache__/
+*.pyc
+backend/.venv/
+.pytest_cache/
+.cache/
