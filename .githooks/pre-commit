@@ -1,0 +1,11 @@
+#!/bin/sh
+# Block a commit when gitleaks finds a secret in the staged changes.
+# Enable once per clone: git config core.hooksPath .githooks
+root=$(git rev-parse --show-toplevel)
+gitleaks="$root/.tools/gitleaks/gitleaks.exe"
+[ -x "$gitleaks" ] || gitleaks="$root/.tools/gitleaks/gitleaks"
+if [ ! -x "$gitleaks" ]; then
+  echo "pre-commit: gitleaks not found in .tools/gitleaks/; run powershell -File .githooks/install-gitleaks.ps1" >&2
+  exit 1
+fi
+exec "$gitleaks" git --pre-commit --staged --redact --no-banner "$root"
