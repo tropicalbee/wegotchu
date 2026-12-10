@@ -8,7 +8,8 @@ import pytest
 from backend.app.agents.advocate import DependentAdvocate
 from backend.app.agents.person import AgentReply, AgentRequest, PersonAgent
 from backend.app.graph.actor import ReadOnlyViolation, StoreActor
-from backend.app.graph.private import build_private
+from backend.app.graph.private import PrivateStore, build_private
+from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
 from backend.app.llm.client import CallLog, LLMOutputError
 from backend.app.llm.mock import MockLLM
@@ -37,7 +38,9 @@ def request():
 
 async def make_agent(household_store, seed_dir, tmp_path, llm):
     household = await household_store()
-    private = StoreActor(tmp_path / "ellie-private")
+    private = PrivateStore(
+        StoreActor(tmp_path / "ellie-private"), "ellie", KeyRing(tmp_path / "keys")
+    )
     try:
         await private.start()
         await build_private(private, load_seed(seed_dir).private["ellie"])

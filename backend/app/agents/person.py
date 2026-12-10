@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..config import MAX_LIMITS, MAX_MEMORIES, MAX_PREFERENCES, RELEVANT_WINDOW_MINUTES
 from ..llm.client import LLMOutputError, load_prompt
 from ..planning.models import PlanChange
 
@@ -23,6 +24,30 @@ def _discloses(private_text: str, public_text: str) -> bool:
     if len(private_words) < 3:
         return False
     return len(private_words & _words(public_text)) >= 0.6 * len(private_words)
+
+
+def _private_texts(constraints, preferences, limits, memories) -> tuple[list[str], list[str]]:
+    """Every private string the agent read, split into free texts and alternative times."""
+    texts = [row["private_text"] for row in constraints]
+    texts += [row["text"] for row in (*preferences, *limits, *memories)]
+    times = []
+    for row in constraints:
+        try:
+            alternatives = json.loads(row.get("alternatives_json") or "[]")
+        except ValueError:
+            alternatives = []
+        for alternative in alternatives if isinstance(alternatives, list) else []:
+            if not isinstance(alternative, dict):
+                texts.append(str(alternative))
+                continue
+            for key, value in alternative.items():
+                if key in ("start", "end"):
+                    times.append(
+                        str(value)[:5] if re.match(r"\d{2}:\d{2}", str(value)) else str(value)
+                    )
+                elif key != "date" and value is not None:
+                    texts.append(str(value))
+    return [t for t in texts if isinstance(t, str) and t], times
 
 
 class AgentRequest(BaseModel):
@@ -57,32 +82,56 @@ class PersonAgent:
         return await self._private.read(cypher, params, limit=50)
 
     async def handle(self, request: AgentRequest) -> AgentReply:
+        asked = await self._household.read(
+            "MATCH (c:Commitment {id: $id}) RETURN c.start AS start, c.end AS end LIMIT 1",
+            {"id": request.commitment_id},
+            limit=1,
+        )
+        if not asked:
+            raise ValueError("unknown commitment")
+        start, end = (asked[0][field] for field in ("start", "end"))
+        if isinstance(start, str):
+            start = datetime.fromisoformat(start)
+        if isinstance(end, str):
+            end = datetime.fromisoformat(end)
+        window = timedelta(minutes=RELEVANT_WINDOW_MINUTES)
+        commitments = await self._household.read(
+            "MATCH (c:Commitment {owner_id: $person_id}) "
+            "WHERE c.start < datetime($to) AND c.end > datetime($from) "
+            "OPTIONAL MATCH (c)-[:AT]->(l:Location) "
+            "RETURN c.uid AS uid, c.id AS id, c.title AS title, "
+            "c.start AS start, c.end AS end, l.name AS location "
+            "ORDER BY CASE WHEN c.id = $asked_id THEN 0 ELSE 1 END LIMIT 50",
+            {
+                "person_id": self.person_id,
+                "from": (start - window).isoformat(),
+                "to": (end + window).isoformat(),
+                "asked_id": request.commitment_id,
+            },
+            limit=50,
+        )
         constraints = await self.read_private(
-            "MATCH (c:Constraint) RETURN c.commitment_uid AS commitment_uid, "
+            "MATCH (c:Constraint) WHERE c.commitment_uid IN $uids "
+            "RETURN c.commitment_uid AS commitment_uid, "
             "c.flexibility AS flexibility, c.alternatives_json AS alternatives_json, "
-            "c.private_text AS private_text"
+            "c.private_text AS private_text LIMIT 50",
+            {"uids": [row["uid"] for row in commitments]},
         )
         preferences = await self.read_private(
-            "MATCH (p:Preference) RETURN p.id AS id, p.text AS text, p.weight AS weight"
+            "MATCH (p:Preference) RETURN p.id AS id, p.text AS text, p.weight AS weight "
+            f"ORDER BY p.weight DESC LIMIT {MAX_PREFERENCES}"
         )
         limits = await self.read_private(
-            "MATCH (l:Limit) RETURN l.id AS id, l.text AS text, l.kind AS kind"
+            "MATCH (l:Limit) RETURN l.id AS id, l.text AS text, l.kind AS kind "
+            f"ORDER BY l.id LIMIT {MAX_LIMITS}"
         )
         memories = await self.read_private(
             "MATCH (m:Memory) WHERE m.ts >= datetime($cutoff) "
-            "RETURN m.ts AS ts, m.text AS text ORDER BY m.ts",
+            f"RETURN m.ts AS ts, m.text AS text ORDER BY m.ts DESC LIMIT {MAX_MEMORIES}",
             {"cutoff": (datetime.now(UTC) - timedelta(days=MEMORY_DAYS)).isoformat()},
         )
         for row in memories:
             row["ts"] = row["ts"].isoformat() if hasattr(row["ts"], "isoformat") else str(row["ts"])
-        commitments = await self._household.read(
-            "MATCH (c:Commitment {owner_id: $person_id}) "
-            "OPTIONAL MATCH (c)-[:AT]->(l:Location) "
-            "RETURN c.uid AS uid, c.id AS id, c.title AS title, "
-            "c.start AS start, c.end AS end, l.name AS location",
-            {"person_id": self.person_id},
-            limit=50,
-        )
         for row in commitments:
             for field in ("start", "end"):
                 value = row[field]
@@ -126,11 +175,19 @@ class PersonAgent:
                     yield from strings(item)
 
         public_strings = tuple(strings(reply.model_dump(mode="json")))
+        secrets, times = _private_texts(constraints, preferences, limits, memories)
         if any(
             secret and (secret in text or _discloses(secret, text))
-            for row in constraints
-            for secret in [row["private_text"]]
+            for secret in secrets
             for text in public_strings
         ):
             raise LLMOutputError("Person agent reply disclosed private text")
+        # An alternative time may be named when the agent counters (that is the offer) or when
+        # the request already carried it; anywhere else it reveals a private alternative.
+        if reply.decision != "COUNTER":
+            known = json.dumps(request.model_dump(mode="json"), ensure_ascii=False)
+            if any(
+                moment in reply.public_text for moment in times if moment and moment not in known
+            ):
+                raise LLMOutputError("Person agent reply disclosed private text")
         return reply
