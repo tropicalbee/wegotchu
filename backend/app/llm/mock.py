@@ -60,6 +60,7 @@ class MockLLM:
             "advocate_review": _advocate_review,
             "coordinator_step": _coordinator_step,
             "baseline_plan": _baseline_plan,
+            "graph_builder": _graph_builder,
         }
         if purpose not in dispatch:
             raise NotImplementedError(f"mock purpose {purpose} is added by a later task")
@@ -79,6 +80,45 @@ class MockLLM:
                     user=user,
                 )
             )
+
+
+def _graph_builder(user: str) -> dict:
+    context = json.loads(user)
+    dependent = next((p["id"] for p in context["people"] if p["is_dependent"]), None)
+    proposals = []
+    for commitment in context["commitments"]:
+        title = commitment["title"].casefold()
+        common = {"from_id": commitment["id"], "confidence": 0.6}
+        if "pickup" in title:
+            if dependent is not None:
+                proposals.append(
+                    {
+                        **common,
+                        "kind": "FOR",
+                        "to_id": dependent,
+                        "reason": "Pickup supports a household dependent.",
+                    }
+                )
+            proposals.append(
+                {
+                    **common,
+                    "kind": "REQUIRES",
+                    "to_id": context["person_id"],
+                    "props": {"capability": "driver"},
+                    "reason": "Pickup needs a driver.",
+                }
+            )
+        else:
+            fixed = "meeting" in title or "weekly sync" in title
+            proposals.append(
+                {
+                    **common,
+                    "kind": "flexibility",
+                    "props": {"flexibility": "fixed" if fixed else "movable"},
+                    "reason": "scheduled meeting" if fixed else "ordinary recurring event",
+                }
+            )
+    return {"proposals": proposals}
 
 
 def baseline_choice(user: str) -> str:

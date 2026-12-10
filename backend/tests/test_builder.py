@@ -1,0 +1,153 @@
+import asyncio
+
+import httpx
+import pytest
+from backend.app.config import Settings
+from backend.app.main import create_app
+
+
+def test_builder_import_and_privacy(tmp_path):
+    async def scenario():
+        app = create_app(
+            Settings(
+                data_dir=tmp_path / "data",
+                imports_dir=tmp_path / "imports",
+                embeddings="mock",
+                llm_provider="mock",
+                _env_file=None,
+            )
+        )
+        async with app.router.lifespan_context(app):
+            state = app.state.wegotchu
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                for expected in ({"imported": 2, "updated": 0}, {"imported": 0, "updated": 2}):
+                    response = await client.post(
+                        "/household/import-ics",
+                        data={"person_id": "emma"},
+                        files={"file": ("events.ics", calendar)},
+                    )
+                    assert response.status_code == 200, response.text
+                    assert response.json() == expected
+                assert len(list(state.settings.imports_dir.glob("*.ics"))) == 2
+                rows = await state.household.read(
+                    "MATCH (p:Person {id:'emma'})-[:ATTENDS]->(c:Commitment) WHERE c.uid STARTS WITH 'import-' RETURN c.version AS version"
+                )
+                assert rows == [{"version": 2}, {"version": 2}]
+                for person, content, status in [
+                    ("nobody", calendar, 404),
+                    ("emma", b"bad", 422),
+                    ("emma", b"x" * (1024 * 1024 + 1), 413),
+                ]:
+                    response = await client.post(
+                        "/household/import-ics",
+                        data={"person_id": person},
+                        files={"file": ("events.ics", content)},
+                    )
+                    assert response.status_code == status
+                assert len(list(state.settings.imports_dir.glob("*.ics"))) == 2
+                response = await client.post("/builder/propose/sarah")
+                assert response.status_code == 200, response.text
+                proposals = response.json()["proposals"]
+                assert any(
+                    p["kind"] == "REQUIRES" and p["props"]["capability"] == "driver"
+                    for p in proposals
+                )
+                assert any(
+                    p["kind"] == "flexibility" and p["props"]["flexibility"] == "fixed"
+                    for p in proposals
+                )
+                assert "sarah" in (await client.get("/builder/pending")).json()
+                response = await client.post(
+                    "/builder/confirm",
+                    json={"person_id": "sarah", "proposal_ids": [p["id"] for p in proposals]},
+                )
+                assert response.status_code == 200, response.text
+                rows = await state.private["sarah"].read(
+                    "MATCH (c:Constraint) RETURN c.commitment_uid AS uid, c.flexibility AS flexibility"
+                )
+                assert any(r["flexibility"] == "fixed" for r in rows)
+                requirements = await state.household.read(
+                    "MATCH (c:Commitment)-[r:REQUIRES]->(p:Person) "
+                    "WHERE c.owner_id='sarah' RETURN r.capability AS capability, p.id AS person"
+                )
+                assert {"capability": "driver", "person": "sarah"} in requirements
+                await state.household.flush()
+                snapshot = (tmp_path / "data/household/graph.json").read_text("utf-8")
+                assert "Constraint" not in snapshot and "flexibility" not in snapshot
+                assert "ordinary recurring event" not in snapshot
+                assert (
+                    await client.post(
+                        "/builder/confirm", json={"person_id": "sarah", "proposal_ids": ["p999"]}
+                    )
+                ).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_confirm_rejects_no_agent_and_foreign_commitments(tmp_path):
+    async def scenario():
+        from backend.app.agents.graph_builder import Proposal, confirm
+
+        app = create_app(
+            Settings(
+                data_dir=tmp_path / "data", embeddings="mock", llm_provider="mock", _env_file=None
+            )
+        )
+        async with app.router.lifespan_context(app):
+            state = app.state.wegotchu
+            before = await state.household.read("MATCH ()-[r]->() RETURN count(r) AS n")
+            own = await state.household.read(
+                "MATCH (c:Commitment {owner_id:'sophie'}) RETURN c.id AS id"
+            )
+            proposal = Proposal(
+                kind="flexibility",
+                from_id=own[0]["id"],
+                props={"flexibility": "movable"},
+                confidence=0.6,
+                reason="secret",
+            )
+            with pytest.raises(ValueError):
+                await confirm(state.household, None, [proposal], "sophie")
+            assert await state.household.read("MATCH ()-[r]->() RETURN count(r) AS n") == before
+            with pytest.raises(ValueError):
+                await confirm(state.household, state.private["sarah"], [proposal], "sarah")
+
+    asyncio.run(scenario())
+
+
+def test_propose_filters_missing_ids(tmp_path):
+    async def scenario():
+        from backend.app.agents.graph_builder import propose
+        from backend.app.llm.client import CallLog
+        from backend.app.llm.mock import MockLLM
+
+        class MissingLLM(MockLLM):
+            async def complete_json(self, **kwargs):
+                return kwargs["schema"].model_validate(
+                    {
+                        "proposals": [
+                            {
+                                "kind": "FOR",
+                                "from_id": "absent",
+                                "to_id": "sophie",
+                                "confidence": 0.9,
+                                "reason": "guess",
+                            }
+                        ]
+                    }
+                )
+
+        app = create_app(
+            Settings(
+                data_dir=tmp_path / "data", embeddings="mock", llm_provider="mock", _env_file=None
+            )
+        )
+        async with app.router.lifespan_context(app):
+            assert (
+                await propose(app.state.wegotchu.household, MissingLLM(CallLog(1)), "sarah") == []
+            )
+
+    asyncio.run(scenario())

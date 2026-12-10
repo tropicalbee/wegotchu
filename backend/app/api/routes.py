@@ -3,21 +3,26 @@
 import asyncio
 import json
 import logging
-from datetime import date
+import re
+from dataclasses import asdict
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 import relate
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from icalendar import Calendar
 from pydantic import BaseModel, Field
 
 from ..agents.coordinator import RunContext, run_graph
+from ..agents.graph_builder import confirm, propose
 from ..graph.actor import ReadOnlyViolation
 from ..graph.household import build_household
 from ..graph.private import build_private
 from ..graph.schema import HOUSEHOLD_CONSTRAINTS, PRIVATE_CONSTRAINTS, apply_schema
-from ..ingest.ics import export_calendar
+from ..ingest.ics import expand_calendar, export_calendar
 from ..ingest.seed import load_seed
 from ..llm.client import CallLog, MissingApiKey, get_llm
 from ..planning.apply import (
@@ -55,6 +60,11 @@ class ApprovalBody(BaseModel):
 
 class QueryBody(BaseModel):
     cypher: str = Field(min_length=1, max_length=4000)
+
+
+class BuilderConfirmBody(BaseModel):
+    person_id: str = Field(min_length=1, max_length=64)
+    proposal_ids: list[str] = Field(min_length=1)
 
 
 def register_errors(app: FastAPI) -> None:
@@ -113,8 +123,90 @@ async def reset(request: Request, empty: int = 0):
 
 
 @router.post("/household/import-ics")
-async def import_ics():
-    raise HTTPException(status_code=501, detail="calendar import is not implemented yet")
+async def import_ics(request: Request):
+    state = get_state(request)
+    async with request.form() as form:
+        person_id, file = form.get("person_id"), form.get("file")
+        if not isinstance(person_id, str) or not hasattr(file, "read"):
+            raise HTTPException(status_code=422, detail="person_id and calendar file are required")
+        known = await state.household.read(
+            "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}
+        )
+        if not known:
+            raise HTTPException(status_code=404, detail="unknown person")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", person_id):
+            raise HTTPException(
+                status_code=422, detail="person id cannot be used as an import filename"
+            )
+        data = await file.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise HTTPException(status_code=413, detail="calendar exceeds 1 MB")
+    try:
+        calendar = Calendar.from_ical(data)
+        if calendar.name != "VCALENDAR":
+            raise ValueError("expected VCALENDAR")
+        records = expand_calendar(data, person_id, DEMO_DAY, days=7)
+    except Exception as exc:  # noqa: BLE001 - calendar libraries expose varied parse exceptions.
+        raise HTTPException(status_code=422, detail=f"invalid calendar: {exc}") from None
+    existing = await state.household.read(
+        "MATCH (c:Commitment) WHERE c.id IN $ids RETURN c.id AS id, c.owner_id AS owner_id",
+        {"ids": [record.id for record in records]},
+    )
+    if any(row["owner_id"] != person_id for row in existing):
+        raise HTTPException(status_code=422, detail="calendar ids belong to another person")
+    locations = await state.household.read("MATCH (l:Location) RETURN l.id AS id, l.name AS name")
+    location_ids = {loc["name"]: loc["id"] for loc in locations}
+    vectors = state.embedder.embed([record.title for record in records]) if records else []
+    rows = []
+    for record, vector in zip(records, vectors, strict=True):
+        row = asdict(record)
+        row.update(start=record.start.isoformat(), end=record.end.isoformat(), embedding=vector)
+        row["location_id"] = location_ids.get(record.location_name, "import-" + uuid4().hex)
+        location_ids[record.location_name] = row["location_id"]
+        rows.append(row)
+    imports_dir = state.settings.imports_dir
+    if not imports_dir.is_absolute():
+        imports_dir = Path(__file__).resolve().parents[3] / imports_dir
+    imports_dir.mkdir(parents=True, exist_ok=True)
+    filename = imports_dir / f"{person_id}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.ics"
+    try:
+        with filename.open("xb") as output:
+            output.write(data)
+    except FileExistsError:
+        raise HTTPException(
+            status_code=409, detail="import filename already exists; retry"
+        ) from None
+    if rows:
+        await state.household.transaction(
+            [
+                (
+                    (
+                        "UNWIND $rows AS row MERGE (c:Commitment {id: row.id}) "
+                        "ON CREATE SET c.version=1 ON MATCH SET c.version=coalesce(c.version, 0)+1 "
+                        "SET c.uid=row.uid, c.title=row.title, c.start=datetime(row.start), "
+                        "c.end=datetime(row.end), c.owner_id=row.owner_id, c.kind=row.kind, "
+                        "c.visibility=row.visibility, c.source='ics', c.emb=vector(row.embedding, 384, FLOAT32)"
+                    ),
+                    {"rows": rows},
+                ),
+                (
+                    (
+                        "UNWIND $rows AS row MATCH (p:Person {id: row.owner_id}), "
+                        "(c:Commitment {id: row.id}) MERGE (p)-[:ATTENDS]->(c)"
+                    ),
+                    {"rows": rows},
+                ),
+                (
+                    (
+                        "UNWIND $rows AS row MERGE (l:Location {id: row.location_id}) "
+                        "ON CREATE SET l.name=row.location_name WITH row, l "
+                        "MATCH (c:Commitment {id: row.id}) MERGE (c)-[:AT]->(l)"
+                    ),
+                    {"rows": rows},
+                ),
+            ]
+        )
+    return {"imported": len(rows) - len(existing), "updated": len(existing)}
 
 
 EDGE_QUERIES = {
@@ -180,18 +272,39 @@ async def household_graph(request: Request):
 
 
 @router.post("/builder/propose/{person_id}")
-async def builder_propose(person_id: str):
-    raise HTTPException(status_code=501, detail="graph builder is not implemented yet")
+async def builder_propose(person_id: str, request: Request):
+    state = get_state(request)
+    known = await state.household.read(
+        "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}
+    )
+    if not known:
+        raise HTTPException(status_code=404, detail="unknown person")
+    llm = get_llm(state.settings, CallLog(state.settings.llm_max_calls_per_run))
+    proposals = await propose(state.household, llm, person_id)
+    state.pending.set(person_id, proposals)
+    return {"person_id": person_id, "proposals": state.pending.as_dict()[person_id]}
 
 
 @router.get("/builder/pending")
-async def builder_pending():
-    raise HTTPException(status_code=501, detail="graph builder is not implemented yet")
+async def builder_pending(request: Request):
+    return get_state(request).pending.as_dict()
 
 
 @router.post("/builder/confirm")
-async def builder_confirm():
-    raise HTTPException(status_code=501, detail="graph builder is not implemented yet")
+async def builder_confirm(body: BuilderConfirmBody, request: Request):
+    state = get_state(request)
+    try:
+        proposals = state.pending.selected(body.person_id, body.proposal_ids)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="unknown proposal id") from None
+    try:
+        result = await confirm(
+            state.household, state.private.get(body.person_id), proposals, body.person_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    state.pending.pop(body.person_id, body.proposal_ids)
+    return result
 
 
 # ---- runs ------------------------------------------------------------------------------

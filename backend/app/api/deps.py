@@ -7,6 +7,8 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from ..agents.graph_builder import PendingStore
+
 
 @dataclass
 class RunRecord:
@@ -34,6 +36,7 @@ class AppState:
     embedder: Any
     runs: dict[str, RunRecord] = field(default_factory=dict)
     tasks: set = field(default_factory=set)
+    pending: PendingStore = field(default_factory=PendingStore)
 
 
 def get_state(request: Request) -> AppState:

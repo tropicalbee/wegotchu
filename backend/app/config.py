@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     llm_max_calls_per_run: int = 40
     relate_snapshot_format: str = "json"
     data_dir: Path = Path("relate-data")
+    imports_dir: Path = Path("imports")
     port: int = 8000
     allow_reset: bool = False
 
