@@ -53,11 +53,63 @@ async def reset(out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "target", choices=("setup", "test", "lint", "smoke", "reset", "dev")
+        "target",
+        choices=(
+            "setup",
+            "test",
+            "lint",
+            "smoke",
+            "reset",
+            "dev",
+            "query",
+            "viz",
+            "export",
+            "checkpoint",
+            "demo-data",
+        ),
     )
-    parser.add_argument("--out", type=Path, default=ROOT / "relate-data")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--embedder", choices=("mock", "local"), default="mock")
+    parser.add_argument("options", nargs="*", metavar="KEY=VALUE")
     args = parser.parse_args()
+    options = {}
+    for option in args.options:
+        key, separator, value = option.partition("=")
+        if not separator or key not in ("Q", "RUN_ID", "DIR", "OUT"):
+            parser.error(f"unknown option: {option}")
+        options[key] = value
     target = args.target
+    if target in ("query", "viz", "export", "checkpoint", "demo-data"):
+        from backend.app.tools import judgekit
+
+        directory = Path(options.get("DIR", str(ROOT / "relate-data")))
+        try:
+            if target == "query":
+                if "Q" not in options:
+                    parser.error("query requires Q=<file>")
+                asyncio.run(
+                    judgekit.query(directory, Path(options["Q"]), options.get("RUN_ID"))
+                )
+            elif target == "viz":
+                out = args.out or Path(
+                    options.get("OUT", str(ROOT / "assets" / "household.html"))
+                )
+                asyncio.run(judgekit.viz(directory, out))
+            elif target == "export":
+                out = args.out or Path(
+                    options.get("OUT", str(ROOT / "exports" / "household-snapshot.rl"))
+                )
+                asyncio.run(judgekit.export(directory, out))
+            elif target == "checkpoint":
+                asyncio.run(judgekit.checkpoint(directory))
+            else:
+                if args.out is None:
+                    parser.error("demo-data requires --out DIR")
+                asyncio.run(judgekit.demo_data(args.out, embedder=args.embedder))
+        except Exception as exc:  # noqa: BLE001 - CLI reports database and filesystem errors
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
+        return
     if target == "setup":
         if not PYTHON.exists():
             run(sys.executable, "-m", "venv", str(VENV))
@@ -88,7 +140,7 @@ def main() -> None:
     elif target == "smoke":
         run(str(PYTHON), "backend/scripts/relate_smoke_test.py")
     else:
-        asyncio.run(reset(args.out))
+        asyncio.run(reset(args.out or ROOT / "relate-data"))
 
 
 if __name__ == "__main__":
