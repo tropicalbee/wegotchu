@@ -73,7 +73,7 @@ def test_query_endpoint(tmp_path):
     async def scenario():
         async with running(tmp_path) as (app, client):
             ok = await client.post(
-                "/query", json={"cypher": "MATCH (p:Person) RETURN p.name AS name"}
+                "/query", json={"cypher": "MATCH (p:Person) RETURN p.name AS name LIMIT 10"}
             )
             assert ok.status_code == 200
             assert {r["name"] for r in ok.json()["rows"]} >= {"Sarah", "William"}
@@ -87,10 +87,10 @@ def test_query_endpoint(tmp_path):
             bad = await client.post("/query", json={"cypher": "MATC (n) RETURN n"})
             assert bad.status_code == 400 and "syntax error" in bad.json()["detail"]
             many = await client.post(
-                "/query", json={"cypher": "UNWIND range(1, 60) AS i RETURN i AS i"}
+                "/query", json={"cypher": "UNWIND range(1, 60) AS i RETURN i AS i LIMIT 50"}
             )
             body = many.json()
-            assert len(body["rows"]) == 50 and body["truncated"] is True
+            assert len(body["rows"]) == 50 and body["truncated"] is False
             assert body["columns"] == ["i"]
             empty = await client.post("/query", json={"cypher": ""})
             assert empty.status_code == 422
@@ -118,7 +118,7 @@ def test_concurrent_requests_do_not_break_actors(tmp_path):
                 calls.append(
                     client.post(
                         "/query",
-                        json={"cypher": f"MATCH (p:Person) RETURN p.id AS id, {i} AS i"},
+                        json={"cypher": f"MATCH (p:Person) RETURN p.id AS id, {i} AS i LIMIT 10"},
                     )
                 )
             responses = await asyncio.gather(*calls)

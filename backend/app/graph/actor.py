@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import queue
+import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
@@ -23,6 +24,29 @@ _open_lock = threading.Lock()
 
 class ReadOnlyViolation(ValueError):
     """A read or read-only store was asked to perform a write."""
+
+
+class LimitRequired(ValueError):
+    """An agent-facing or user-facing read did not end in a bounded LIMIT."""
+
+
+_LIMIT_TAIL = re.compile(r"\blimit\s+(\d+)$", re.IGNORECASE)
+_QUOTED = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`""", re.DOTALL)
+_COMMENT_OR_UNION = re.compile(r"//|/\*|\bunion\b", re.IGNORECASE)
+
+
+def require_limit(cypher: str, max_rows: int) -> None:
+    """Raise unless the statement ends in ``LIMIT n`` with 1 <= n <= max_rows.
+
+    Relate builds every row inside ``execute``, so a row cap applied afterwards cannot
+    bound the work; only a LIMIT in the query itself can.
+    """
+    if _COMMENT_OR_UNION.search(_QUOTED.sub("''", cypher)):
+        # A comment can hide a LIMIT from the engine, and UNION limits only its last branch.
+        raise LimitRequired(f"end the query with LIMIT n, n <= {max_rows}; no comments or UNION")
+    tail = _LIMIT_TAIL.search(cypher.rstrip().rstrip(";").rstrip())
+    if tail is None or not 1 <= int(tail.group(1)) <= max_rows:
+        raise LimitRequired(f"end the query with LIMIT n, n <= {max_rows}")
 
 
 class StoreClosed(RuntimeError):
@@ -135,16 +159,37 @@ class StoreActor:
         return await asyncio.wrap_future(future)
 
     async def read(
-        self, cypher: str, params: Mapping[str, Any] | None = None, *, limit: int | None = None
+        self,
+        cypher: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        limit: int | None = None,
+        max_limit: int | None = None,
+        timeout_ms: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Run a read-only statement.
+
+        ``max_limit`` demands a trailing ``LIMIT n`` (n <= max_limit) after the read-only
+        check; ``timeout_ms`` overrides the statement timeout for this call only.
+        """
         if limit is not None and limit < 0:
             raise ValueError("limit must be nonnegative")
+        if timeout_ms is not None and timeout_ms <= 0:
+            raise ValueError("timeout must be positive")
         parameters = dict(params) if params is not None else None
 
         def action(conn: Any) -> list[dict[str, Any]]:
             if conn.classify(cypher, parameters).query_type != "r":
                 raise ReadOnlyViolation("read requires a read-only Cypher statement")
-            rows = [row.data() for row in conn.execute(cypher, parameters).fetchall()]
+            if max_limit is not None:
+                require_limit(cypher, max_limit)
+            if timeout_ms is not None:
+                conn.statement_timeout = timeout_ms / 1000
+            try:
+                rows = [row.data() for row in conn.execute(cypher, parameters).fetchall()]
+            finally:
+                if timeout_ms is not None:
+                    conn.statement_timeout = self.statement_timeout_ms / 1000
             return rows if limit is None else rows[:limit]
 
         return await self._submit(action)

@@ -33,6 +33,15 @@ FAIRNESS_WEIGHT = 1.5
 LEDGER_HALF_LIFE_DAYS = 14
 OVERLOAD_WINDOW_DAYS = 28
 OVERLOAD_MIN_COVERS = 3
+UNKNOWN_TRAVEL_MINUTES = 30
+QUERY_MAX_LIMIT = 50
+QUERY_TIMEOUT_MS = 2000
+QUERY_CALLS_PER_MINUTE = 20
+MAX_IMPORT_OCCURRENCES = 500
+RELEVANT_WINDOW_MINUTES = 120
+MAX_PREFERENCES = 10
+MAX_LIMITS = 10
+MAX_MEMORIES = 5
 
 
 class Settings(BaseSettings):
@@ -50,8 +59,12 @@ class Settings(BaseSettings):
     relate_snapshot_format: str = "json"
     data_dir: Path = Path("relate-data")
     imports_dir: Path = Path("imports")
+    keys_dir: Path | None = None
     port: int = 8000
     allow_reset: bool = False
+
+    def resolved_keys_dir(self, data_dir: Path) -> Path:
+        return self.keys_dir if self.keys_dir is not None else data_dir / "keys"
 
     @property
     def effective_model(self) -> str:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import relate
 
+from ..config import UNKNOWN_TRAVEL_MINUTES
 from .models import PlanChange, SandboxResult, Subgraph, Violation
 
 RULES = Path(__file__).resolve().parents[3] / "queries" / "validate"
@@ -215,7 +216,10 @@ def validate_plan(
                 row["start"], row["end"] = start, end
         violations = []
         for path in sorted(rules_dir.glob("*.cypher")):
-            for record in conn.execute(path.read_text(encoding="utf-8")).fetchall():
+            for record in conn.execute(
+                path.read_text(encoding="utf-8"),
+                {"unknown_travel_minutes": UNKNOWN_TRAVEL_MINUTES},
+            ).fetchall():
                 violations.append(Violation.model_validate(record.data()))
         return SandboxResult(valid=not violations, violations=violations)
     finally:

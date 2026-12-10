@@ -11,7 +11,26 @@ def _id():
     return uuid4().hex
 
 
-async def write_run(household, result, *, text, trigger, messages, plans, provider, model):
+async def write_run(
+    household,
+    result,
+    *,
+    text,
+    trigger,
+    messages,
+    plans,
+    provider,
+    model,
+    originals=None,
+    trigger_version=None,
+):
+    """Persist a run.
+
+    ``originals`` maps plan id to the commitment rows (version, owner, times) the plan was
+    built on, and ``trigger_version`` is the disrupted commitment's version at match time.
+    Both are captured while the coordinator works, so an edit made before this write is
+    still caught by the apply-time version check. Without them the current rows are read.
+    """
     now = datetime.now(UTC).isoformat()
     disruption_id = _id()
     statements = [
@@ -21,7 +40,7 @@ async def write_run(household, result, *, text, trigger, messages, plans, provid
                 "CREATE (r:Run {id: $run_id, mode: $mode, started_at: datetime($now), llm_provider: $provider, llm_model: $model}) "
                 "CREATE (r)-[:TRIGGERED_BY]->(d) "
                 "WITH d MATCH (c:Commitment {id: $commitment_id}) "
-                "CREATE (d)-[:AFFECTS {kind: $kind, new_start: $new_start, new_end: $new_end, version: c.version}]->(c)"
+                "CREATE (d)-[:AFFECTS {kind: $kind, new_start: $new_start, new_end: $new_end, version: coalesce($trigger_version, c.version)}]->(c)"
             ),
             {
                 "disruption_id": disruption_id,
@@ -32,6 +51,7 @@ async def write_run(household, result, *, text, trigger, messages, plans, provid
                 "provider": provider,
                 "model": model,
                 "commitment_id": result.match.commitment_id,
+                "trigger_version": trigger_version,
                 "kind": trigger.kind,
                 "new_start": trigger.new_start.isoformat() if trigger.new_start else None,
                 "new_end": trigger.new_end.isoformat() if trigger.new_end else None,
@@ -91,22 +111,25 @@ async def write_run(household, result, *, text, trigger, messages, plans, provid
     for plan in plans:
         statements.append(
             (
-                "MATCH (r:Run {id: $run_id}) CREATE (p:Plan {id: $id, score: $score, score_breakdown_json: $breakdown, valid: $valid}) CREATE (r)-[:PROPOSED]->(p)",
+                "MATCH (r:Run {id: $run_id}) CREATE (p:Plan {id: $id, score: $score, score_breakdown_json: $breakdown, valid: $valid, rejected_for: $rejected_for}) CREATE (r)-[:PROPOSED]->(p)",
                 {
                     "run_id": result.run_id,
                     "id": plan.plan_id,
                     "score": plan.score.total,
                     "breakdown": plan.score.model_dump_json(),
                     "valid": plan.sandbox.valid and plan.score.valid,
+                    "rejected_for": plan.rejected_for,
                 },
             )
         )
         for change in plan.changes:
-            rows = await household.read(
-                "MATCH (c:Commitment {id: $id}) RETURN c.version AS version, c.owner_id AS owner_id, c.start AS start, c.end AS end",
-                {"id": change.commitment_id},
-            )
-            original = rows[0] if rows else {}
+            original = (originals or {}).get(plan.plan_id, {}).get(change.commitment_id)
+            if original is None:
+                rows = await household.read(
+                    "MATCH (c:Commitment {id: $id}) RETURN c.version AS version, c.owner_id AS owner_id, c.start AS start, c.end AS end",
+                    {"id": change.commitment_id},
+                )
+                original = rows[0] if rows else {}
             statements.append(
                 (
                     "MATCH (p:Plan {id: $plan_id}) CREATE (c:Change {id: $id, kind: $kind, commitment_id: $commitment_id, from_value: $from_value, to_value: $to_value, version: $version}) CREATE (p)-[:HAS_CHANGE]->(c)",

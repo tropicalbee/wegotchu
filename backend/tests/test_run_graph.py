@@ -10,24 +10,25 @@ from backend.app.agents.tools import CoordinatorTools
 from backend.app.config import COORDINATOR_MAX_STEPS, Settings
 from backend.app.embed.embedder import HashEmbedder
 from backend.app.graph.actor import StoreActor
-from backend.app.graph.private import build_private
+from backend.app.graph.private import PrivateStore, build_private
+from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
 from backend.app.llm.client import CallLog
 from backend.app.llm.mock import MockLLM
 from backend.app.planning.provenance import write_run
 
 
-def test_graph_run_and_privacy(household_store, seed_dir, tmp_path):
+def test_graph_run_and_privacy(household_store, seed_dir, tmp_path, private_store):
     async def scenario():
         household = await household_store()
         private = {}
         seed = load_seed(seed_dir)
         try:
             for person_id, data in seed.private.items():
-                actor = StoreActor(tmp_path / "private" / person_id)
-                await actor.start()
-                private[person_id] = actor
-                await build_private(actor, data)
+                store = private_store(person_id)
+                await store.start()
+                private[person_id] = store
+                await build_private(store, data)
             log = CallLog(40)
 
             class WithBadCalls:
@@ -86,7 +87,9 @@ def test_graph_run_and_privacy(household_store, seed_dir, tmp_path):
             )
             assert advocates and {r["kind"] for r in advocates} >= {"accept", "reject"}
             for value in vars(tools).values():
-                assert not (isinstance(value, StoreActor) and "private" in value.path)
+                assert not (
+                    isinstance(value, (StoreActor, PrivateStore)) and "private" in value.path
+                )
             secrets = [
                 constraint.private_text
                 for data in seed.private.values()
@@ -140,16 +143,16 @@ def test_read_graph_rejects_writes(household_store):
     asyncio.run(scenario())
 
 
-def test_budget_stops_after_three_calls(household_store, seed_dir, tmp_path):
+def test_budget_stops_after_three_calls(household_store, seed_dir, tmp_path, private_store):
     async def scenario():
         household = await household_store()
         private = {}
         try:
             for person_id, data in load_seed(seed_dir).private.items():
-                actor = StoreActor(tmp_path / "private" / person_id)
-                await actor.start()
-                private[person_id] = actor
-                await build_private(actor, data)
+                store = private_store(person_id)
+                await store.start()
+                private[person_id] = store
+                await build_private(store, data)
             log = CallLog(3)
             ctx = RunContext(
                 household=household,
@@ -178,10 +181,12 @@ async def seeded_context(household_store, seed_dir, tmp_path, llm_factory, max_c
     private = {}
     try:
         for person_id, data in load_seed(seed_dir).private.items():
-            actor = StoreActor(tmp_path / "private" / person_id)
-            await actor.start()
-            private[person_id] = actor
-            await build_private(actor, data)
+            store = PrivateStore(
+                StoreActor(tmp_path / "private" / person_id), person_id, KeyRing(tmp_path / "keys")
+            )
+            await store.start()
+            private[person_id] = store
+            await build_private(store, data)
         log = CallLog(max_calls)
         ctx = RunContext(
             household=household,
@@ -397,7 +402,7 @@ def test_models_resolve_without_importing_coordinator():
     assert done.returncode == 0, done.stderr
 
 
-def test_person_reject_becomes_declined_plan(household_store, seed_dir, tmp_path):
+def test_person_reject_becomes_declined_plan(household_store, seed_dir, tmp_path, private_store):
     async def scenario():
         household = await household_store()
         private = {}
@@ -408,10 +413,10 @@ def test_person_reject_becomes_declined_plan(household_store, seed_dir, tmp_path
                         update={"text": "Weekly cap reached: no extra pickups."}
                     )
                     data = data.model_copy(update={"limits": [limit]})
-                actor = StoreActor(tmp_path / "private" / person_id)
-                await actor.start()
-                private[person_id] = actor
-                await build_private(actor, data)
+                store = private_store(person_id)
+                await store.start()
+                private[person_id] = store
+                await build_private(store, data)
             log = CallLog(200)
             ctx = RunContext(
                 household=household,

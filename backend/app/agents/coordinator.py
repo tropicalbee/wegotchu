@@ -158,6 +158,8 @@ async def run_graph(
         plans=tools.plans,
         provider=ctx.llm.provider,
         model=ctx.llm.model,
+        originals=tools.originals,
+        trigger_version=tools.trigger_version,
     )
     await ctx.emit({"type": "plans", "plans": [p.model_dump(mode="json") for p in result.plans]})
     return result, tools

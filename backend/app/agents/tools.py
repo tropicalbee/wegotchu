@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..agents.disruption import match_disruption
+from ..config import QUERY_MAX_LIMIT
 from ..planning.candidates import find_candidates
 from ..planning.cascade import find_cascade
 from ..planning.models import PlanChange, RankedPlan
@@ -97,6 +98,8 @@ class CoordinatorTools:
         self.messages = []
         self._last_ts = None
         self.flexibility = {}
+        self.originals = {}
+        self.trigger_version = None
         self.answered = {}
         self.affected = {}
         self.finished = False
@@ -129,6 +132,11 @@ class CoordinatorTools:
             self.household, self.embedder, self.llm, text, day=self.day
         )
         change = self.match.change
+        rows = await self.household.read(
+            "MATCH (c:Commitment {id: $id}) RETURN c.version AS version",
+            {"id": self.match.commitment_id},
+        )
+        self.trigger_version = rows[0]["version"] if rows else None
         self.trigger = PlanChange(
             kind="drop" if change.kind == "cancel" else change.kind,
             commitment_id=self.match.commitment_id,
@@ -153,7 +161,7 @@ class CoordinatorTools:
         return {"person_id": person_id, "load": load, "covered": counts[0], "total": counts[1]}
 
     async def read_graph(self, cypher, params):
-        return await self.household.read(cypher, params, limit=50)
+        return await self.household.read(cypher, params, limit=50, max_limit=QUERY_MAX_LIMIT)
 
     async def ask(self, person_id, request, plan_id=None):
         request = AgentRequest.model_validate(request)
@@ -184,7 +192,9 @@ class CoordinatorTools:
         if plan_id is not None and reply.decision == "ACCEPT":
             self.answered.setdefault(plan_id, set()).add(person_id)
         affected = await self._affected(reply.counter_changes)
-        result = {"reply": reply.model_dump(mode="json"), "affected_agents": affected}
+        # Flexibility labels come from the private store; they stay in memory for the scorer.
+        public_reply = reply.model_dump(mode="json", exclude={"flexibility"})
+        result = {"reply": public_reply, "affected_agents": affected}
         if reply.decision == "REJECT" and plan_id is None:
             cover = PlanChange(
                 kind="reassign", commitment_id=request.commitment_id, to_person_id=person_id
@@ -234,6 +244,7 @@ class CoordinatorTools:
         if self.trigger is None:
             raise ValueError("match_disruption must run first")
         changes = [PlanChange.model_validate(c) for c in changes]
+        plan_id = uuid4().hex
         people = await self.household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
         subgraph = await snapshot_subgraph(self.household, self.day, [p["id"] for p in people])
         baseline = subgraph.model_copy(deep=True)
@@ -259,6 +270,14 @@ class CoordinatorTools:
         loads = {p: await ledger_load(self.household, p, self.day) for p in absorbers}
         counts = {p: await cover_counts(self.household, p, self.day) for p in absorbers}
         original = {c["id"]: c for c in subgraph.commitments}
+        self.originals[plan_id] = {
+            change.commitment_id: {
+                key: original[change.commitment_id].get(key)
+                for key in ("version", "owner_id", "start", "end")
+            }
+            for change in changes
+            if change.commitment_id in original
+        }
         original_owner = original.get(
             next((c.commitment_id for c in changes if c.kind == "reassign"), ""), {}
         ).get("owner_id")
@@ -321,7 +340,7 @@ class CoordinatorTools:
         if declined:
             rejected = "declined"
         plan = RankedPlan(
-            plan_id=uuid4().hex,
+            plan_id=plan_id,
             changes=changes,
             sandbox=sandbox,
             score=score,
@@ -341,7 +360,10 @@ class CoordinatorTools:
             if dependent_id in self.advocates:
                 reply = await self.advocates[dependent_id].review([self.trigger, *changes])
                 advocate_replies.append(
-                    {"dependent_id": dependent_id, "reply": reply.model_dump(mode="json")}
+                    {
+                        "dependent_id": dependent_id,
+                        "reply": reply.model_dump(mode="json", exclude={"flexibility"}),
+                    }
                 )
                 self.add_message(
                     {

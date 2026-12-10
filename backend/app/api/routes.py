@@ -21,7 +21,13 @@ from ..agents.coordinator import RunContext, run_graph
 from ..agents.disruption import has_words
 from ..agents.graph_builder import confirm, propose
 from ..auth.tokens import InvalidInvite
-from ..graph.actor import ReadOnlyViolation
+from ..config import (
+    MAX_IMPORT_OCCURRENCES,
+    QUERY_CALLS_PER_MINUTE,
+    QUERY_MAX_LIMIT,
+    QUERY_TIMEOUT_MS,
+)
+from ..graph.actor import LimitRequired, ReadOnlyViolation
 from ..graph.household import build_household
 from ..graph.private import build_private
 from ..graph.schema import HOUSEHOLD_CONSTRAINTS, PRIVATE_CONSTRAINTS, apply_schema
@@ -32,6 +38,7 @@ from ..planning.apply import (
     AlreadyApplied,
     HouseholdChanged,
     NotApproved,
+    PlanNotApplicable,
     PlanNotFound,
     affected_people,
     apply_plan,
@@ -45,7 +52,7 @@ from .sse import stream_response
 log = logging.getLogger(__name__)
 
 DEMO_DAY = date(2026, 12, 15)
-QUERY_ROW_CAP = 50
+QUERY_ROW_CAP = QUERY_MAX_LIMIT
 SEED_DIR_NAME = "seed"
 
 router = APIRouter(dependencies=[Depends(current_member)])
@@ -92,6 +99,7 @@ def register_errors(app: FastAPI) -> None:
     app.add_exception_handler(HouseholdChanged, mapper(409))
     app.add_exception_handler(NotApproved, mapper(409))
     app.add_exception_handler(AlreadyApplied, mapper(409))
+    app.add_exception_handler(PlanNotApplicable, mapper(409))
 
 
 def _safe(value):
@@ -100,6 +108,10 @@ def _safe(value):
 
 def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def _running(state: AppState) -> bool:
+    return any(not record.finished for record in state.runs.values())
 
 
 def _require_self(request: Request, person_id: str) -> None:
@@ -184,6 +196,8 @@ async def reset(request: Request, empty: int = 0):
         raise HTTPException(status_code=403, detail="admin required")
     if not state.settings.allow_reset:
         raise HTTPException(status_code=403, detail="reset is disabled; set ALLOW_RESET=true")
+    if _running(state):
+        raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
     await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
     return {"status": "reset", "empty": bool(empty)}
 
@@ -212,9 +226,14 @@ async def import_ics(request: Request):
         calendar = Calendar.from_ical(data)
         if calendar.name != "VCALENDAR":
             raise ValueError("expected VCALENDAR")
-        records = expand_calendar(data, person_id, DEMO_DAY, days=7)
+        records = await asyncio.to_thread(expand_calendar, data, person_id, DEMO_DAY, days=7)
     except Exception as exc:  # noqa: BLE001 - calendar libraries expose varied parse exceptions.
         raise HTTPException(status_code=422, detail=f"invalid calendar: {exc}") from None
+    if len(records) > MAX_IMPORT_OCCURRENCES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"calendar expands to more than {MAX_IMPORT_OCCURRENCES} events in the window",
+        )
     existing = await state.household.read(
         "MATCH (c:Commitment) WHERE c.id IN $ids RETURN c.id AS id, c.owner_id AS owner_id",
         {"ids": [record.id for record in records]},
@@ -508,6 +527,8 @@ async def _execute(state: AppState, record: RunRecord, text: str, mode: str, llm
 async def start_run(body: RunBody, request: Request):
     state = get_state(request)
     settings = state.settings
+    if _running(state):
+        raise HTTPException(status_code=409, detail="a run is already in progress")
 
     def llm_factory(log_):
         return get_llm(settings, log_)
@@ -721,9 +742,28 @@ async def export(person_id: str, request: Request):
 
 @router.post("/query")
 async def query(body: QueryBody, request: Request):
-    household = get_state(request).household
+    state = get_state(request)
+    household = state.household
+    now = time.monotonic()
+    calls = getattr(request.app.state, "query_calls", {})
+    person_id = request.state.member.person_id
+    bucket = [stamp for stamp in calls.get(person_id, []) if now - stamp < 60]
+    if len(bucket) >= QUERY_CALLS_PER_MINUTE:
+        calls[person_id] = bucket
+        request.app.state.query_calls = calls
+        raise HTTPException(status_code=429, detail="too many queries, wait a minute")
+    bucket.append(now)
+    calls[person_id] = bucket
+    request.app.state.query_calls = calls
     try:
-        rows = await household.read(body.cypher, limit=QUERY_ROW_CAP + 1)
+        rows = await household.read(
+            body.cypher,
+            limit=QUERY_ROW_CAP + 1,
+            max_limit=QUERY_MAX_LIMIT,
+            timeout_ms=QUERY_TIMEOUT_MS,
+        )
+    except LimitRequired as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     except ReadOnlyViolation:
         raise HTTPException(status_code=400, detail="only read-only queries are allowed") from None
     except relate.Error as exc:

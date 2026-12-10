@@ -283,7 +283,7 @@ def _coordinator_step(user):
     if not results("find_cascade"):
         return step("Trace the disruption.", [("find_cascade", {"changes": [trigger]})])
     if not results("read_graph"):
-        query = "MATCH (c:Commitment)-[r:REQUIRES]->(p:Person) OPTIONAL MATCH (c)-[:DEPENDS_ON]->(d:Commitment) RETURN c.id AS id, c.owner_id AS owner, r.capability AS capability, p.id AS required, d.id AS dependency, d.owner_id AS dependency_owner"
+        query = "MATCH (c:Commitment)-[r:REQUIRES]->(p:Person) OPTIONAL MATCH (c)-[:DEPENDS_ON]->(d:Commitment) RETURN c.id AS id, c.owner_id AS owner, r.capability AS capability, p.id AS required, d.id AS dependency, d.owner_id AS dependency_owner LIMIT 50"
         return step(
             "Inspect public requirements and dependencies.",
             [("read_graph", {"cypher": query, "params": {}})],

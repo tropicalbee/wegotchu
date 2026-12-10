@@ -156,7 +156,7 @@ def test_secrets_are_hashed_and_auth_is_not_household_graph(tmp_path):
             assert all(value not in auth_graph for value in ("wgi_", "wgt_"))
             query = await client.post(
                 "/query",
-                json={"cypher": "MATCH (t:Token) RETURN t"},
+                json={"cypher": "MATCH (t:Token) RETURN t LIMIT 5"},
                 headers={"Authorization": f"Bearer {joined_body.json()['token']}"},
             )
             assert query.status_code == 200 and query.json()["rows"] == []

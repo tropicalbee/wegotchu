@@ -19,6 +19,11 @@ HOUSEHOLD_CHANGED = "household changed, re-run"
 VERSION_GUARD = (
     "UNWIND $expected AS e MATCH (c:Commitment {id: e.id, version: e.version}) RETURN c.id"
 )
+# Marks the plan applied inside the apply transaction; no row means someone applied it first.
+APPLIED_GUARD = (
+    "MATCH (p:Plan {id: $id}) WHERE coalesce(p.applied, false) = false "
+    "SET p.applied = true RETURN p.id"
+)
 COVERED_FOR_CYPHER = (
     "MATCH (a:Person {id: $absorber}), (b:Person {id: $original}) "
     "CREATE (a)-[:COVERED_FOR {date: date($day), cost: $cost, run_id: $run_id}]->(b)"
@@ -37,6 +42,10 @@ class AlreadyApplied(RuntimeError):
     """The plan was applied before."""
 
 
+class PlanNotApplicable(RuntimeError):
+    """The plan is invalid, rejected, or empty; ``args[0]`` holds the reason."""
+
+
 class PlanNotFound(KeyError):
     """No plan with that id."""
 
@@ -44,17 +53,25 @@ class PlanNotFound(KeyError):
 class _Plan(BaseModel):
     run_id: str
     applied: bool
+    valid: bool
+    rejected_for: str | None
     changes: list[dict]
     disruption: dict | None
 
 
 async def _load_plan(household, plan_id: str) -> _Plan:
     plans = await household.read(
-        "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied",
+        "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied, "
+        "p.valid AS valid, p.rejected_for AS rejected_for",
         {"id": plan_id},
     )
     if not plans:
         raise PlanNotFound(plan_id)
+    rejections = await household.read(
+        "MATCH (:Plan {id: $id})-[rf:REJECTED_FOR]->(:Person) RETURN rf.reason AS reason ORDER BY rf.reason",
+        {"id": plan_id},
+    )
+    rejected_for = plans[0]["rejected_for"] or (rejections[0]["reason"] if rejections else None)
     rows = await household.read(
         "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(c:Change) "
         "RETURN c.commitment_id AS commitment_id, c.from_value AS from_value, "
@@ -79,9 +96,21 @@ async def _load_plan(household, plan_id: str) -> _Plan:
     return _Plan(
         run_id=plans[0]["run_id"],
         applied=bool(plans[0]["applied"]),
+        valid=plans[0]["valid"] is not False,
+        rejected_for=rejected_for,
         changes=changes,
         disruption=disruption[0] if disruption else None,
     )
+
+
+def _ensure_applicable(plan: _Plan) -> None:
+    """Refuse empty, invalid and rejected plans."""
+    if not plan.changes:
+        raise PlanNotApplicable("empty")
+    if not plan.valid:
+        raise PlanNotApplicable("invalid")
+    if plan.rejected_for:
+        raise PlanNotApplicable(f"rejected: {plan.rejected_for}")
 
 
 async def record_approval(
@@ -89,7 +118,11 @@ async def record_approval(
 ) -> None:
     if decision not in ("approve", "decline"):
         raise ValueError("decision must be 'approve' or 'decline'")
-    await _load_plan(household, plan_id)
+    plan = await _load_plan(household, plan_id)
+    if decision == "approve":
+        if plan.applied:
+            raise AlreadyApplied(plan_id)
+        _ensure_applicable(plan)
     await household.transaction(
         [
             (
@@ -231,6 +264,7 @@ async def apply_plan(
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
+    _ensure_applicable(plan)
     await _check_approvals(household, plan_id)
 
     items = []
@@ -272,7 +306,8 @@ async def apply_plan(
     names = {p["id"]: p["name"] for p in people}
 
     statements: list[tuple[str, dict]] = [
-        (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]})
+        (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]}),
+        (APPLIED_GUARD, {"id": plan_id}),
     ]
     for item in items:
         statements.extend(_change_statements(item, capabilities))
@@ -300,11 +335,12 @@ async def apply_plan(
                 },
             )
         )
-    statements.append(("MATCH (p:Plan {id: $id}) SET p.applied = true", {"id": plan_id}))
 
     try:
-        bookmark = await household.transaction(statements, guards={0: len(expected)})
+        bookmark = await household.transaction(statements, guards={0: len(expected), 1: 1})
     except GuardFailed:
+        if (await _load_plan(household, plan_id)).applied:
+            raise AlreadyApplied(plan_id) from None
         raise HouseholdChanged(HOUSEHOLD_CHANGED) from None
     await household.flush()
 
@@ -335,7 +371,7 @@ async def _remember(private, lines: dict[str, list[str]], run_id: str) -> None:
                     "id": uuid4().hex,
                     "ts": datetime.now(UTC).isoformat(),
                     "run_id": run_id,
-                    "text": text,
+                    "text": store.seal(text),
                 },
             )
             await store.flush()
@@ -347,6 +383,7 @@ __all__ = [
     "AlreadyApplied",
     "HouseholdChanged",
     "NotApproved",
+    "PlanNotApplicable",
     "PlanNotFound",
     "affected_people",
     "apply_plan",
