@@ -58,7 +58,7 @@ def test_graph_run_and_privacy(household_store, seed_dir, tmp_path):
             assert result.plans and result.plans[0].sandbox.valid
             assert result.plans[0].rejected_for is None
             changes = result.plans[0].changes
-            assert any(c.kind == "reassign" and c.to_person_id == "dev" for c in changes)
+            assert any(c.kind == "reassign" and c.to_person_id == "william" for c in changes)
             assert sum(c.kind == "move" for c in changes) == 2
             assert any(p.rejected_for == "fairness" for p in result.plans)
             assert any(p.rejected_for == "invalid" for p in result.plans)
@@ -82,7 +82,7 @@ def test_graph_run_and_privacy(household_store, seed_dir, tmp_path):
                 assert rows[0]["n"] > 0
             advocates = await household.read(
                 "MATCH (m:Message {from_agent: $name}) RETURN m.kind AS kind",
-                {"name": "advocate:mia"},
+                {"name": "advocate:sophie"},
             )
             assert advocates and {r["kind"] for r in advocates} >= {"accept", "reject"}
             for value in vars(tools).values():
@@ -98,7 +98,7 @@ def test_graph_run_and_privacy(household_store, seed_dir, tmp_path):
                 )
             assert not any(
                 name in Path("backend/app/agents/coordinator.py").read_text().casefold()
-                for name in ('"dev"', '"priya"', '"rosa"')
+                for name in ('"william"', '"emma"', '"ellie"')
             )
             rows = await household.read(
                 "MATCH (:Run {id: $id})-[:PROPOSED]->(:Plan)-[:HAS_CHANGE]->(c:Change) RETURN count(c) AS n",
@@ -215,18 +215,16 @@ def test_expected_plans_and_provenance(household_store, seed_dir, tmp_path):
                 for c in best.changes
             }
             assert got == {
-                ("move", "rosa-appointment@wegotchu|2026-12-15", None, START, END),
-                ("move", "rosa-ride@wegotchu|2026-12-15", None, START, END),
-                ("reassign", "mia-pickup@wegotchu|2026-12-15", "dev", None, None),
+                ("move", "ellie-appointment@wegotchu|2026-12-15", None, START, END),
+                ("move", "ellie-ride@wegotchu|2026-12-15", None, START, END),
+                ("reassign", "sophie-pickup@wegotchu|2026-12-15", "william", None, None),
             }
             others = result.plans[1:]
             assert others and all(
                 p.score.total >= best.score.total for p in others if p.sandbox.valid
             )
-            priya = [p for p in result.plans if p.rejected_for == "fairness"]
-            assert (
-                priya and priya[0].score.fairness_label == "overloaded: Priya covered 3 of last 4"
-            )
+            emma = [p for p in result.plans if p.rejected_for == "fairness"]
+            assert emma and emma[0].score.fairness_label == "overloaded: Emma covered 3 of last 4"
             invalid = [p for p in result.plans if p.rejected_for == "invalid"]
             assert invalid and any(
                 v.rule == "double_booking" for v in invalid[0].sandbox.violations
@@ -240,11 +238,11 @@ def test_expected_plans_and_provenance(household_store, seed_dir, tmp_path):
                 "MATCH (:Run {id: $id})-[b:BROKE]->(c:Commitment) RETURN c.title AS title, b.hop AS hop",
                 {"id": result.run_id},
             )
-            assert any(row["title"] == "Mia school pickup" for row in broke)
+            assert any(row["title"] == "Sophie school pickup" for row in broke)
             rejected = await store.read(
                 "MATCH (:Plan)-[r:REJECTED_FOR {reason: 'fairness'}]->(p:Person) RETURN p.name AS name"
             )
-            assert rejected == [{"name": "Priya"}]
+            assert rejected == [{"name": "Emma"}]
             chosen = await store.read(
                 "MATCH (a:Plan {id: $id})-[c:CHOSEN_OVER]->(:Plan) RETURN count(c) AS n",
                 {"id": best.plan_id},
@@ -262,40 +260,40 @@ def test_expected_plans_and_provenance(household_store, seed_dir, tmp_path):
     asyncio.run(scenario())
 
 
-def test_dev_is_asked_again_about_moved_ride(household_store, seed_dir, tmp_path):
+def test_william_is_asked_again_about_moved_ride(household_store, seed_dir, tmp_path):
     async def scenario():
         async with seeded_context(household_store, seed_dir, tmp_path, MockLLM) as (ctx, store):
             result, tools = await run_graph(ctx, DISRUPTION)
             order = [(m["kind"], m["from_agent"], m["to_agent"]) for m in tools.messages]
-            counter = order.index(("counter", "rosa", "coordinator"))
-            first_ask = order.index(("request", "coordinator", "dev"))
+            counter = order.index(("counter", "ellie", "coordinator"))
+            first_ask = order.index(("request", "coordinator", "william"))
             later_asks = [
                 i
                 for i, m in enumerate(order)
-                if m == ("request", "coordinator", "dev") and i > counter
+                if m == ("request", "coordinator", "william") and i > counter
             ]
             assert first_ask < counter and later_asks
             stored = await store.read(
-                "MATCH (:Run {id: $id})-[:HAS_MESSAGE]->(m:Message {to_agent: 'dev', kind: 'request'}) "
+                "MATCH (:Run {id: $id})-[:HAS_MESSAGE]->(m:Message {to_agent: 'william', kind: 'request'}) "
                 "RETURN count(m) AS n",
                 {"id": result.run_id},
             )
             assert stored[0]["n"] >= 2
-            ride = "rosa-ride@wegotchu|2026-12-15"
+            ride = "ellie-ride@wegotchu|2026-12-15"
             about = await store.read(
-                "MATCH (:Run {id: $id})-[:HAS_MESSAGE]->(m:Message {to_agent: 'dev', kind: 'request'})"
+                "MATCH (:Run {id: $id})-[:HAS_MESSAGE]->(m:Message {to_agent: 'william', kind: 'request'})"
                 "-[:ABOUT]->(c:Commitment) RETURN c.id AS id",
                 {"id": result.run_id},
             )
             assert ride in {row["id"] for row in about}
-            prompts = [p for p in ctx.log.prompts(agent="dev") if '"plan_changes"' in p]
+            prompts = [p for p in ctx.log.prompts(agent="william") if '"plan_changes"' in p]
             assert prompts and ride in prompts[-1] and "16:30:00+05:30" in prompts[-1]
-            assert "mia-pickup@wegotchu|2026-12-15" in prompts[-1]
+            assert "sophie-pickup@wegotchu|2026-12-15" in prompts[-1]
             best = result.plans[0].plan_id
-            assert "dev" in tools.affected[best]
+            assert "william" in tools.affected[best]
             tools.answered[best] = set()
             refused = await tools.execute("finish", {"plan_ids": [best], "explanation": "x"})
-            assert not refused["ok"] and "dev" in refused["error"]
+            assert not refused["ok"] and "william" in refused["error"]
 
     asyncio.run(scenario())
 
@@ -405,7 +403,7 @@ def test_person_reject_becomes_declined_plan(household_store, seed_dir, tmp_path
         private = {}
         try:
             for person_id, data in load_seed(seed_dir).private.items():
-                if person_id == "dev":
+                if person_id == "william":
                     limit = data.limits[0].model_copy(
                         update={"text": "Weekly cap reached: no extra pickups."}
                     )
@@ -429,9 +427,9 @@ def test_person_reject_becomes_declined_plan(household_store, seed_dir, tmp_path
                 "(p:Person) RETURN p.id AS person",
                 {"id": result.run_id},
             )
-            assert rows == [{"person": "dev"}]
+            assert rows == [{"person": "william"}]
             declined = [p for p in result.plans if p.rejected_for == "declined"]
-            assert declined and declined[0].changes[0].to_person_id == "dev"
+            assert declined and declined[0].changes[0].to_person_id == "william"
         finally:
             for actor in private.values():
                 await actor.close()

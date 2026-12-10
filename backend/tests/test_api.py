@@ -20,7 +20,16 @@ async def running(tmp_path, **kw):
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            code = await app.state.wegotchu.auth.create_invite("sarah")
+            _, token = await app.state.wegotchu.auth.join(code)
+            client.headers["Authorization"] = f"Bearer {token}"
             yield app, client
+
+
+async def use_member(app, client, person_id):
+    code = await app.state.wegotchu.auth.create_invite(person_id)
+    _, token = await app.state.wegotchu.auth.join(code)
+    client.headers["Authorization"] = f"Bearer {token}"
 
 
 def parse_sse(text):
@@ -46,14 +55,14 @@ def test_household_graph_has_people_and_pickup(tmp_path):
             people = [n for n in body["nodes"] if n["data"]["type"] == "Person"]
             assert len(people) == 5
             pickup = next(
-                n["data"] for n in body["nodes"] if n["data"]["label"] == "Mia school pickup"
+                n["data"] for n in body["nodes"] if n["data"]["label"] == "Sophie school pickup"
             )
             assert "emb" not in pickup
-            mia = next(n["data"]["id"] for n in people if n["data"]["label"] == "Mia")
+            sophie = next(n["data"]["id"] for n in people if n["data"]["label"] == "Sophie")
             assert any(
                 e["data"]["type"] == "FOR"
                 and e["data"]["source"] == pickup["id"]
-                and e["data"]["target"] == mia
+                and e["data"]["target"] == sophie
                 for e in body["edges"]
             )
 
@@ -67,7 +76,7 @@ def test_query_endpoint(tmp_path):
                 "/query", json={"cypher": "MATCH (p:Person) RETURN p.name AS name"}
             )
             assert ok.status_code == 200
-            assert {r["name"] for r in ok.json()["rows"]} >= {"Sarah", "Dev"}
+            assert {r["name"] for r in ok.json()["rows"]} >= {"Sarah", "William"}
             assert ok.json()["truncated"] is False
             household = app.state.wegotchu.household
             before = await household.read("MATCH (n) RETURN count(n) AS n")
@@ -89,13 +98,13 @@ def test_query_endpoint(tmp_path):
     asyncio.run(scenario())
 
 
-def test_ledger_shows_priya_overloaded(tmp_path):
+def test_ledger_shows_emma_overloaded(tmp_path):
     async def scenario():
         async with running(tmp_path) as (_app, client):
             body = (await client.get("/ledger")).json()
             people = {p["person_id"]: p for p in body["people"]}
-            assert people["priya"]["covered"] == 3
-            assert people["priya"]["load"] == max(p["load"] for p in people.values())
+            assert people["emma"]["covered"] == 3
+            assert people["emma"]["load"] == max(p["load"] for p in people.values())
 
     asyncio.run(scenario())
 
@@ -124,7 +133,7 @@ def test_lifespan_flushes_both_stores_and_store_reopens(tmp_path):
             await app.state.wegotchu.household.write("CREATE (:Marker {id: 'm1'})")
         data = tmp_path / "data"
         assert (data / "household" / "graph.json").exists()
-        assert (data / "private" / "rosa" / "graph.json").exists()
+        assert (data / "private" / "ellie" / "graph.json").exists()
         marker = json.dumps(json.loads((data / "household" / "graph.json").read_text("utf-8")))
         assert "Marker" in marker
         reopened = StoreActor(data / "household")
@@ -156,11 +165,11 @@ def test_reset_is_forbidden_by_default_and_rebuilds_when_allowed(tmp_path):
 def test_stubs_and_missing_key(tmp_path):
     async def scenario():
         async with running(tmp_path) as (_app, client):
-            assert (await client.post("/household/import-ics")).status_code == 501
-            assert (await client.get("/builder/pending")).status_code == 501
+            assert (await client.post("/household/import-ics")).status_code == 422
+            assert (await client.get("/builder/pending")).status_code == 200
             assert (await client.get("/runs/nope")).status_code == 404
             assert (await client.get("/runs/nope/stream")).status_code == 404
-            assert (await client.get("/export/nobody.ics")).status_code == 404
+            assert (await client.get("/export/nobody.ics")).status_code == 403
             assert (await client.post("/plans/nope/apply")).status_code == 404
         async with running(tmp_path / "live") as (app, client):
             app.state.wegotchu.settings = app.state.wegotchu.settings.model_copy(

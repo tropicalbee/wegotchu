@@ -112,28 +112,30 @@ def test_unknown_commitment_and_person_raise(tmp_path):
 async def seed_graph(household_store):
     actor = await household_store()
     try:
-        subgraph = await snapshot_subgraph(actor, DAY, ["sarah", "dev", "rosa", "priya"])
+        subgraph = await snapshot_subgraph(actor, DAY, ["sarah", "william", "ellie", "emma"])
         yield actor, subgraph
     finally:
         await actor.close()
 
 
-def changes_rosa():
+def changes_ellie():
     return [
         PlanChange(
             kind="move",
-            commitment_id="rosa-appointment@wegotchu|2026-12-15",
+            commitment_id="ellie-appointment@wegotchu|2026-12-15",
             new_start=stamp(16, 30),
             new_end=stamp(17, 15),
         ),
         PlanChange(
             kind="move",
-            commitment_id="rosa-ride@wegotchu|2026-12-15",
+            commitment_id="ellie-ride@wegotchu|2026-12-15",
             new_start=stamp(16, 30),
             new_end=stamp(17, 15),
         ),
         PlanChange(
-            kind="reassign", commitment_id="mia-pickup@wegotchu|2026-12-15", to_person_id="dev"
+            kind="reassign",
+            commitment_id="sophie-pickup@wegotchu|2026-12-15",
+            to_person_id="william",
         ),
     ]
 
@@ -141,26 +143,26 @@ def changes_rosa():
 def test_seed_plan_options(household_store):
     async def run():
         async with seed_graph(household_store) as (_, subgraph):
-            changes = changes_rosa()
+            changes = changes_ellie()
             movable = {change.commitment_id: "movable" for change in changes}
             result = await validate_plan_async(subgraph, changes, movable)
             assert result.valid and not result.violations
             pickup = changes[-1]
-            dev = await validate_plan_async(subgraph, [pickup], {})
-            assert has(dev, "double_booking", "Rosa")
-            rosa = PlanChange(
-                kind="reassign", commitment_id=pickup.commitment_id, to_person_id="rosa"
+            william = await validate_plan_async(subgraph, [pickup], {})
+            assert has(william, "double_booking", "Ellie")
+            ellie = PlanChange(
+                kind="reassign", commitment_id=pickup.commitment_id, to_person_id="ellie"
             )
             assert has(
-                await validate_plan_async(subgraph, [rosa], {}), "capability_missing", "pickup"
+                await validate_plan_async(subgraph, [ellie], {}), "capability_missing", "pickup"
             )
-            priya = PlanChange(
-                kind="reassign", commitment_id=pickup.commitment_id, to_person_id="priya"
+            emma = PlanChange(
+                kind="reassign", commitment_id=pickup.commitment_id, to_person_id="emma"
             )
-            gym_id = "priya-gym@wegotchu|2026-12-15"
+            gym_id = "emma-gym@wegotchu|2026-12-15"
             drop = PlanChange(kind="drop", commitment_id=gym_id)
-            assert (await validate_plan_async(subgraph, [priya, drop], {gym_id: "droppable"})).valid
-            assert has(await validate_plan_async(subgraph, [priya, drop], {}), "fixed_moved", "Gym")
+            assert (await validate_plan_async(subgraph, [emma, drop], {gym_id: "droppable"})).valid
+            assert has(await validate_plan_async(subgraph, [emma, drop], {}), "fixed_moved", "Gym")
             meeting = PlanChange(
                 kind="move",
                 commitment_id="sarah-meeting@wegotchu|2026-12-15",
@@ -181,7 +183,7 @@ def test_sandbox_parallel_isolation(household_store):
             await actor.flush()
             graph_path = Path(actor.path) / "graph.json"
             before = graph_path.read_bytes()
-            subgraph = await snapshot_subgraph(actor, DAY, ["sarah", "dev", "rosa", "priya"])
+            subgraph = await snapshot_subgraph(actor, DAY, ["sarah", "william", "ellie", "emma"])
             results = await asyncio.gather(
                 *(validate_plan_async(subgraph, [], {}) for _ in range(5))
             )
@@ -203,7 +205,7 @@ def test_only_rules_in_requested_directory(household_store, tmp_path):
 
     async def run():
         async with seed_graph(household_store) as (_, subgraph):
-            pickup = changes_rosa()[-1]
+            pickup = changes_ellie()[-1]
             result = await validate_plan_async(subgraph, [pickup], {}, rules_dir=rules_dir)
             assert {v.rule for v in result.violations} == {"double_booking"}
             meeting = PlanChange(
@@ -224,11 +226,15 @@ def test_snapshot_pulls_in_dependent_and_locations(household_store):
             sub = await snapshot_subgraph(actor, DAY, ["sarah"])
             people = {p["id"] for p in sub.people}
             commitments = {c["id"] for c in sub.commitments}
-            assert "mia" in people and "sarah" in people
-            assert "mia-pickup@wegotchu|2026-12-15" in commitments
-            assert "priya" not in people
+            assert "sophie" in people and "sarah" in people
+            assert "sophie-pickup@wegotchu|2026-12-15" in commitments
+            assert "emma" not in people
             assert {loc["id"] for loc in sub.locations} >= {"school", "office"}
-            assert any(t["minutes"] == 35 for t in sub.travel)
+            assert {
+                "from_id": "office",
+                "to_id": "school",
+                "minutes": 25,
+            } in sub.travel
             other_day = await snapshot_subgraph(actor, date(2026, 12, 16), ["sarah"])
             assert {c["id"] for c in other_day.commitments} == {"sarah-admin@wegotchu|2026-12-16"}
             assert all(c["start"].startswith("2026-12-15") for c in sub.commitments)

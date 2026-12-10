@@ -29,22 +29,22 @@ def test_household_graph_edges_and_ledger(tmp_path):
                 "MATCH (c:Commitment)-[:FOR]->(p:Person), "
                 "(c)-[r:REQUIRES]->(d:Person) WHERE c.uid = $uid "
                 "RETURN p.id AS person, d.id AS driver, r.capability AS capability",
-                {"uid": "mia-pickup@wegotchu"},
+                {"uid": "sophie-pickup@wegotchu"},
             )
-            assert pickup == [{"person": "mia", "driver": "sarah", "capability": "driver"}]
+            assert pickup == [{"person": "sophie", "driver": "sarah", "capability": "driver"}]
             dependency = await actor.read(
                 "MATCH (a:Commitment)-[:DEPENDS_ON]->(b:Commitment) "
                 "RETURN a.uid AS source, b.uid AS target"
             )
             assert dependency == [
-                {"source": "rosa-appointment@wegotchu", "target": "rosa-ride@wegotchu"}
+                {"source": "ellie-appointment@wegotchu", "target": "ellie-ride@wegotchu"}
             ]
             covers = await actor.read(
                 "MATCH (p:Person)-[c:COVERED_FOR]->() "
                 "WHERE duration.inDays(c.date, date('2026-12-15')).days <= 28 "
                 "RETURN p.id AS person, count(c) AS count ORDER BY person"
             )
-            assert covers == [{"person": "priya", "count": 3}, {"person": "sarah", "count": 1}]
+            assert covers == [{"person": "emma", "count": 3}, {"person": "sarah", "count": 1}]
         finally:
             await actor.close()
 
@@ -95,9 +95,9 @@ def test_reset_refuses_existing_store_without_changes(tmp_path):
     assert first.returncode == 0, first.stderr
     assert {p.name for p in (destination / "private").iterdir()} == {
         "sarah",
-        "dev",
-        "rosa",
-        "priya",
+        "william",
+        "ellie",
+        "emma",
     }
     before = {
         p.relative_to(destination): p.read_bytes() for p in destination.rglob("*") if p.is_file()

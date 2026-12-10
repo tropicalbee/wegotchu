@@ -122,7 +122,7 @@ def _graph_builder(user: str) -> dict:
 
 
 def baseline_choice(user: str) -> str:
-    """Flat-calendar rule: the person with the fewest lines today covers, ties by id."""
+    """Flat-calendar rule: the person with the fewest lines today covers, ties by appearance."""
     fields = {}
     lines = []
     in_calendar = False
@@ -146,7 +146,7 @@ def baseline_choice(user: str) -> str:
     candidates = [n for n in counts if n != fields["BROKEN_OWNER"] and n in ids]
     if not candidates:
         raise ValueError("no candidate in the flat calendar")
-    return ids[min(candidates, key=lambda n: (counts[n], ids[n]))]
+    return ids[min(candidates, key=lambda n: counts[n])]
 
 
 def _baseline_plan(user):

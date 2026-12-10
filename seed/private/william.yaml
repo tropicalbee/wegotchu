@@ -1,0 +1,10 @@
+person_id: william
+constraints:
+  - commitment_uid: ellie-ride@wegotchu
+    flexibility: movable
+    alternatives: []
+    private_text: The ride depends on the appointment time.
+preferences:
+  - {id: william-pref-1, text: Prefers to drive Ellie to appointments., weight: 1}
+limits:
+  - {id: william-limit-1, text: Cannot drive two people at the same time., kind: availability}

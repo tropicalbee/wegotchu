@@ -16,9 +16,9 @@ from backend.app.planning.apply import (
     record_approval,
 )
 
-PICKUP = "mia-pickup@wegotchu|2026-12-15"
-APPOINTMENT = "rosa-appointment@wegotchu|2026-12-15"
-RIDE = "rosa-ride@wegotchu|2026-12-15"
+PICKUP = "sophie-pickup@wegotchu|2026-12-15"
+APPOINTMENT = "ellie-appointment@wegotchu|2026-12-15"
+RIDE = "ellie-ride@wegotchu|2026-12-15"
 SYNC_PREFIX = "sarah-weekly-sync"
 
 
@@ -44,12 +44,12 @@ def test_affected_people_excludes_dependent(seed_demo):
     async def scenario():
         async with seed_demo() as demo:
             people = await affected_people(demo.household, demo.plan_id)
-            assert {"dev", "rosa", "sarah"} <= set(people)
-            assert "mia" not in people and "priya" not in people
+            assert {"william", "ellie", "sarah"} <= set(people)
+            assert "sophie" not in people and "emma" not in people
             with pytest.raises(PlanNotFound):
                 await affected_people(demo.household, "nope")
             with pytest.raises(PlanNotFound):
-                await record_approval(demo.household, "nope", "dev", "approve")
+                await record_approval(demo.household, "nope", "william", "approve")
 
     asyncio.run(scenario())
 
@@ -129,18 +129,18 @@ def test_apply_success(seed_demo):
             assert by_id[APPOINTMENT]["s"] == start and by_id[APPOINTMENT]["e"] == end
             assert by_id[APPOINTMENT]["v"] == 2
             assert by_id[RIDE]["s"] == start and by_id[RIDE]["e"] == end
-            assert by_id[PICKUP]["o"] == "dev" and by_id[PICKUP]["v"] == 2
+            assert by_id[PICKUP]["o"] == "william" and by_id[PICKUP]["v"] == 2
             requires = await demo.household.read(
                 "MATCH (:Commitment {id: $id})-[r:REQUIRES]->(p:Person) "
                 "RETURN p.id AS p, r.capability AS cap",
                 {"id": PICKUP},
             )
-            assert requires == [{"p": "dev", "cap": "driver"}]
+            assert requires == [{"p": "william", "cap": "driver"}]
             attends = await demo.household.read(
                 "MATCH (p:Person)-[:ATTENDS]->(:Commitment {id: $id}) RETURN p.id AS p",
                 {"id": PICKUP},
             )
-            assert attends == [{"p": "dev"}]
+            assert attends == [{"p": "william"}]
             sync = await demo.household.read(
                 "MATCH (:Disruption)-[:AFFECTS]->(c:Commitment) RETURN c.end AS e, c.version AS v"
             )
@@ -151,7 +151,7 @@ def test_apply_success(seed_demo):
                 "RETURN a.id AS a, b.id AS b, c.cost AS cost",
                 {"run": demo.run_id},
             )
-            assert covered == [{"a": "dev", "b": "sarah", "cost": 2.0}]
+            assert covered == [{"a": "william", "b": "sarah", "cost": 2.0}]
             plan = await demo.household.read(
                 "MATCH (p:Plan {id: $id}) OPTIONAL MATCH (p)-[:APPROVED_BY]->(a:Approval) "
                 "RETURN p.applied AS applied, count(a) AS n",
@@ -188,7 +188,7 @@ def test_memory_written_to_private_store_only(seed_demo):
         async with seed_demo() as demo:
             await approve_all(demo)
             await apply_plan(demo.household, demo.plan_id, private=demo.private)
-            rows = await demo.private["rosa"].read(
+            rows = await demo.private["ellie"].read(
                 "MATCH (m:Memory) RETURN m.run_id AS run, m.text AS text"
             )
             assert len(rows) == 1 and rows[0]["run"] == demo.run_id
@@ -204,8 +204,8 @@ def test_memory_written_to_private_store_only(seed_demo):
                 capability="driver",
                 ask="Can you adjust?",
             )
-            await demo.ctx.agents["rosa"].handle(request)
-            prompt = demo.ctx.log.prompts(agent="rosa")[-1]
+            await demo.ctx.agents["ellie"].handle(request)
+            prompt = demo.ctx.log.prompts(agent="ellie")[-1]
             assert text in prompt
 
     asyncio.run(scenario())

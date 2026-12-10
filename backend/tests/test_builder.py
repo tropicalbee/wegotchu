@@ -6,6 +6,12 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 
 
+async def use_member(app, client, person_id):
+    code = await app.state.wegotchu.auth.create_invite(person_id)
+    _, token = await app.state.wegotchu.auth.join(code)
+    client.headers["Authorization"] = f"Bearer {token}"
+
+
 def test_builder_import_and_privacy(tmp_path):
     async def scenario():
         app = create_app(
@@ -22,6 +28,7 @@ def test_builder_import_and_privacy(tmp_path):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
+                await use_member(app, client, "emma")
                 calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
                 for expected in ({"imported": 2, "updated": 0}, {"imported": 0, "updated": 2}):
                     response = await client.post(
@@ -37,7 +44,7 @@ def test_builder_import_and_privacy(tmp_path):
                 )
                 assert rows == [{"version": 2}, {"version": 2}]
                 for person, content, status in [
-                    ("nobody", calendar, 404),
+                    ("nobody", calendar, 403),
                     ("emma", b"bad", 422),
                     ("emma", b"x" * (1024 * 1024 + 1), 413),
                 ]:
@@ -48,6 +55,7 @@ def test_builder_import_and_privacy(tmp_path):
                     )
                     assert response.status_code == status
                 assert len(list(state.settings.imports_dir.glob("*.ics"))) == 2
+                await use_member(app, client, "sarah")
                 response = await client.post("/builder/propose/sarah")
                 assert response.status_code == 200, response.text
                 proposals = response.json()["proposals"]

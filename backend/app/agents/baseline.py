@@ -1,8 +1,10 @@
 """Baseline mode: an LLM sees only a flat calendar and picks who covers the break."""
 
 from datetime import date, datetime
+from pathlib import Path
 from uuid import uuid4
 
+import yaml
 from pydantic import BaseModel, ConfigDict
 
 from ..llm.client import load_prompt
@@ -36,10 +38,18 @@ async def load_day_rows(household, day: date) -> list[dict]:
     return [r for r in rows if _dt(r["start"]).date() == day]
 
 
-def flat_calendar_text(rows: list[dict]) -> str:
+def flat_calendar_text(rows: list[dict], *, person_order: dict[str, int] | None = None) -> str:
     """One line per commitment, as a family calendar shows it: no relationships."""
     lines = []
-    for row in sorted(rows, key=lambda r: (_dt(r["start"]), r["person"], r["title"])):
+    order = dict(person_order or {})
+    for row in rows:
+        key = row.get("person_id", row["person"])
+        if key not in order:
+            order[key] = len(order)
+    for row in sorted(
+        rows,
+        key=lambda r: (order[r.get("person_id", r["person"])], _dt(r["start"]), r["title"]),
+    ):
         span = f"{_dt(row['start']):%H:%M}-{_dt(row['end']):%H:%M}"
         if row.get("visibility") == "busy_only":
             lines.append(f"{span}  {row['person']}  Busy")
@@ -91,7 +101,10 @@ def _extra_travel(subgraph, change: PlanChange) -> int:
 async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)) -> RunResult:
     run_id = uuid4().hex
     rows = await load_day_rows(ctx.household, day)
-    flat = flat_calendar_text(rows)
+    seed_path = Path(__file__).resolve().parents[3] / "seed" / "household.yaml"
+    people = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["people"]
+    person_order = {person["id"]: index for index, person in enumerate(people)}
+    flat = flat_calendar_text(rows, person_order=person_order)
     match = await match_disruption(ctx.household, ctx.embedder, ctx.llm, text, day=day)
     change = match.change
     trigger = PlanChange(

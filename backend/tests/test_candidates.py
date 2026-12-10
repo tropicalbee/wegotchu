@@ -15,15 +15,19 @@ def test_candidates_and_read_only(household_store):
             edge_query = "MATCH ()-[r]->() RETURN count(r) AS count"
             before = (await actor.read(node_query), await actor.read(edge_query))
             candidates = {
-                c.person_id: c for c in await find_candidates(actor, cid("mia-pickup"), "driver")
+                c.person_id: c for c in await find_candidates(actor, cid("sophie-pickup"), "driver")
             }
-            assert set(candidates) == {"sarah", "dev", "priya"}
-            assert cid("rosa-ride") in candidates["dev"].conflicts
-            assert not candidates["dev"].can_fulfil
-            assert cid("priya-gym") in candidates["priya"].conflicts
+            assert set(candidates) == {"sarah", "william", "emma"}
+            assert cid("ellie-ride") in candidates["william"].conflicts
+            assert not candidates["william"].can_fulfil
+            assert cid("emma-gym") in candidates["emma"].conflicts
             await find_cascade(
                 actor,
-                [PlanChange(kind="reassign", commitment_id=cid("mia-pickup"), to_person_id="dev")],
+                [
+                    PlanChange(
+                        kind="reassign", commitment_id=cid("sophie-pickup"), to_person_id="william"
+                    )
+                ],
                 DAY,
             )
             assert before == (await actor.read(node_query), await actor.read(edge_query))

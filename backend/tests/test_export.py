@@ -7,7 +7,7 @@ from icalendar import Calendar
 
 def ride_event(data):
     calendar = Calendar.from_ical(data)
-    events = [e for e in calendar.walk("VEVENT") if str(e["UID"]).startswith("rosa-ride")]
+    events = [e for e in calendar.walk("VEVENT") if str(e["UID"]).startswith("ellie-ride")]
     assert len(events) == 1
     return events[0]
 
@@ -15,14 +15,14 @@ def ride_event(data):
 def test_export_before_and_after_apply(seed_demo):
     async def scenario():
         async with seed_demo() as demo:
-            before = await export_calendar(demo.household, "dev")
+            before = await export_calendar(demo.household, "william")
             event = ride_event(before)
             assert event["DTSTART"].dt.strftime("%Y%m%dT%H%M%S") == "20261215T164500"
             assert event["SEQUENCE"] == 1
             for person in await affected_people(demo.household, demo.plan_id):
                 await record_approval(demo.household, demo.plan_id, person, "approve")
             await apply_plan(demo.household, demo.plan_id)
-            after = await export_calendar(demo.household, "dev")
+            after = await export_calendar(demo.household, "william")
             assert b"DTSTART;TZID=Asia/Kolkata:20261215T163000" in after
             assert b"BEGIN:VTIMEZONE" in after and b"RRULE" not in after
             event = ride_event(after)
@@ -32,6 +32,6 @@ def test_export_before_and_after_apply(seed_demo):
             assert event["LOCATION"] == "Clinic"
             uids = [str(e["UID"]) for e in Calendar.from_ical(after).walk("VEVENT")]
             assert len(uids) == len(set(uids))
-            assert any(u.startswith("mia-pickup") for u in uids)
+            assert any(u.startswith("sophie-pickup") for u in uids)
 
     asyncio.run(scenario())

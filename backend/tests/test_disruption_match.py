@@ -47,9 +47,9 @@ def test_owner_filter_and_unnamed(household_store):
             )
             assert unnamed.title == "Weekly sync"
             named = await match_disruption(
-                actor, HashEmbedder(), FakeLLM(), "Priya's weekly sync is cancelled", day=DAY
+                actor, HashEmbedder(), FakeLLM(), "Emma's weekly sync is cancelled", day=DAY
             )
-            assert named.owner_id == "priya"
+            assert named.owner_id == "emma"
         finally:
             await actor.close()
 

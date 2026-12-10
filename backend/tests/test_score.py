@@ -35,14 +35,14 @@ def test_ledger_load_and_counts(household_store, seed_dir):
     async def exercise():
         actor = await household_store()
         try:
-            for person in ("priya", "dev", "sarah"):
+            for person in ("emma", "william", "sarah"):
                 assert await ledger_load(actor, person, TODAY) == pytest.approx(
                     expected_load(seed_dir, person)
                 )
-            assert await ledger_load(actor, "rosa", TODAY) == 0.0
-            assert await ledger_load(actor, "dev", TODAY) < 0.1 * 2
-            assert await cover_counts(actor, "priya", TODAY) == (3, 4)
-            assert await cover_counts(actor, "dev", TODAY) == (0, 4)
+            assert await ledger_load(actor, "ellie", TODAY) == 0.0
+            assert await ledger_load(actor, "william", TODAY) < 0.1 * 2
+            assert await cover_counts(actor, "emma", TODAY) == (3, 4)
+            assert await cover_counts(actor, "william", TODAY) == (0, 4)
             assert await cover_counts(actor, "sarah", TODAY) == (1, 4)
         finally:
             await actor.close()
@@ -55,14 +55,14 @@ def test_future_covers_excluded_and_reads_do_not_modify(household_store, seed_di
         actor = await household_store()
         try:
             await actor.write(
-                "MATCH (a:Person {id: 'priya'}), (b:Person {id: 'dev'}) "
+                "MATCH (a:Person {id: 'emma'}), (b:Person {id: 'william'}) "
                 "CREATE (a)-[:COVERED_FOR {date: date('2026-12-16'), cost: 100}]->(b)"
             )
             before = await actor.read("MATCH ()-[r]->() RETURN count(r) AS count")
-            assert await ledger_load(actor, "priya", TODAY) == pytest.approx(
-                expected_load(seed_dir, "priya")
+            assert await ledger_load(actor, "emma", TODAY) == pytest.approx(
+                expected_load(seed_dir, "emma")
             )
-            assert await cover_counts(actor, "priya", TODAY) == (3, 4)
+            assert await cover_counts(actor, "emma", TODAY) == (3, 4)
             assert await actor.read("MATCH ()-[r]->() RETURN count(r) AS count") == before
         finally:
             await actor.close()
@@ -74,72 +74,76 @@ def test_penalty_and_ranking(household_store, seed_dir):
     async def exercise():
         actor = await household_store()
         try:
-            priya_load = await ledger_load(actor, "priya", TODAY)
-            dev_load = await ledger_load(actor, "dev", TODAY)
-            priya_counts = await cover_counts(actor, "priya", TODAY)
-            priya = score_plan(
-                [reassign("priya"), PlanChange(kind="drop", commitment_id="gym")],
+            emma_load = await ledger_load(actor, "emma", TODAY)
+            william_load = await ledger_load(actor, "william", TODAY)
+            emma_counts = await cover_counts(actor, "emma", TODAY)
+            emma = score_plan(
+                [reassign("emma"), PlanChange(kind="drop", commitment_id="gym")],
                 {"gym": "droppable"},
                 0,
                 0,
-                {"priya": priya_load},
-                ["priya"],
-                {"priya": priya_counts},
-                {"priya": "Priya"},
+                {"emma": emma_load},
+                ["emma"],
+                {"emma": emma_counts},
+                {"emma": "Emma"},
             )
-            dev = score_plan(
-                [reassign("dev"), PlanChange(kind="drop", commitment_id="gym")],
+            william = score_plan(
+                [reassign("william"), PlanChange(kind="drop", commitment_id="gym")],
                 {"gym": "droppable"},
                 0,
                 0,
-                {"dev": dev_load},
-                ["dev"],
+                {"william": william_load},
+                ["william"],
                 {},
                 {},
             )
-            rosa = score_plan(
-                [reassign("dev"), move("appointment"), move("ride")],
+            ellie = score_plan(
+                [reassign("william"), move("appointment"), move("ride")],
                 {"appointment": "movable", "ride": "movable"},
                 10,
                 1,
-                {"dev": dev_load},
-                ["dev"],
+                {"william": william_load},
+                ["william"],
                 {},
                 {},
             )
             pickup = await actor.read(
                 "MATCH (c:Commitment {uid: $uid}) RETURN c.id AS id",
-                {"uid": "mia-pickup@wegotchu"},
+                {"uid": "sophie-pickup@wegotchu"},
             )
-            graph = await snapshot_subgraph(actor, TODAY, ["sarah", "dev", "rosa", "priya"])
-            dev_change = PlanChange(
-                kind="reassign", commitment_id=pickup[0]["id"], to_person_id="dev"
+            graph = await snapshot_subgraph(actor, TODAY, ["sarah", "william", "ellie", "emma"])
+            william_change = PlanChange(
+                kind="reassign", commitment_id=pickup[0]["id"], to_person_id="william"
             )
-            dev_sandbox = await validate_plan_async(graph, [dev_change], {})
-            assert not dev_sandbox.valid
-            assert any(violation.rule == "double_booking" for violation in dev_sandbox.violations)
-            dev_takes = score_plan([dev_change], {}, 0, 0, {"dev": dev_load}, ["dev"], {}, {})
-            expected_priya = expected_load(seed_dir, "priya")
-            expected_dev = expected_load(seed_dir, "dev")
-            assert priya.terms["fairness"] == round(1.5 * expected_priya, 4)
-            assert dev.terms["fairness"] == round(1.5 * expected_dev, 4)
-            assert priya.terms["fairness"] > dev.terms["fairness"]
-            assert priya.fairness_label == "overloaded: Priya covered 3 of last 4"
-            assert priya.total == round(6 + 1.5 * expected_priya, 4)
-            assert rosa.total == round(10 + 1.5 * expected_dev, 4)
-            assert dev_takes.total == round(2 + 1.5 * expected_dev, 4)
-            assert rosa.valid and rosa.fairness_label is None
+            william_sandbox = await validate_plan_async(graph, [william_change], {})
+            assert not william_sandbox.valid
+            assert any(
+                violation.rule == "double_booking" for violation in william_sandbox.violations
+            )
+            william_takes = score_plan(
+                [william_change], {}, 0, 0, {"william": william_load}, ["william"], {}, {}
+            )
+            expected_emma = expected_load(seed_dir, "emma")
+            expected_william = expected_load(seed_dir, "william")
+            assert emma.terms["fairness"] == round(1.5 * expected_emma, 4)
+            assert william.terms["fairness"] == round(1.5 * expected_william, 4)
+            assert emma.terms["fairness"] > william.terms["fairness"]
+            assert emma.fairness_label == "overloaded: Emma covered 3 of last 4"
+            assert emma.total == round(6 + 1.5 * expected_emma, 4)
+            assert ellie.total == round(10 + 1.5 * expected_william, 4)
+            assert william_takes.total == round(2 + 1.5 * expected_william, 4)
+            assert ellie.valid and ellie.fairness_label is None
             # Sandbox invalidity and fairness rejection are applied before ranking.
             candidates = [
-                ("rosa", rosa, True),
-                ("priya", priya, True),
-                ("dev", dev_takes, dev_sandbox.valid),
+                ("ellie", ellie, True),
+                ("emma", emma, True),
+                ("william", william_takes, william_sandbox.valid),
             ]
             ranked = sorted(
                 (p for p in candidates if p[1].valid and p[2] and not p[1].fairness_label),
                 key=lambda item: item[1].total,
             )
-            assert [entry[0] for entry in ranked] == ["rosa"]
+            assert [entry[0] for entry in ranked] == ["ellie"]
         finally:
             await actor.close()
 

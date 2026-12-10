@@ -28,13 +28,13 @@ def test_meeting_breaks_pickup(household_store):
         actor = await household_store()
         try:
             meeting = await lookup(actor, "sarah-meeting")
-            pickup = await lookup(actor, "mia-pickup")
+            pickup = await lookup(actor, "sophie-pickup")
             changes = [PlanChange(kind="extend", commitment_id=meeting, new_end=when(18, 30))]
             breaks = await find_cascade(actor, changes, DAY)
             assert (pickup, "sarah", 1, "time_conflict") in [
                 (b.commitment_id, b.person_id, b.hop, b.reason) for b in breaks
             ]
-            assert (pickup, "mia", 1, "unattended_dependent") in [
+            assert (pickup, "sophie", 1, "unattended_dependent") in [
                 (b.commitment_id, b.person_id, b.hop, b.reason) for b in breaks
             ]
         finally:
@@ -43,25 +43,25 @@ def test_meeting_breaks_pickup(household_store):
     asyncio.run(scenario())
 
 
-def test_reassign_dev_and_hop_limit(household_store):
+def test_reassign_william_and_hop_limit(household_store):
     async def scenario():
         actor = await household_store()
         try:
-            pickup = await lookup(actor, "mia-pickup")
-            ride = await lookup(actor, "rosa-ride")
-            appointment = await lookup(actor, "rosa-appointment")
-            changes = [PlanChange(kind="reassign", commitment_id=pickup, to_person_id="dev")]
+            pickup = await lookup(actor, "sophie-pickup")
+            ride = await lookup(actor, "ellie-ride")
+            appointment = await lookup(actor, "ellie-appointment")
+            changes = [PlanChange(kind="reassign", commitment_id=pickup, to_person_id="william")]
             breaks = await find_cascade(actor, changes, DAY)
             assert any(
                 b.commitment_id == ride
-                and b.person_id == "dev"
+                and b.person_id == "william"
                 and b.hop == 1
                 and b.reason == "time_conflict"
                 for b in breaks
             )
             assert any(
                 b.commitment_id == appointment
-                and b.person_id == "rosa"
+                and b.person_id == "ellie"
                 and b.hop == 2
                 and b.reason == "unfulfilled_requirement"
                 for b in breaks
@@ -87,10 +87,10 @@ def test_drop_and_travel(household_store):
     async def scenario():
         actor = await household_store()
         try:
-            pickup = await lookup(actor, "mia-pickup")
+            pickup = await lookup(actor, "sophie-pickup")
             reassign = lambda p: PlanChange(kind="reassign", commitment_id=pickup, to_person_id=p)
-            drop = PlanChange(kind="drop", commitment_id=cid("priya-gym"))
-            assert await find_cascade(actor, [reassign("priya"), drop], DAY) == []
+            drop = PlanChange(kind="drop", commitment_id=cid("emma-gym"))
+            assert await find_cascade(actor, [reassign("emma"), drop], DAY) == []
             moves = [
                 PlanChange(
                     kind="move",
@@ -98,18 +98,18 @@ def test_drop_and_travel(household_store):
                     new_start=when(16, 30),
                     new_end=when(17, 15),
                 )
-                for uid in ("rosa-ride", "rosa-appointment")
+                for uid in ("ellie-ride", "ellie-appointment")
             ]
             assert not any(
-                b.person_id == "dev"
-                for b in await find_cascade(actor, [*moves, reassign("dev")], DAY)
+                b.person_id == "william"
+                for b in await find_cascade(actor, [*moves, reassign("william")], DAY)
             )
             await actor.write(
                 "MATCH (:Location {id: 'clinic'})-[r:TRAVEL]->(:Location {id: 'school'}) SET r.minutes = 20"
             )
             assert any(
-                b.person_id == "dev" and b.reason == "time_conflict"
-                for b in await find_cascade(actor, [*moves, reassign("dev")], DAY)
+                b.person_id == "william" and b.reason == "time_conflict"
+                for b in await find_cascade(actor, [*moves, reassign("william")], DAY)
             )
         finally:
             await actor.close()

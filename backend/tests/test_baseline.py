@@ -1,14 +1,24 @@
 import asyncio
 from datetime import date, datetime
 
+import yaml
 from backend.app.agents import baseline as baseline_module
 from backend.app.agents.baseline import flat_calendar_text, load_day_rows, run_baseline
 from backend.app.ingest.seed import load_seed
-from backend.app.llm.mock import MockLLM
+from backend.app.llm.mock import MockLLM, baseline_choice
+from backend.app.planning.sandbox import snapshot_subgraph
 
 DAY = date(2026, 12, 15)
 DEMO = "Sarah's weekly sync is running till 18:30"
-TIMES = "MATCH (c:Commitment) WHERE c.owner_id IN ['dev', 'rosa'] RETURN c.id AS id, c.start AS start, c.end AS end, c.version AS version ORDER BY c.id"
+TIMES = "MATCH (c:Commitment) WHERE c.owner_id IN ['william', 'ellie'] RETURN c.id AS id, c.start AS start, c.end AS end, c.version AS version ORDER BY c.id"
+
+
+def test_mock_baseline_ties_follow_calendar_appearance():
+    prefix = "DISRUPTION: late\nBROKEN: pickup\nBROKEN_OWNER: Owner\nPEOPLE: z9=Zoe, a1=Alice\nCALENDAR:\n"
+    zoe_first = prefix + "09:00  Zoe  Meeting\n10:00  Alice  Meeting"
+    alice_first = prefix + "09:00  Alice  Meeting\n10:00  Zoe  Meeting"
+    assert baseline_choice(zoe_first) == "z9"
+    assert baseline_choice(alice_first) == "a1"
 
 
 def expected_person(flat: str, names: dict[str, str], owner: str) -> str:
@@ -17,17 +27,25 @@ def expected_person(flat: str, names: dict[str, str], owner: str) -> str:
         person = line.split("  ")[1]
         counts[person] = counts.get(person, 0) + 1
     candidates = [n for n in counts if n != owner]
-    return min(candidates, key=lambda n: (counts[n], names[n]))
+    return min(candidates, key=lambda n: counts[n])
 
 
 def test_flat_text_has_lines_and_no_relationships(seed_demo):
     async def scenario():
         async with seed_demo() as demo:
-            flat = flat_calendar_text(await load_day_rows(demo.household, DAY))
-            assert "Clinic appointment" in flat and "Drive Rosa to appointment" in flat
-            assert "Mia school pickup" in flat and "@School" in flat
+            flat = flat_calendar_text(
+                await load_day_rows(demo.household, DAY),
+                person_order={"sophie": 0, "william": 1, "ellie": 2, "sarah": 3, "emma": 4},
+            )
+            assert "Clinic appointment" in flat and "Drive Ellie to appointment" in flat
+            assert "Sophie school pickup" in flat and "@School" in flat
             lines = flat.splitlines()
-            assert lines == sorted(lines)
+            by_person = {}
+            for line in lines:
+                person = line.split("  ")[1]
+                by_person.setdefault(person, []).append(line.split("  ")[0])
+            assert list(by_person) == ["Sophie", "William", "Ellie", "Sarah", "Emma"]
+            assert all(times == sorted(times) for times in by_person.values())
             for word in ("REQUIRES", "DEPENDS", "driver", "can_drive", "ledger"):
                 assert word not in flat
             busy = flat_calendar_text(
@@ -35,14 +53,14 @@ def test_flat_text_has_lines_and_no_relationships(seed_demo):
                     {
                         "start": "2026-12-15T10:00:00+05:30",
                         "end": "2026-12-15T11:00:00+05:30",
-                        "person": "Dev",
+                        "person": "William",
                         "title": "Secret",
                         "location": "Office",
                         "visibility": "busy_only",
                     }
                 ]
             )
-            assert busy == "10:00-11:00  Dev  Busy"
+            assert busy == "10:00-11:00  William  Busy"
 
     asyncio.run(scenario())
 
@@ -52,7 +70,10 @@ def test_baseline_run_breaks_and_graph_run_does_not(seed_demo, seed_dir):
         async with seed_demo() as demo:
             assert demo.result.plans[0].sandbox.valid
             before = await demo.household.read(TIMES)
-            flat = flat_calendar_text(await load_day_rows(demo.household, DAY))
+            rows = await load_day_rows(demo.household, DAY)
+            people = yaml.safe_load((seed_dir / "household.yaml").read_text("utf-8"))["people"]
+            order = {person["id"]: index for index, person in enumerate(people)}
+            flat = flat_calendar_text(rows, person_order=order)
             result = await run_baseline(demo.ctx, DEMO)
             assert await demo.household.read(TIMES) == before
             names = {
@@ -65,13 +86,10 @@ def test_baseline_run_breaks_and_graph_run_does_not(seed_demo, seed_dir):
             expected = ids[expected_person(flat, ids, "Sarah")]
             plan = result.plans[0]
             assert result.mode == "baseline" and len(result.plans) == 1
-            assert plan.changes[0].to_person_id == expected == "dev"
+            assert plan.changes[0].to_person_id == expected == "william"
             assert not plan.sandbox.valid and plan.rejected_for == "invalid"
             violations = {(v.rule, v.message) for v in plan.sandbox.violations}
-            assert any(
-                rule == "double_booking" and ("Rosa" in msg or "Dev" in msg)
-                for rule, msg in violations
-            )
+            assert any(rule == "double_booking" and "Ellie" in msg for rule, msg in violations)
             runs = await demo.household.read(
                 "MATCH (r:Run {id: $id, mode: 'baseline', llm_provider: 'mock'})-[:PROPOSED]->"
                 "(p:Plan {valid: false})-[:VIOLATES]->(v:Violation) RETURN v.rule AS rule",
@@ -116,6 +134,9 @@ def test_baseline_never_hard_codes_failure(seed_demo, monkeypatch):
     async def scenario():
         async with seed_demo() as demo:
             demo.ctx.llm = Picks(MockLLM(demo.ctx.log))
+            calm = await snapshot_subgraph(
+                demo.household, DAY, ["sarah", "william", "sophie", "ellie", "emma"]
+            )
             seen = []
             real = baseline_module.validate_plan_async
 
@@ -133,5 +154,7 @@ def test_baseline_never_hard_codes_failure(seed_demo, monkeypatch):
             (validated,) = seen
             sync = next(c for c in validated.commitments if c["title"] == "Weekly sync")
             assert datetime.fromisoformat(str(sync["end"])).strftime("%H:%M") == "18:30"
+            calm_result = await real(calm, result.plans[0].changes, {})
+            assert calm_result.valid, calm_result.violations
 
     asyncio.run(scenario())

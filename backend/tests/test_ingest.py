@@ -13,8 +13,8 @@ SEED = Path(__file__).resolve().parents[2] / "seed"
 
 
 def test_calendar_expands_weekdays_and_meeting():
-    school = expand_calendar((SEED / "mia.ics").read_bytes(), "mia", date(2026, 12, 14))
-    school = [item for item in school if item.uid == "mia-school@wegotchu"]
+    school = expand_calendar((SEED / "sophie.ics").read_bytes(), "sophie", date(2026, 12, 14))
+    school = [item for item in school if item.uid == "sophie-school@wegotchu"]
     assert [item.start.date() for item in school] == [date(2026, 12, day) for day in range(14, 19)]
     assert all(item.start.time() == time(9) and item.end.time() == time(17, 30) for item in school)
     assert all(str(item.start.tzinfo) == "Asia/Kolkata" for item in school)
