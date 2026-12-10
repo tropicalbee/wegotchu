@@ -10,7 +10,8 @@ from backend.app.config import Settings
 from backend.app.embed.embedder import HashEmbedder
 from backend.app.graph.actor import StoreActor
 from backend.app.graph.household import build_household
-from backend.app.graph.private import build_private
+from backend.app.graph.private import PrivateStore, build_private
+from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
 from backend.app.llm.client import CallLog
 from backend.app.llm.mock import MockLLM
@@ -36,11 +37,22 @@ def household_store(tmp_path, seed_dir):
     return create
 
 
+@pytest.fixture
+def private_store(tmp_path):
+    """Factory for a PrivateStore on a fresh directory store with keys under tmp_path/keys."""
+
+    def make(person_id, path=None):
+        actor = StoreActor(path or tmp_path / "private" / person_id)
+        return PrivateStore(actor, person_id, KeyRing(tmp_path / "keys"))
+
+    return make
+
+
 DEMO_DISRUPTION = "Sarah's weekly sync is running till 18:30"
 
 
 @pytest.fixture
-def seed_demo(household_store, seed_dir, tmp_path):
+def seed_demo(household_store, seed_dir, tmp_path, private_store):
     """Async context manager: seeded stores plus one completed mock graph run."""
 
     @asynccontextmanager
@@ -49,10 +61,10 @@ def seed_demo(household_store, seed_dir, tmp_path):
         private = {}
         try:
             for person_id, data in load_seed(seed_dir).private.items():
-                actor = StoreActor(tmp_path / "private" / person_id)
-                await actor.start()
-                private[person_id] = actor
-                await build_private(actor, data)
+                store = private_store(person_id)
+                await store.start()
+                private[person_id] = store
+                await build_private(store, data)
             log = CallLog(200)
             ctx = RunContext(
                 household=household,

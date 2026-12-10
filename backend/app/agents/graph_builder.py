@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..graph.actor import StoreActor
+from ..graph.private import PrivateStore
 from ..llm.client import LLM, load_prompt
 
 
@@ -131,7 +132,7 @@ async def propose(household: StoreActor, llm: LLM, person_id: str) -> list[Propo
 
 
 async def confirm(
-    household: StoreActor, private: StoreActor | None, proposals: list[Proposal], person_id: str
+    household: StoreActor, private: PrivateStore | None, proposals: list[Proposal], person_id: str
 ) -> dict[str, int]:
     if private is None and any(p.kind == "flexibility" for p in proposals):
         raise ValueError("person has no private agent for flexibility")
@@ -154,7 +155,7 @@ async def confirm(
                         "id": f"{person_id}:{uid}",
                         "uid": uid,
                         "flexibility": p.props["flexibility"],
-                        "reason": p.reason,
+                        "reason": private.seal(p.reason),
                     },
                 )
             )

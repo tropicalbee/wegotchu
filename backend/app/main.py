@@ -15,8 +15,9 @@ from .config import Settings
 from .embed.embedder import get_embedder
 from .graph.actor import StoreActor
 from .graph.household import build_household
-from .graph.private import build_private
+from .graph.private import PrivateStore, build_private
 from .graph.schema import initialize_auth
+from .graph.vault import KeyRing
 from .ingest.seed import load_seed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         household_path = data_dir / "household"
         fresh = not household_path.exists()
         actors: list[StoreActor] = []
-        private: dict[str, StoreActor] = {}
+        private: dict[str, PrivateStore] = {}
+        keys = KeyRing(settings.resolved_keys_dir(data_dir))
         try:
             household = StoreActor(household_path)
             actors.append(household)
@@ -55,12 +57,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 existed = path.exists()
                 if not person.has_agent or not (fresh or existed):
                     continue
+                if existed and not keys.has_key(person.id):
+                    raise RuntimeError(
+                        f"private store for {person.id} exists but its key is missing; "
+                        "run: python tasks.py reset"
+                    )
                 actor = StoreActor(path)
                 actors.append(actor)
                 await actor.start()
-                private[person.id] = actor
+                store = PrivateStore(actor, person.id, keys)
+                private[person.id] = store
                 if not existed:
-                    await build_private(actor, seed.private[person.id])
+                    await build_private(store, seed.private[person.id])
             state = AppState(
                 settings=settings,
                 household=household,

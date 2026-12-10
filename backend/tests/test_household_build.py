@@ -10,7 +10,8 @@ from pathlib import Path
 from backend.app.embed.embedder import HashEmbedder
 from backend.app.graph.actor import StoreActor
 from backend.app.graph.household import build_household
-from backend.app.graph.private import build_private
+from backend.app.graph.private import PrivateStore, build_private
+from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +72,9 @@ def test_private_data_isolated_from_household(tmp_path):
             actor = StoreActor(tmp_path / "private" / person_id)
             try:
                 await actor.start()
-                await build_private(actor, private)
+                await build_private(
+                    PrivateStore(actor, person_id, KeyRing(tmp_path / "keys")), private
+                )
                 await actor.flush()
             finally:
                 await actor.close()

@@ -207,7 +207,8 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
     from ..config import Settings
     from ..embed.embedder import get_embedder
     from ..graph.household import build_household
-    from ..graph.private import build_private
+    from ..graph.private import PrivateStore, build_private
+    from ..graph.vault import KeyRing
     from ..ingest.seed import load_seed
     from ..llm.client import CallLog
     from ..llm.mock import MockLLM
@@ -232,6 +233,7 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
     out.mkdir(parents=True, exist_ok=False)
     household = StoreActor(out / "household")
     private = {}
+    keys = KeyRing(out / "keys")
     actors = [household]
     try:
         await household.start()
@@ -244,8 +246,9 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
             actor = StoreActor(path)
             actors.append(actor)
             await actor.start()
-            private[person.id] = actor
-            await build_private(actor, seed.private[person.id])
+            store = PrivateStore(actor, person.id, keys)
+            private[person.id] = store
+            await build_private(store, seed.private[person.id])
         log = CallLog(settings.llm_max_calls_per_run)
         ctx = RunContext(
             household=household,

@@ -22,11 +22,13 @@ async def reset(out: Path) -> None:
     from backend.app.embed.embedder import get_embedder
     from backend.app.graph.actor import StoreActor
     from backend.app.graph.household import build_household
-    from backend.app.graph.private import build_private
+    from backend.app.graph.private import PrivateStore, build_private
+    from backend.app.graph.vault import KeyRing
     from backend.app.ingest.seed import load_seed
 
     seed_dir = ROOT / "seed"
     seed = load_seed(seed_dir)
+    keys = KeyRing(out / "keys")
     targets = [(out / "household", None)] + [
         (out / "private" / person.id, person.id)
         for person in seed.household.people
@@ -35,6 +37,11 @@ async def reset(out: Path) -> None:
     for path, _ in targets:
         if path.exists():
             raise FileExistsError(f"store already exists: {path}")
+    for _, person_id in targets:
+        if person_id is not None and keys.has_key(person_id):
+            raise FileExistsError(
+                f"key already exists: {out / 'keys' / (person_id + '.key')}"
+            )
     os.environ["RELATE_SNAPSHOT_FORMAT"] = "json"
     for path, person_id in targets:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -44,7 +51,9 @@ async def reset(out: Path) -> None:
             if person_id is None:
                 await build_household(actor, seed, seed_dir, get_embedder(Settings()))
             else:
-                await build_private(actor, seed.private[person_id])
+                await build_private(
+                    PrivateStore(actor, person_id, keys), seed.private[person_id]
+                )
             await actor.flush()
         finally:
             await actor.close()
@@ -78,11 +87,13 @@ async def demo_links(directory: Path) -> list[str]:
     from backend.app.embed.embedder import get_embedder
     from backend.app.graph.actor import StoreActor
     from backend.app.graph.household import build_household
-    from backend.app.graph.private import build_private
+    from backend.app.graph.private import PrivateStore, build_private
     from backend.app.graph.schema import initialize_auth
+    from backend.app.graph.vault import KeyRing
     from backend.app.ingest.seed import load_seed
 
     directory.mkdir(parents=True, exist_ok=True)
+    keys = KeyRing(directory / "keys")
     seed = load_seed(ROOT / "seed")
     household_path = directory / "household"
     if not household_path.exists():
@@ -102,11 +113,28 @@ async def demo_links(directory: Path) -> list[str]:
                     actor = StoreActor(directory / "private" / person.id)
                     actors.append(actor)
                     await actor.start()
-                    await build_private(actor, seed.private[person.id])
+                    await build_private(
+                        PrivateStore(actor, person.id, keys), seed.private[person.id]
+                    )
             for actor in actors:
                 await actor.flush()
         finally:
             for actor in actors:
+                await actor.close()
+    # A fresh clone has committed private stores sealed with keys that were never shared.
+    # Re-seal them with new keys through the actor; no file is touched.
+    for person in seed.household.people:
+        path = directory / "private" / person.id
+        if person.has_agent and path.is_dir() and not keys.has_key(person.id):
+            actor = StoreActor(path)
+            try:
+                await actor.start()
+                await actor.write("MATCH (n) DETACH DELETE n")
+                await build_private(
+                    PrivateStore(actor, person.id, keys), seed.private[person.id]
+                )
+                await actor.flush()
+            finally:
                 await actor.close()
     auth_actor = StoreActor(directory / "auth")
     household = StoreActor(directory / "household", read_only=True)
