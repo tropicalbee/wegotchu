@@ -1,0 +1,174 @@
+"""Person and dependent agents keep their private and public boundaries."""
+
+import asyncio
+import json
+from datetime import datetime
+
+import pytest
+from backend.app.agents.advocate import DependentAdvocate
+from backend.app.agents.person import AgentReply, AgentRequest, PersonAgent
+from backend.app.graph.actor import ReadOnlyViolation, StoreActor
+from backend.app.graph.private import build_private
+from backend.app.ingest.seed import load_seed
+from backend.app.llm.client import CallLog, LLMOutputError
+from backend.app.llm.mock import MockLLM
+from backend.app.planning.models import PlanChange
+
+
+class ScriptedLLM:
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    async def complete_json(self, *, purpose, system, user, schema, agent):
+        self.calls.append({"purpose": purpose, "system": system, "user": user, "agent": agent})
+        return schema.model_validate(self.result)
+
+
+def request():
+    return AgentRequest(
+        run_id="run-1",
+        round=1,
+        commitment_id="mia-pickup@wegotchu|2026-12-15",
+        capability="driver",
+        ask="Can you cover this pickup?",
+    )
+
+
+async def make_agent(household_store, seed_dir, tmp_path, llm):
+    household = await household_store()
+    private = StoreActor(tmp_path / "rosa-private")
+    try:
+        await private.start()
+        await build_private(private, load_seed(seed_dir).private["rosa"])
+    except Exception:
+        await private.close()
+        await household.close()
+        raise
+    return PersonAgent("rosa", private, household, llm), private, household
+
+
+def test_person_private_prompt_and_public_reply(household_store, seed_dir, tmp_path):
+    async def run():
+        appointment = "rosa-appointment@wegotchu|2026-12-15"
+        llm = ScriptedLLM(
+            {
+                "decision": "COUNTER",
+                "public_text": "I can use an earlier slot.",
+                "flexibility": {appointment: "movable"},
+                "counter_changes": [],
+            }
+        )
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            reply = await agent.handle(request())
+            secrets = [
+                item.private_text for item in load_seed(seed_dir).private["rosa"].constraints
+            ]
+            assert reply.flexibility == {appointment: "movable"}
+            assert (
+                not {"private_text", "alternatives", "constraints"} & AgentReply.model_fields.keys()
+            )
+            assert all(secret not in reply.model_dump_json() for secret in secrets)
+            call = llm.calls[0]
+            assert call["purpose"] == "person_reply" and call["agent"] == "rosa"
+            assert all(secret in call["user"] for secret in secrets)
+            assert '"commitment_uid": "rosa-appointment@wegotchu"' in call["user"]
+            assert appointment in call["user"] and "16:30" in call["user"]
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())
+
+
+def test_person_rejects_private_text_leak_and_foreign_flexibility(
+    household_store, seed_dir, tmp_path
+):
+    async def run():
+        secret = load_seed(seed_dir).private["rosa"].constraints[0].private_text
+        llm = ScriptedLLM({"decision": "ACCEPT", "public_text": secret})
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            with pytest.raises(LLMOutputError) as error:
+                await agent.handle(request())
+            assert secret not in str(error.value)
+            llm.result = {
+                "decision": "ACCEPT",
+                "public_text": "Yes.",
+                "flexibility": {"sarah-meeting@wegotchu|2026-12-15": "movable"},
+            }
+            with pytest.raises(LLMOutputError, match="another person's commitment"):
+                await agent.handle(request())
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())
+
+
+def test_person_private_read_rejects_write(household_store, seed_dir, tmp_path):
+    async def run():
+        agent, private, household = await make_agent(
+            household_store, seed_dir, tmp_path, ScriptedLLM({})
+        )
+        try:
+            with pytest.raises(ReadOnlyViolation):
+                await agent.read_private("CREATE (:Constraint {id: 'unauthorized'})")
+            assert await agent.read_private("MATCH (c:Constraint) RETURN count(c) AS n") == [
+                {"n": 1}
+            ]
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())
+
+
+def test_dependent_advocate_reviews_disrupted_and_repaired_plans(household_store):
+    async def run():
+        actor = await household_store()
+        try:
+            log = CallLog(10)
+            advocate = DependentAdvocate("mia", actor, MockLLM(log))
+            extend = PlanChange(
+                kind="extend",
+                commitment_id="sarah-meeting@wegotchu|2026-12-15",
+                new_end=datetime.fromisoformat("2026-12-15T18:30:00+05:30"),
+            )
+            rejected = await advocate.review([extend])
+            assert rejected.decision == "REJECT" and rejected.public_text
+            start = datetime.fromisoformat("2026-12-15T16:30:00+05:30")
+            end = datetime.fromisoformat("2026-12-15T17:15:00+05:30")
+            changes = [
+                extend,
+                PlanChange(
+                    kind="move",
+                    commitment_id="rosa-appointment@wegotchu|2026-12-15",
+                    new_start=start,
+                    new_end=end,
+                ),
+                PlanChange(
+                    kind="move",
+                    commitment_id="rosa-ride@wegotchu|2026-12-15",
+                    new_start=start,
+                    new_end=end,
+                ),
+                PlanChange(
+                    kind="reassign",
+                    commitment_id="mia-pickup@wegotchu|2026-12-15",
+                    to_person_id="dev",
+                ),
+            ]
+            accepted = await advocate.review(changes)
+            assert accepted.decision == "ACCEPT" and accepted.public_text
+            assert log.count == 2
+            assert all(
+                record.agent == "advocate:mia" and record.purpose == "advocate_review"
+                for record in log.records
+            )
+            assert "private_text" not in json.dumps([record.user for record in log.records])
+        finally:
+            await actor.close()
+
+    asyncio.run(run())

@@ -1,0 +1,163 @@
+"""Tool-using coordinator and public run context."""
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import InitVar, dataclass, field
+from datetime import date
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..config import COORDINATOR_MAX_STEPS
+from ..llm.client import CallBudgetExceeded, load_prompt
+from ..planning.models import RunResult
+from ..planning.provenance import write_run
+from .advocate import DependentAdvocate
+from .person import PersonAgent
+from .tools import SCHEMAS, CoordinatorTools
+
+
+async def _noop(event):
+    pass
+
+
+class AgentHandle:
+    __slots__ = ("_handle",)
+
+    def __init__(self, agent):
+        self._handle = agent.handle
+
+    async def handle(self, request):
+        return await self._handle(request)
+
+
+@dataclass
+class RunContext:
+    household: Any
+    private: InitVar[dict]
+    embedder: Any
+    llm: Any
+    settings: Any
+    log: Any
+    emit: Callable[[dict], Awaitable[None]] = _noop
+    agents: dict = field(init=False)
+
+    def __post_init__(self, private):
+        self.agents = {
+            person: AgentHandle(PersonAgent(person, store, self.household, self.llm))
+            for person, store in private.items()
+        }
+
+
+class ToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+class CoordinatorStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    thought: str
+    calls: list[ToolCall]
+
+
+async def run_graph_mode(
+    ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)
+) -> RunResult:
+    return (await run_graph(ctx, text, day=day))[0]
+
+
+async def run_graph(
+    ctx: RunContext, text: str, *, day: date = date(2026, 12, 15), run_id: str | None = None
+) -> tuple[RunResult, CoordinatorTools]:
+    run_id = run_id or uuid4().hex
+    dependents = await ctx.household.read("MATCH (d:Person {is_dependent: true}) RETURN d.id AS id")
+    advocates = {r["id"]: DependentAdvocate(r["id"], ctx.household, ctx.llm) for r in dependents}
+    tools = CoordinatorTools(
+        ctx.household, ctx.agents, advocates, ctx.embedder, ctx.llm, day, run_id
+    )
+    history = []
+    schemas = {name: cls.model_json_schema() for name, cls in SCHEMAS.items()}
+    for step_no in range(1, COORDINATOR_MAX_STEPS + 1):
+        user = json.dumps(
+            {
+                "run_id": run_id,
+                "disruption": text,
+                "day": day.isoformat(),
+                "tools": schemas,
+                "history": history,
+            },
+            default=str,
+        )
+        try:
+            step = await ctx.llm.complete_json(
+                purpose="coordinator_step",
+                system=load_prompt("coordinator_step"),
+                user=user,
+                schema=CoordinatorStep,
+                agent="coordinator",
+            )
+            tools.add_message(
+                {
+                    "from_agent": "coordinator",
+                    "to_agent": "coordinator",
+                    "kind": "info",
+                    "public_text": step.thought,
+                }
+            )
+            await ctx.emit({"type": "step", "step": step_no, "thought": step.thought})
+
+            async def invoke(call, step_no=step_no):
+                result = await tools.execute(call.tool, call.args)
+                tools.add_message(
+                    {
+                        "from_agent": "coordinator",
+                        "to_agent": "coordinator",
+                        "kind": "info",
+                        "public_text": json.dumps(result, default=str),
+                        "tool": call.tool,
+                        "args": call.args,
+                        "step": step_no,
+                        "ok": result["ok"],
+                    }
+                )
+                await ctx.emit({"type": "tool", "step": step_no, "tool": call.tool, **result})
+                return {"tool": call.tool, "args": call.args, **result}
+
+            results = await asyncio.gather(*(invoke(call) for call in step.calls))
+            history.append({"step": step_no, "thought": step.thought, "calls": results})
+            if tools.finished:
+                break
+        except CallBudgetExceeded as exc:
+            tools.add_message(
+                {
+                    "from_agent": "coordinator",
+                    "to_agent": "coordinator",
+                    "kind": "info",
+                    "public_text": str(exc),
+                }
+            )
+            break
+    if tools.match is None:
+        raise RuntimeError("coordinator stopped before matching the disruption")
+    ranked = sorted(
+        tools.plans,
+        key=lambda p: (p.rejected_for is not None, not p.sandbox.valid, p.score.total, p.plan_id),
+    )
+    result = RunResult(
+        run_id=run_id, mode="graph", match=tools.match, breaks=tools.breaks, plans=ranked[:3]
+    )
+    await write_run(
+        ctx.household,
+        result,
+        text=text,
+        trigger=tools.trigger,
+        messages=tools.messages,
+        plans=tools.plans,
+        provider=ctx.llm.provider,
+        model=ctx.llm.model,
+    )
+    await ctx.emit({"type": "plans", "plans": [p.model_dump(mode="json") for p in result.plans]})
+    return result, tools
