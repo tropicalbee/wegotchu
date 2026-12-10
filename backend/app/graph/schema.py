@@ -14,6 +14,19 @@ PRIVATE_CONSTRAINTS = [
     for label in ("Constraint", "Preference", "Limit")
 ]
 
+AUTH_CONSTRAINTS = [
+    f"CREATE CONSTRAINT IF NOT EXISTS FOR (n:{label}) REQUIRE n.id IS UNIQUE"
+    for label in ("Invite", "Token")
+]
+AUTH_CONSTRAINTS += [
+    "CREATE CONSTRAINT IF NOT EXISTS FOR (n:Invite) REQUIRE n.code_hash IS UNIQUE",
+    "CREATE CONSTRAINT IF NOT EXISTS FOR (n:Token) REQUIRE n.token_hash IS UNIQUE",
+]
+
+
+async def initialize_auth(actor) -> None:
+    await apply_schema(actor, AUTH_CONSTRAINTS)
+
 
 async def apply_schema(actor, statements) -> None:
     for statement in statements:

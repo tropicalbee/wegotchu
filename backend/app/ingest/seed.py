@@ -21,6 +21,7 @@ class Person(StrictModel):
     has_agent: bool
     can_drive: bool
     is_dependent: bool
+    admin: bool = False
 
 
 class Location(StrictModel):

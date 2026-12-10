@@ -10,11 +10,13 @@ from fastapi.responses import JSONResponse
 
 from .api.deps import AppState
 from .api.routes import register_errors, router
+from .auth.tokens import AuthStore
 from .config import Settings
 from .embed.embedder import get_embedder
 from .graph.actor import StoreActor
 from .graph.household import build_household
 from .graph.private import build_private
+from .graph.schema import initialize_auth
 from .ingest.seed import load_seed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +46,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await household.start()
             if fresh:
                 await build_household(household, seed, seed_dir, embedder)
+            auth_actor = StoreActor(data_dir / "auth")
+            actors.append(auth_actor)
+            await auth_actor.start()
+            await initialize_auth(auth_actor)
             for person in seed.household.people:
                 path = data_dir / "private" / person.id
                 existed = path.exists()
@@ -56,7 +62,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if not existed:
                     await build_private(actor, seed.private[person.id])
             state = AppState(
-                settings=settings, household=household, private=private, embedder=embedder
+                settings=settings,
+                household=household,
+                private=private,
+                embedder=embedder,
+                auth=AuthStore(auth_actor, household),
+                auth_actor=auth_actor,
             )
             app.state.wegotchu = state
             app.state.seed_dir = seed_dir

@@ -4,20 +4,22 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import asdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 import relate
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from icalendar import Calendar
 from pydantic import BaseModel, Field
 
 from ..agents.coordinator import RunContext, run_graph
 from ..agents.graph_builder import confirm, propose
+from ..auth.tokens import InvalidInvite
 from ..graph.actor import ReadOnlyViolation
 from ..graph.household import build_household
 from ..graph.private import build_private
@@ -36,7 +38,7 @@ from ..planning.apply import (
 )
 from ..planning.provenance import why_not
 from ..planning.score import cover_counts, ledger_load
-from .deps import AppState, RunRecord, get_record, get_state
+from .deps import AppState, RunRecord, current_member, get_record, get_state
 from .sse import stream_response
 
 log = logging.getLogger(__name__)
@@ -45,7 +47,7 @@ DEMO_DAY = date(2026, 12, 15)
 QUERY_ROW_CAP = 50
 SEED_DIR_NAME = "seed"
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_member)])
 
 
 class RunBody(BaseModel):
@@ -65,6 +67,14 @@ class QueryBody(BaseModel):
 class BuilderConfirmBody(BaseModel):
     person_id: str = Field(min_length=1, max_length=64)
     proposal_ids: list[str] = Field(min_length=1)
+
+
+class JoinBody(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
+class InviteBody(BaseModel):
+    person_id: str = Field(min_length=1, max_length=64)
 
 
 def register_errors(app: FastAPI) -> None:
@@ -89,7 +99,58 @@ def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
+def _require_self(request: Request, person_id: str) -> None:
+    if request.state.member.person_id != person_id:
+        raise HTTPException(status_code=403, detail="person scope denied")
+
+
 # ---- household -------------------------------------------------------------------------
+
+
+@router.post("/auth/join")
+async def auth_join(body: JoinBody, request: Request):
+    now = time.monotonic()
+    key = request.client.host if request.client else "unknown"
+    attempts = getattr(request.app.state, "join_attempts", {})
+    bucket = [stamp for stamp in attempts.get(key, []) if now - stamp < 900]
+    if len(bucket) >= 10:
+        raise HTTPException(status_code=429, detail="too many join attempts")
+    bucket.append(now)
+    attempts[key] = bucket
+    request.app.state.join_attempts = attempts
+    try:
+        member, token = await get_state(request).auth.join(body.code)
+    except InvalidInvite as exc:
+        raise HTTPException(
+            status_code=401, detail=str(exc), headers={"WWW-Authenticate": "Bearer"}
+        ) from None
+    return {"token": token, "person_id": member.person_id, "admin": member.admin}
+
+
+@router.get("/me")
+async def me(request: Request):
+    member = request.state.member
+    rows = await get_state(request).household.read(
+        "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": member.person_id}
+    )
+    return {"person_id": member.person_id, "name": rows[0]["name"], "admin": member.admin}
+
+
+@router.post("/auth/logout", status_code=204)
+async def auth_logout(request: Request):
+    await get_state(request).auth.revoke(request.state.token)
+    return Response(status_code=204)
+
+
+@router.post("/household/invites")
+async def create_invite(body: InviteBody, request: Request):
+    if not request.state.member.admin:
+        raise HTTPException(status_code=403, detail="admin required")
+    try:
+        code = await get_state(request).auth.create_invite(body.person_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"code": code, "expires_at": (datetime.now(UTC) + timedelta(hours=24)).isoformat()}
 
 
 async def rebuild(state: AppState, seed_dir, *, empty: bool) -> None:
@@ -116,6 +177,8 @@ async def rebuild(state: AppState, seed_dir, *, empty: bool) -> None:
 @router.post("/household/reset")
 async def reset(request: Request, empty: int = 0):
     state = get_state(request)
+    if not request.state.member.admin:
+        raise HTTPException(status_code=403, detail="admin required")
     if not state.settings.allow_reset:
         raise HTTPException(status_code=403, detail="reset is disabled; set ALLOW_RESET=true")
     await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
@@ -129,6 +192,7 @@ async def import_ics(request: Request):
         person_id, file = form.get("person_id"), form.get("file")
         if not isinstance(person_id, str) or not hasattr(file, "read"):
             raise HTTPException(status_code=422, detail="person_id and calendar file are required")
+        _require_self(request, person_id)
         known = await state.household.read(
             "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}
         )
@@ -274,6 +338,7 @@ async def household_graph(request: Request):
 @router.post("/builder/propose/{person_id}")
 async def builder_propose(person_id: str, request: Request):
     state = get_state(request)
+    _require_self(request, person_id)
     known = await state.household.read(
         "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}
     )
@@ -293,6 +358,7 @@ async def builder_pending(request: Request):
 @router.post("/builder/confirm")
 async def builder_confirm(body: BuilderConfirmBody, request: Request):
     state = get_state(request)
+    _require_self(request, body.person_id)
     try:
         proposals = state.pending.selected(body.person_id, body.proposal_ids)
     except KeyError:
@@ -568,6 +634,7 @@ async def run_why(run_id: str, person_id: str, request: Request):
 @router.post("/plans/{plan_id}/approve")
 async def approve(plan_id: str, body: ApprovalBody, request: Request):
     household = get_state(request).household
+    _require_self(request, body.person_id)
     affected = await affected_people(household, plan_id)
     if body.person_id not in affected:
         raise HTTPException(status_code=422, detail="person is not affected by this plan")
@@ -610,6 +677,16 @@ async def ledger(request: Request):
 @router.get("/export/{person_id}.ics")
 async def export(person_id: str, request: Request):
     household = get_state(request).household
+    member = request.state.member
+    if member.person_id != person_id:
+        if not member.admin:
+            raise HTTPException(status_code=403, detail="person scope denied")
+        cares = await household.read(
+            "MATCH (a:Person {id: $admin})-[:CARES_FOR]->(p:Person {id: $target}) RETURN p.id AS id",
+            {"admin": member.person_id, "target": person_id},
+        )
+        if not cares:
+            raise HTTPException(status_code=403, detail="care scope denied")
     known = await household.read("MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id})
     if not known:
         raise HTTPException(status_code=404, detail="unknown person")
