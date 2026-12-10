@@ -1,0 +1,295 @@
+/* Hallmark · shape: Product window (Linear-style hero over a live app window) · genre: modern-minimal · theme: Ink (deal 1/3, seed wegotchu-hero-family-plans-0957·7de46bce·2026-12-10·r0), dark by tropicalbee's brief · job: try · draw: d89122
+ * hero: headline over a full-width live product window · nav: plain bar · footer: none yet (hero only) · imagery: the product, built live · signature: the household run repairing itself inside the app · ink: dark
+ * axes: dark/grotesk-sans/eucalyptus · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H3 E2 S3 R3 V3 · weakest: E (the page below the hero is not built yet) */
+/* waive glass, gradient, glow, mono-in-UI (taste-skill house rules, Hallmark 47/48) · tropicalbee pinned Linear and Vercel glass cards; the window is a product fragment (data-ui) */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Layered near-blacks, no hue: page, window, pane, raised. */
+  --paper: #08090a;
+  --window: #0e0f10;
+  --pane: #121314;
+  --raised: #18191b;
+  --line: #1f2023;
+  --line-strong: #2c2d31;
+
+  /* Text greys, all at 7:1 or better on the page except --ink-3 (meta only, 4.6:1). */
+  --ink: #f2f2f2;
+  --ink-2: #b4b5b8;
+  --ink-3: #8a8b8f;
+
+  /* Eucalyptus: only where the household is fixed. */
+  --fix: #7fb5a6;
+  --fix-ink: #a6d6c8;
+  --fix-soft: rgba(127, 181, 166, 0.12);
+  --fix-edge: rgba(127, 181, 166, 0.5);
+
+  /* Glass */
+  --glass: rgba(24, 25, 27, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.07);
+  --glass-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.8);
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* shadcn roles */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--pane);
+  --card-foreground: var(--ink);
+  --popover: var(--raised);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary: var(--raised);
+  --secondary-foreground: var(--ink);
+  --muted: var(--raised);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--raised);
+  --accent-foreground: var(--ink);
+  --destructive: var(--ink);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--ink);
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-paper: var(--paper);
+  --color-window: var(--window);
+  --color-pane: var(--pane);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-fix: var(--fix);
+  --color-fix-ink: var(--fix-ink);
+  --color-fix-soft: var(--fix-soft);
+  --color-fix-edge: var(--fix-edge);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 1.125rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--fix-soft);
+    color: var(--fix-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* The product window: thin lit edge, soft top highlight, fades into the page at the bottom. */
+  .window {
+    background: var(--window);
+    border: 1px solid var(--line);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.04),
+      0 40px 120px -40px rgba(0, 0, 0, 0.9);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
+  }
+  .window-glow {
+    background: radial-gradient(60% 60% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 70%);
+  }
+
+  /* Glass card floating over the window. */
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid var(--glass-edge);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--glass-shadow);
+  }
+  .glass[data-fixed="true"] {
+    border-color: var(--fix-edge);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 0 0 4px var(--fix-soft),
+      var(--glass-shadow);
+  }
+
+  /* Beats: pieces of the run enter in order; the finished run is the resting state. */
+  .beat {
+    transition:
+      opacity 480ms var(--ease-out),
+      transform 480ms var(--ease-out);
+  }
+  .beat[data-shown="false"] {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  .float-in {
+    transition:
+      opacity 700ms var(--ease-out),
+      transform 700ms var(--ease-out),
+      border-color 700ms var(--ease-out),
+      box-shadow 700ms var(--ease-out);
+  }
+  .float-in[data-shown="false"] {
+    opacity: 0;
+    transform: translateY(24px) scale(0.98);
+  }
+  .edge {
+    transition:
+      stroke 600ms var(--ease-out),
+      opacity 600ms var(--ease-out);
+  }
+  .caret::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    height: 1em;
+    margin-left: 0.2em;
+    vertical-align: -0.12em;
+    background: var(--ink-3);
+    animation: caret 1s steps(1) infinite;
+  }
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beat,
+  .float-in,
+  .edge {
+    transition: none;
+  }
+  .beat[data-shown="false"],
+  .float-in[data-shown="false"] {
+    opacity: 1;
+    transform: none;
+  }
+  .caret::after {
+    animation: none;
+  }
+}
+
+@layer components {
+  .grow {
+    transform-origin: left center;
+    transition: transform 650ms var(--ease-out);
+  }
+  .grow[data-shown="false"] {
+    transform: scaleX(0);
+  }
+  /* Nav actions that appear once the hero's own actions have scrolled away. */
+  .nav-action {
+    transition:
+      opacity 280ms var(--ease-out),
+      transform 280ms var(--ease-out);
+  }
+  .nav-action[data-on="false"] {
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+  }
+  .header-solid {
+    transition: background-color 280ms var(--ease-out), border-color 280ms var(--ease-out);
+  }
+  .header-solid[data-on="true"] {
+    background-color: rgba(8, 9, 10, 0.78);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+    border-bottom-color: var(--line);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grow,
+  .nav-action,
+  .header-solid {
+    transition: none;
+  }
+  .grow[data-shown="false"] {
+    transform: none;
+  }
+}
+
+@layer components {
+  /* Closing lineup: a two-frame pixel bob, and a hop on hover. */
+  .persona-bob {
+    animation: persona-bob 1.4s steps(2, jump-none) infinite;
+    transition: transform 220ms var(--ease-out);
+  }
+  .persona-bob:hover {
+    animation-play-state: paused;
+    transform: translateY(-10px);
+  }
+  @keyframes persona-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .persona-bob {
+    animation: none;
+  }
+}
