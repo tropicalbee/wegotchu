@@ -16,3 +16,10 @@ backend/.venv/
 .pytest_cache/
 .cache/
 relate-data/auth/
+relate-data/keys/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.taste-skill/
+.hallmark/
+.impeccable/
