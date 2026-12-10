@@ -1,0 +1,354 @@
+"""Approvals and the single-transaction apply of a chosen plan."""
+
+import json
+import logging
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel
+
+from ..config import COST_REASSIGN
+from ..graph.actor import GuardFailed
+
+log = logging.getLogger(__name__)
+
+HOUSEHOLD_CHANGED = "household changed, re-run"
+
+VERSION_GUARD = (
+    "UNWIND $expected AS e MATCH (c:Commitment {id: e.id, version: e.version}) RETURN c.id"
+)
+COVERED_FOR_CYPHER = (
+    "MATCH (a:Person {id: $absorber}), (b:Person {id: $original}) "
+    "CREATE (a)-[:COVERED_FOR {date: date($day), cost: $cost, run_id: $run_id}]->(b)"
+)
+
+
+class HouseholdChanged(RuntimeError):
+    """A commitment changed after the plan was built."""
+
+
+class NotApproved(RuntimeError):
+    """Not every affected person has approved the plan."""
+
+
+class AlreadyApplied(RuntimeError):
+    """The plan was applied before."""
+
+
+class PlanNotFound(KeyError):
+    """No plan with that id."""
+
+
+class _Plan(BaseModel):
+    run_id: str
+    applied: bool
+    changes: list[dict]
+    disruption: dict | None
+
+
+async def _load_plan(household, plan_id: str) -> _Plan:
+    plans = await household.read(
+        "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied",
+        {"id": plan_id},
+    )
+    if not plans:
+        raise PlanNotFound(plan_id)
+    rows = await household.read(
+        "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(c:Change) "
+        "RETURN c.commitment_id AS commitment_id, c.from_value AS from_value, "
+        "c.to_value AS to_value, c.version AS version ORDER BY c.id",
+        {"id": plan_id},
+    )
+    changes = [
+        {
+            "commitment_id": row["commitment_id"],
+            "version": row["version"],
+            "original": json.loads(row["from_value"] or "{}"),
+            "change": json.loads(row["to_value"]),
+        }
+        for row in rows
+    ]
+    disruption = await household.read(
+        "MATCH (:Run {id: $run})-[:TRIGGERED_BY]->(:Disruption)-[a:AFFECTS]->(c:Commitment) "
+        "RETURN c.id AS commitment_id, a.kind AS kind, a.new_start AS new_start, "
+        "a.new_end AS new_end, a.version AS version",
+        {"run": plans[0]["run_id"]},
+    )
+    return _Plan(
+        run_id=plans[0]["run_id"],
+        applied=bool(plans[0]["applied"]),
+        changes=changes,
+        disruption=disruption[0] if disruption else None,
+    )
+
+
+async def record_approval(
+    household, plan_id: str, person_id: str, decision: Literal["approve", "decline"]
+) -> None:
+    if decision not in ("approve", "decline"):
+        raise ValueError("decision must be 'approve' or 'decline'")
+    await _load_plan(household, plan_id)
+    await household.transaction(
+        [
+            (
+                (
+                    "MATCH (:Plan {id: $plan})-[:APPROVED_BY]->(a:Approval {person_id: $person}) "
+                    "DETACH DELETE a"
+                ),
+                {"plan": plan_id, "person": person_id},
+            ),
+            (
+                (
+                    "MATCH (p:Plan {id: $plan}) "
+                    "CREATE (p)-[:APPROVED_BY]->(:Approval {person_id: $person, "
+                    "decision: $decision, ts: datetime($ts)})"
+                ),
+                {
+                    "plan": plan_id,
+                    "person": person_id,
+                    "decision": decision,
+                    "ts": datetime.now(UTC).isoformat(),
+                },
+            ),
+        ]
+    )
+
+
+async def affected_people(household, plan_id: str) -> list[str]:
+    """Owners, new owners and required people of the plan's commitments, minus dependents."""
+    plan = await _load_plan(household, plan_id)
+    ids = {c["commitment_id"] for c in plan.changes}
+    candidates = set()
+    for item in plan.changes:
+        if item["original"].get("owner_id"):
+            candidates.add(item["original"]["owner_id"])
+        if item["change"].get("to_person_id"):
+            candidates.add(item["change"]["to_person_id"])
+    rows = await household.read(
+        "UNWIND $ids AS id MATCH (c:Commitment {id: id}) "
+        "OPTIONAL MATCH (c)-[:REQUIRES]->(r:Person) "
+        "RETURN c.owner_id AS owner, r.id AS required",
+        {"ids": sorted(ids)},
+    )
+    for row in rows:
+        candidates.update(v for v in (row["owner"], row["required"]) if v)
+    people = await household.read(
+        "UNWIND $ids AS id MATCH (p:Person {id: id}) WHERE p.is_dependent = false RETURN p.id AS id",
+        {"ids": sorted(candidates)},
+    )
+    return sorted(row["id"] for row in people)
+
+
+async def _check_approvals(household, plan_id: str) -> None:
+    approvals = await household.read(
+        "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval) "
+        "RETURN a.person_id AS person, a.decision AS decision",
+        {"id": plan_id},
+    )
+    decisions = {row["person"]: row["decision"] for row in approvals}
+    declined = sorted(p for p, d in decisions.items() if d == "decline")
+    missing = sorted(p for p in await affected_people(household, plan_id) if p not in decisions)
+    if declined or missing:
+        parts = []
+        if missing:
+            parts.append(f"missing approval from {', '.join(missing)}")
+        if declined:
+            parts.append(f"declined by {', '.join(declined)}")
+        raise NotApproved("; ".join(parts))
+
+
+def _change_statements(item: dict, capabilities: dict[str, list[str]]) -> list[tuple[str, dict]]:
+    """Cypher for one change; same semantics as the sandbox."""
+    kind, cid = item["kind"], item["commitment_id"]
+    if kind == "drop":
+        return [("MATCH (c:Commitment {id: $id}) DETACH DELETE c", {"id": cid})]
+    if kind == "reassign":
+        target = item["to_person_id"]
+        statements = [
+            ("MATCH (:Person)-[r:ATTENDS]->(c:Commitment {id: $id}) DELETE r", {"id": cid}),
+            ("MATCH (c:Commitment {id: $id})-[r:REQUIRES]->(:Person) DELETE r", {"id": cid}),
+            (
+                (
+                    "MATCH (p:Person {id: $person}), (c:Commitment {id: $id}) "
+                    "SET c.owner_id = $person CREATE (p)-[:ATTENDS]->(c)"
+                ),
+                {"id": cid, "person": target},
+            ),
+        ]
+        for capability in capabilities.get(cid, []):
+            statements.append(
+                (
+                    (
+                        "MATCH (p:Person {id: $person}), (c:Commitment {id: $id}) "
+                        "CREATE (c)-[:REQUIRES {capability: $capability}]->(p)"
+                    ),
+                    {"id": cid, "person": target, "capability": capability},
+                )
+            )
+        return statements
+    sets, params = [], {"id": cid}
+    if item.get("new_start"):
+        sets.append("c.start = datetime($new_start)")
+        params["new_start"] = str(item["new_start"])
+    if item.get("new_end"):
+        sets.append("c.end = datetime($new_end)")
+        params["new_end"] = str(item["new_end"])
+    if not sets:
+        return []
+    return [(f"MATCH (c:Commitment {{id: $id}}) SET {', '.join(sets)}", params)]
+
+
+def _describe(item: dict, titles: dict[str, str], names: dict[str, str]) -> dict[str, str]:
+    """Plain-language memory lines per person for one change."""
+    title = titles.get(item["commitment_id"], item["commitment_id"])
+    original = item["original"].get("owner_id")
+    when = ""
+    if item["kind"] in ("move", "extend") and item.get("new_end"):
+        end = datetime.fromisoformat(str(item["new_end"]))
+        start = datetime.fromisoformat(str(item["new_start"])) if item.get("new_start") else None
+        span = f"{start:%H:%M}-{end:%H:%M}" if start else f"until {end:%H:%M}"
+        when = f" to {span} on {end.date().isoformat()}"
+    lines = {}
+    if item["kind"] == "reassign":
+        target = item["to_person_id"]
+        if original:
+            lines[original] = f"Handed over {title} to {names.get(target, target)}"
+        lines[target] = f"Took over {title} from {names.get(original, original)}"
+    elif item["kind"] == "drop":
+        if original:
+            lines[original] = f"Dropped {title}"
+    elif original:
+        lines[original] = f"Moved {title}{when}"
+    return lines
+
+
+async def apply_plan(
+    household, plan_id: str, *, private: Mapping[str, object] | None = None
+) -> str:
+    """Apply the run's disruption and the plan in one transaction; return the bookmark."""
+    plan = await _load_plan(household, plan_id)
+    if plan.applied:
+        raise AlreadyApplied(plan_id)
+    await _check_approvals(household, plan_id)
+
+    items = []
+    if plan.disruption is not None:
+        d = plan.disruption
+        kind = "drop" if d["kind"] == "cancel" else d["kind"]
+        items.append(
+            {
+                "kind": kind,
+                "commitment_id": d["commitment_id"],
+                "new_start": d["new_start"],
+                "new_end": d["new_end"],
+                "original": {},
+            }
+        )
+    for change in plan.changes:
+        items.append({**change["change"], "original": change["original"]})
+
+    expected: dict[str, int | None] = {}
+    if plan.disruption is not None:
+        expected[plan.disruption["commitment_id"]] = plan.disruption["version"]
+    for change in plan.changes:
+        expected[change["commitment_id"]] = change["version"]
+    touched = sorted(expected)
+
+    rows = await household.read(
+        "UNWIND $ids AS id MATCH (c:Commitment {id: id}) "
+        "OPTIONAL MATCH (c)-[r:REQUIRES]->(:Person) "
+        "RETURN c.id AS id, c.title AS title, r.capability AS capability",
+        {"ids": touched},
+    )
+    capabilities: dict[str, list[str]] = {}
+    titles = {}
+    for row in rows:
+        titles[row["id"]] = row["title"]
+        if row["capability"]:
+            capabilities.setdefault(row["id"], []).append(row["capability"])
+    people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    names = {p["id"]: p["name"] for p in people}
+
+    statements: list[tuple[str, dict]] = [
+        (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]})
+    ]
+    for item in items:
+        statements.extend(_change_statements(item, capabilities))
+    statements.append(
+        (
+            "UNWIND $ids AS id MATCH (c:Commitment {id: id}) SET c.version = c.version + 1",
+            {"ids": touched},
+        )
+    )
+    for change in plan.changes:
+        item = change["change"]
+        original = change["original"].get("owner_id")
+        if item["kind"] != "reassign" or not original or original == item["to_person_id"]:
+            continue
+        day = datetime.fromisoformat(str(change["original"]["start"])).date()
+        statements.append(
+            (
+                COVERED_FOR_CYPHER,
+                {
+                    "absorber": item["to_person_id"],
+                    "original": original,
+                    "day": day.isoformat(),
+                    "cost": COST_REASSIGN,
+                    "run_id": plan.run_id,
+                },
+            )
+        )
+    statements.append(("MATCH (p:Plan {id: $id}) SET p.applied = true", {"id": plan_id}))
+
+    try:
+        bookmark = await household.transaction(statements, guards={0: len(expected)})
+    except GuardFailed:
+        raise HouseholdChanged(HOUSEHOLD_CHANGED) from None
+    await household.flush()
+
+    if private:
+        lines: dict[str, list[str]] = {}
+        for change in plan.changes:
+            item = {**change["change"], "original": change["original"]}
+            for person, line in _describe(item, titles, names).items():
+                lines.setdefault(person, []).append(line)
+        await _remember(private, lines, plan.run_id)
+    return bookmark
+
+
+async def _remember(private, lines: dict[str, list[str]], run_id: str) -> None:
+    """Record what each person agreed to in their own private store.
+
+    The household is already committed, so a failed memory write is logged, not raised.
+    """
+    for person, parts in lines.items():
+        store = private.get(person)
+        if store is None:
+            continue
+        text = "; ".join(parts)
+        try:
+            await store.write(
+                "CREATE (:Memory {id: $id, ts: datetime($ts), run_id: $run_id, text: $text})",
+                {
+                    "id": uuid4().hex,
+                    "ts": datetime.now(UTC).isoformat(),
+                    "run_id": run_id,
+                    "text": text,
+                },
+            )
+            await store.flush()
+        except Exception:
+            log.exception("could not record memory for %s", person)
+
+
+__all__ = [
+    "AlreadyApplied",
+    "HouseholdChanged",
+    "NotApproved",
+    "PlanNotFound",
+    "affected_people",
+    "apply_plan",
+    "record_approval",
+]
