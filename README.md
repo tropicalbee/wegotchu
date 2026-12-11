@@ -259,11 +259,19 @@ What it can't do yet: by default the helper that runs the negotiation repairs on
 
 ## Tools and AI disclosure
 
-- Relate (`relate-db` 1.6.0).
-- Backend: FastAPI, Pydantic, `icalendar`, `recurring-ical-events`, `fastembed` (`BAAI/bge-small-en-v1.5`, runs on your machine), `cryptography`, `httpx` and the `openai` client library for the OpenAI-compatible providers.
-- Web app: React, Vite, TypeScript, Tailwind, shadcn/ui components, lucide-react icons, and the Geist and Geist Mono fonts (SIL Open Font License). Vercel, Linear and Neo4j were design references.
-- AI providers: NVIDIA, Groq or Gemini through their OpenAI-compatible APIs, or the built-in practice model.
-- Built by tropicalbee with Claude Code (Anthropic) and Codex (OpenAI) as coding partners. I came up with the idea and made the design and product calls along the way.
+| Area | What I used |
+|---|---|
+| Database | Relate (`relate-db` 1.6.0), the only database |
+| Backend | FastAPI, Pydantic, `icalendar`, `recurring-ical-events`, `cryptography`, `httpx` |
+| Embeddings | `fastembed` with `BAAI/bge-small-en-v1.5`, running on your machine |
+| AI providers | NVIDIA, Groq or Gemini through the `openai` client, or the built-in practice model |
+| Web app | React, Vite, TypeScript, Tailwind, shadcn/ui, lucide-react icons, Geist fonts (SIL Open Font License) |
+| Design references | Vercel, Linear, Neo4j |
+| AI coding tools | Claude Code (Anthropic) and Codex (OpenAI) |
+
+> I built wegotchu with Claude Code and Codex as my coding partners. The idea, the product and design decisions, and the final say on every change were mine.
+>
+> *tropicalbee*
 
 The Relate logo and mascot are not used or changed.
 
