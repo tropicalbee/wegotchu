@@ -14,7 +14,7 @@ export class ApiError extends Error {
 
 export type ServerEvent = { event: string; data: string };
 export type JoinReply = { token: string; person_id: string; admin: boolean };
-export type Session = { token: boolean; person_id: string | null; admin: boolean; invites_visited?: boolean; notes_seen?: boolean };
+export type Session = { token: boolean; person_id: string | null; admin: boolean; invites_visited?: boolean; notes_seen?: boolean; calendar_skipped?: boolean };
 type TokenStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type ApiOptions = {
   baseUrl?: string;

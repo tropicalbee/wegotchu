@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import api, { ApiError, type Api } from "./api";
 import { navigate } from "./navigation";
-import { type Checklist, type Me, type PlacesData } from "./onboarding";
+import { seen, type Checklist, type Me, type PlacesData } from "./onboarding";
 import { useOnboarding } from "./useOnboarding";
 
 export type ImportSummary = { imported: number; updated: number; removed: number; unknown_locations: string[] };
@@ -30,7 +30,9 @@ export function useCalendar(client: Api = api) {
   });
   const skip = async () => {
     const checklist = await client.get<Checklist>("/household/checklist");
-    navigate(checklist.people.find((p) => p.person_id === state.data?.me.person_id)?.has_calendar ? "/app/understood" : "/app/notes");
+    const hasCalendar = checklist.people.find((p) => p.person_id === state.data?.me.person_id)?.has_calendar;
+    if (!hasCalendar) seen("calendar_skipped", true);
+    navigate(hasCalendar ? "/app/understood" : "/app/notes");
   };
   return { ...state, summary, connect, upload, add, skip: () => state.action("skip", skip) };
 }

@@ -46,4 +46,10 @@ describe("next onboarding step", () => {
     expect(nextStep(member, household, data)).toBe("/app/notes");
     expect(nextStep({ ...member, notes_seen: true }, household, data)).toBe("/app");
   });
+
+  it("lets a member who skipped the calendar reach the thread after notes", () => {
+    const data = checklist();
+    expect(nextStep({ ...member, calendar_skipped: true }, household, data)).toBe("/app/notes");
+    expect(nextStep({ ...member, calendar_skipped: true, notes_seen: true }, household, data)).toBe("/app");
+  });
 });
