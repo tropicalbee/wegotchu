@@ -823,6 +823,15 @@ async def _execute(
                 await record.publish("error", {"message": _error_text(exc)})
         baseline = await baseline_task if baseline_task else {"status": "skipped"}
         await _finish_thread_run(state, record, "done" if status == "ok" else "error")
+        if baseline.get("status") == "ok" and mode != "baseline":
+            try:
+                await state.household.write(
+                    "MATCH (graph:Run {id: $graph}), (baseline:Run {id: $baseline}) "
+                    "MERGE (graph)-[:COMPARED_WITH]->(baseline)",
+                    {"graph": record.run_id, "baseline": baseline["run_id"]},
+                )
+            except Exception:
+                log.exception("comparison link failed")
         await record.publish(
             "done", {"run_id": record.run_id, "status": status, "baseline": baseline}, finish=True
         )
@@ -1070,7 +1079,15 @@ async def get_run(run_id: str, request: Request):
     if not runs:
         if record is None:
             raise HTTPException(status_code=404, detail="unknown run")
-        return {"run_id": run_id, "status": "running" if not record.finished else "no result"}
+        return {
+            "run_id": run_id,
+            "status": "running" if not record.finished else "no result",
+            "baseline_run_id": None,
+        }
+    comparison = await household.read(
+        "MATCH (:Run {id: $id})-[:COMPARED_WITH]->(baseline:Run) RETURN baseline.id AS id",
+        {"id": run_id},
+    )
     disruption = await household.read(
         "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(d:Disruption)-[a:AFFECTS]->(c:Commitment) "
         "RETURN d.text AS text, a.kind AS kind, a.new_start AS new_start, a.new_end AS new_end, "
@@ -1104,6 +1121,7 @@ async def get_run(run_id: str, request: Request):
             "provider": run["provider"],
             "model": run["model"],
             "started_at": run["started_at"],
+            "baseline_run_id": comparison[0]["id"] if comparison else None,
             "disruption": disruption[0] if disruption else None,
             "breaks": breaks,
             "messages": messages,

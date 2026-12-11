@@ -54,7 +54,7 @@ export default function App() {
   if (path.startsWith("/app/plans")) return <AddPlans />;
   if (path.startsWith("/app/understood")) return <Understood />;
   if (path.startsWith("/app/notes")) return <Notes />;
-  if (path.startsWith("/app/compare")) return <CompareRun />;
+  if (path.startsWith("/app/compare")) return <CompareRun runId={path.startsWith("/app/compare/") ? decodeURIComponent(path.slice("/app/compare/".length).split("#")[0]) : undefined} />;
   if (path.startsWith("/app/settings")) return <ByLayout phone={<Settings />} laptop={<SettingsDesktop />} />;
   if (path.startsWith("/app/family")) return <Household />;
   if (path.startsWith("/app/desktop")) return <Desktop />;
