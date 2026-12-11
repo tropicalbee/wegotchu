@@ -1,0 +1,260 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="wegotchu logo" width="72" height="72">
+</picture>
+
+# wegotchu
+
+**When one family plan breaks, the family fixes it without dumping it on the same person again.**
+
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)
+![Node.js](https://img.shields.io/badge/Node.js-20.19%2B%20or%2022.12%2B-5FA04E)
+![Relate 1.6.0](https://img.shields.io/badge/Relate-1.6.0-black)
+![MCP server](https://img.shields.io/badge/MCP-server-black)
+
+<img src="assets/screenshots/landing.png" alt="The wegotchu home page: Sarah's late meeting, the knock-on problems, the helpers' messages and the approved fix" width="85%">
+
+[How it works](#how-it-works) · [Graph vs no graph](#graph-vs-no-graph) · [Quickstart](#quickstart) · [Why Relate](#why-relate) · [Privacy](#privacy)
+
+</div>
+
+When a family plan breaks, wegotchu finds what else breaks, asks each person's helper what they can do, and changes the calendars only after everyone affected says yes. It is built on [Relate](https://relatedb.ai) and runs with no API key; see [Quickstart](#quickstart).
+
+## The problem
+
+Families run on plans that depend on each other. One parent picks up a child. The other drives a grandparent to the clinic. An aunt fills in when both are stuck. Calendar apps can show that two things clash, but the family still has to sort it out. A quick guess often breaks something else, and the person who always says yes ends up covering again.
+
+Here is the example household on Tuesday 15 December 2026. Every person in it is made up.
+
+1. Sarah's meeting runs until 18:30, so she can't pick up Sophie from school at 17:30.
+2. William is free, but he is driving his mother Ellie, who can't drive, to her 17:00 appointment. If he picks up Sophie, Ellie misses it.
+3. Emma could go, but she has already covered three of the last four times.
+
+The fix that works: the clinic had quietly offered Ellie a 16:30 slot. Ellie moves to it, William drives her, then goes from the clinic to the school (10 minutes) and picks up Sophie at 17:30.
+
+## How it works
+
+![How wegotchu works: a chat message is matched to a plan, traced for knock-on problems, negotiated with each person's helper, tried on in-memory copies, scored, approved and applied](assets/architecture.svg)
+
+In short:
+
+1. You say what happened in plain words. It works out which plan you mean and follows the knock-on problems from person to person.
+2. Each person's helper, which knows only that person's private notes, says yes, no or "how about this instead". A separate helper speaks up for children.
+3. Every possible plan is tried on a throwaway copy of the day and checked against the rules. Plans are scored for small changes and for fairness: a record of who covered for whom, where older favours count for less.
+4. Everyone affected approves, the plan is applied in one go or not at all, and each person can download an updated calendar.
+5. Every choice is saved, so you can ask "why not William?" and follow the answer.
+
+![A fix after everyone approved it: the chosen plan, two plans that failed their checks, and the messages that led there](assets/screenshots/plan-applied.png)
+
+## Graph vs no graph
+
+Every time, wegotchu also asks an ordinary AI the same question, giving it only the flat calendar text a normal calendar app would show. It uses the same model, and its plan is checked by the same rules. Both runs are saved in the graph, and `/app/compare` shows them side by side: which rules each plan broke and why.
+
+## Quickstart
+
+You need Python 3.11 or newer and Node.js 20.19+ or 22.12+. You do not need an API key for this first run.
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/tropicalbee/wegotchu.git
+cd wegotchu
+py tasks.py setup                     # creates backend\.venv and installs the backend
+cd frontend; npm install; cd ..       # installs the web app
+```
+
+**macOS / Linux (bash)**
+
+```bash
+git clone https://github.com/tropicalbee/wegotchu.git && cd wegotchu
+python3 tasks.py setup                # creates backend/.venv and installs the backend
+cd frontend && npm install && cd ..   # installs the web app
+```
+
+Run it with the built-in practice model, which needs no key. Use two terminals.
+
+**Windows (PowerShell)**
+
+```powershell
+backend\.venv\Scripts\python.exe tasks.py demo                      # terminal 1: backend on http://localhost:8000, prints one join link per person
+cd frontend; npm run dev              # terminal 2: web app on http://localhost:5173
+```
+
+**macOS / Linux (bash)**
+
+```bash
+backend/.venv/bin/python tasks.py demo                 # terminal 1: backend on http://localhost:8000, prints one join link per person
+cd frontend && npm run dev            # terminal 2: web app on http://localhost:5173
+```
+
+Open one of the join links printed in the first terminal (they look like `http://localhost:5173/app/join#code=...`). Sarah's is a good start. In the family chat, type "My weekly sync is running till 18:30". You will see the knock-on problems, the helpers' messages, the plans with their scores and checks, and buttons to approve and apply. After the plan is applied, each person can download their updated calendar from the app.
+
+After `setup`, run every other `tasks.py` command with the project's own Python, not the global one: `backend\.venv\Scripts\python.exe tasks.py ...` on Windows, `backend/.venv/bin/python tasks.py ...` on macOS and Linux. The global Python does not have the backend packages. If `py` is missing on Windows, use `python` for `setup`.
+
+### Using a real AI model
+
+Copy [`.env.example`](.env.example) to `.env` in the main folder. Put your key in that file and nowhere else. `.env` is never committed.
+
+**Windows (PowerShell)**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS / Linux (bash)**
+
+```bash
+cp .env.example .env
+```
+
+Then edit `.env`:
+
+```
+LLM_PROVIDER=nvidia
+NVIDIA_API_KEY=your-key
+LLM_MODEL=                 # empty means the default model below
+```
+
+| Provider | Key variable | Default model |
+|---|---|---|
+| `nvidia` (recommended) | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-bolt-e4b` |
+| `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
+
+Then start with the settings from `.env`:
+
+**Windows (PowerShell)**
+
+```powershell
+backend\.venv\Scripts\python.exe tasks.py demo LIVE=1
+```
+
+**macOS / Linux (bash)**
+
+```bash
+backend/.venv/bin/python tasks.py demo LIVE=1
+```
+
+A real model writes the helpers' replies, reads your message and answers questions in the chat. The order of steps is fixed by default (`COORDINATOR=guided`). Set `COORDINATOR=llm` to let the model choose its own steps.
+
+The rules check every plan the same way whichever model you use, so a weak model can't get a broken plan applied. It can fail to find a good one, though. If a run looks wrong, run it again or try a stronger model. There are limits on how many model calls one run (`LLM_MAX_CALLS_PER_RUN`, 40) and one household per day (`LLM_DAILY_CALLS`, 400) can make. The practice model never counts.
+
+More detail, including Linux and macOS notes and what to do when something goes wrong, is in [documentation/SETUP.md](documentation/SETUP.md).
+
+## Why Relate
+
+Relate is the only database in wegotchu, and it is used because the problem is about connections: who drives whom, who looks after whom, what depends on what, who covered for whom. Relate stores those connections directly and lets you ask questions that follow them. It runs inside the app, so there is nothing to install or host separately.
+
+wegotchu is a submission to the Relate by Neo4j Hackathon 2026 (theme "Context, Connected"). Neo4j has not endorsed it.
+
+It is used in four ways, each chosen for a reason:
+
+| What | How it is stored | Why |
+|---|---|---|
+| The family's shared plans: [`relate-data/household/`](relate-data/household/) | A folder on disk with a readable `graph.json` | It stays on disk, you can open the file and see the data, and other tools can read it while the app runs |
+| What each adult keeps private: `relate-data/private/<person>/` | One folder per person | Each person's helper opens only its own folder. The coordinating helper has no way into them |
+| Trying out a plan | In memory only | Each possible plan gets its own throwaway copy of the day, is checked, and is thrown away. Nothing is written to disk |
+| A single shareable file: `exports/household-snapshot.rl` | One file | `tasks.py export` writes the whole household to one file you can hand to someone |
+
+The stored connections cover people, their plans, places and travel times, who each plan is for, who has to drive or supervise, what depends on what, who covered for whom, and a record of every run: what broke, what each helper said, which plans were tried and why they passed or failed.
+
+Other Relate features it relies on: it checks a plan is still up to date before applying it, it matches your words to the right plan by meaning, it refuses to let the AI's tools change anything, it can draw the graph, and it can be explored from Claude Code or Claude Desktop through Relate's own read-only connector. How these work, with the actual queries, is in [documentation/RELATE.md](documentation/RELATE.md).
+
+## Ask Claude about your family graph (MCP)
+
+Claude Code or Claude Desktop can read the household graph while you ask questions in plain words. Relate ships a read-only server for this: it can look at the graph but can't change it, and with `--read-only=live` it picks up new commits while the app runs. The repo already has the setup in [`.mcp.json`](.mcp.json):
+
+```json
+{
+  "mcpServers": {
+    "wegotchu-household": {
+      "command": "relate",
+      "args": ["serve", "--mcp", "stdio", "--database", "relate-data/household", "--read-only=live"]
+    }
+  }
+}
+```
+
+It needs the Relate command-line tool on your path. This is separate from the Python package that `setup` installs.
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://relatedb.ai/install.ps1 | iex
+```
+
+**macOS / Linux (bash)**
+
+```bash
+curl -sSfL https://relatedb.ai/install.sh | bash
+```
+
+Open the repo folder in Claude Code (or add the same entry to Claude Desktop's MCP settings) and approve the `wegotchu-household` server. Then try:
+
+- "Who covered for whom most often?"
+- "Why wasn't William asked to do the pickup?"
+
+Here is a real answer from Claude (Haiku) using only this server. It looked up the graph's layout first, then ran two read queries. A request to write is refused with "Only MATCH queries are allowed for read-query".
+
+![Claude answering who covered most and why William's plan was turned down, using the wegotchu-household server](assets/screenshots/claude-mcp.png)
+
+If Claude says the server failed to start, the `relate` command is not on your path. Open a new terminal after installing, or put the full path to the `relate` program in `"command"`.
+
+This server reads the shared household graph only. Private notes are in separate stores that it doesn't open.
+
+## Where the data lives
+
+- [`relate-data/household/`](relate-data/household/): the shared household. `graph.json` is the readable copy. It ships filled in with the made-up family and some finished runs, so you can look around before running anything.
+- `relate-data/private/<person>/`: one folder per adult. Private notes are scrambled with a key for each person. The keys are in `relate-data/keys/`, which is not committed; `tasks.py demo` makes new ones for the made-up family.
+- [`seed/`](seed/): the made-up family and their calendars.
+
+To look inside (on Windows, use `backend\.venv\Scripts\python.exe` in place of `backend/.venv/bin/python`):
+
+```bash
+backend/.venv/bin/python tasks.py query Q=queries/explore/ledger.cypher        # who has covered the most
+backend/.venv/bin/python tasks.py query Q=queries/explore/why_rejected.cypher  # why plans were turned down
+backend/.venv/bin/python tasks.py viz                                          # writes assets/household.html
+```
+
+The Explore page in the app runs the same kind of questions, read-only, and draws the answer:
+
+![The Explore page showing the family as a graph](assets/screenshots/explore-graph.png)
+
+The "Who covered" page shows the record of who covered for whom. Older favours count for less, so one busy week does not follow someone around:
+
+![The Who covered page: Emma has covered 3 of the last 4 times](assets/screenshots/fairness-ledger.png)
+
+## Bringing your own calendar
+
+In the app, a family member can upload an `.ics` file, paste a calendar link (it re-reads it every hour), or add plans by hand. wegotchu suggests how the new plans connect (who each is for, who has to drive, where it happens) and the person confirms before anything is saved. Private notes go only in that person's own folder. Uploaded files are kept in `imports/`, which is not committed.
+
+To start a real family instead of the made-up one, set `START_EMPTY=true` in `.env`. The backend prints a one-time setup link for the first adult. See [documentation/SETUP.md](documentation/SETUP.md) for calendar feeds and the optional Google Calendar link.
+
+## More documentation
+
+- [documentation/SETUP.md](documentation/SETUP.md): requirements, install, settings, calendars, tests, starting over, fixing problems.
+- [documentation/ARCHITECTURE.md](documentation/ARCHITECTURE.md): how the parts fit together, for developers.
+- [documentation/RELATE.md](documentation/RELATE.md): the stored graph, the queries, and how to inspect it.
+
+## Privacy
+
+Each person's helper reads only that person's private folder. Its replies to the coordinator have no place to put private details, a check compares each reply with the person's private notes before it is sent, and a test confirms the coordinator never sees them. This keeps personal context separate and guards against leaks. It has not been independently security audited.
+
+What it can't do yet: it handles one family per server; it reads calendars a week at a time; approvals happen in the app and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
+
+## Tools and AI disclosure
+
+- Relate (`relate-db` 1.6.0).
+- Backend: FastAPI, Pydantic, `icalendar`, `recurring-ical-events`, `fastembed` (`BAAI/bge-small-en-v1.5`, runs on your machine), `cryptography`, `httpx` and the `openai` client library for the OpenAI-compatible providers.
+- Web app: React, Vite, TypeScript, Tailwind, shadcn/ui components, lucide-react icons, and the Geist and Geist Mono fonts (SIL Open Font License). Vercel, Linear and Neo4j were design references.
+- AI providers: NVIDIA, Groq or Gemini through their OpenAI-compatible APIs, or the built-in practice model.
+- Built by tropicalbee with Claude Code (Anthropic) and Codex (OpenAI) as coding partners. I came up with the idea and made the design and product calls along the way.
+
+The Relate logo and mascot are not used or changed.
+
+## License
+
+Apache-2.0. Copyright tropicalbee. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

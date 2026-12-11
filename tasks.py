@@ -274,7 +274,7 @@ async def demo_links(directory: Path) -> list[str]:
         )
         for person in people:
             code = await auth.create_invite(person["id"])
-            links.append(f"http://localhost:5173/join?code={code}")
+            links.append(f"http://localhost:5173/app/join#code={code}")
     finally:
         await auth_actor.close()
         await household.close()
@@ -338,7 +338,15 @@ def main() -> None:
     options = {}
     for option in args.options:
         key, separator, value = option.partition("=")
-        if not separator or key not in ("Q", "RUN_ID", "DIR", "OUT", "PERSON", "EMPTY"):
+        if not separator or key not in (
+            "Q",
+            "RUN_ID",
+            "DIR",
+            "OUT",
+            "PERSON",
+            "EMPTY",
+            "LIVE",
+        ):
             parser.error(f"unknown option: {option}")
         options[key] = value
     target = args.target
@@ -381,14 +389,10 @@ def main() -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from None
         env = os.environ.copy()
-        env.update(
-            {
-                "LLM_PROVIDER": "mock",
-                "DEMO_GUESTS": "true",
-                "EMBEDDINGS": "mock",
-                "DATA_DIR": str(directory.resolve()),
-            }
-        )
+        env.update({"DEMO_GUESTS": "true", "DATA_DIR": str(directory.resolve())})
+        if options.get("LIVE") != "1":
+            # LIVE=1 keeps the provider, key and embeddings from .env.
+            env.update({"LLM_PROVIDER": "mock", "EMBEDDINGS": "mock"})
         subprocess.run(
             [
                 str(PYTHON),

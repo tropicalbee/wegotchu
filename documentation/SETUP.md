@@ -1,0 +1,180 @@
+# Setup
+
+## Requirements
+
+- Python 3.11 or newer (the Docker image uses 3.13)
+- Node.js 20.19+ or 22.12+ (Vite 8 needs one of these), with npm
+- Internet on first run with `EMBEDDINGS=local`: the embedding model downloads once
+- Optional: the Relate CLI, for `relate query` and the MCP server
+
+## Install
+
+**Windows (PowerShell 5.1 or newer)**
+
+```powershell
+git clone https://github.com/tropicalbee/wegotchu.git
+cd wegotchu
+py tasks.py setup                 # use python if py is missing
+cd frontend; npm install; cd ..
+```
+
+**macOS / Linux (bash)**
+
+```bash
+git clone https://github.com/tropicalbee/wegotchu.git && cd wegotchu
+python3 tasks.py setup
+cd frontend && npm install && cd ..
+```
+
+`setup` creates `backend/.venv` (if it is missing) and installs the backend with `pip install -e backend[dev]`. Packages go into that venv, not into your global Python.
+
+After `setup`, run every other `tasks.py` command with the project's own Python, not the global one: `backend\.venv\Scripts\python.exe tasks.py ...` on Windows, `backend/.venv/bin/python tasks.py ...` on macOS and Linux. The global Python does not have the backend packages.
+
+`make setup`, `make test`, `make lint` and `make smoke` (macOS and Linux) forward to `python tasks.py`; the Makefile has no other targets.
+
+### Relate CLI (optional)
+
+The Python package `relate-db` is installed by `setup`. The CLI is only needed for the MCP server and `relate query`.
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://relatedb.ai/install.ps1 | iex
+```
+
+**macOS / Linux (bash)**
+
+```bash
+curl -sSfL https://relatedb.ai/install.sh | bash
+```
+
+## Configuration
+
+Copy [`.env.example`](../.env.example) to `.env` in the repo root. The backend reads `.env` from there.
+
+```powershell
+Copy-Item .env.example .env       # Windows (PowerShell)
+```
+
+```bash
+cp .env.example .env              # macOS / Linux (bash)
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `mock` | `mock`, `nvidia`, `groq` or `gemini` |
+| `NVIDIA_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | empty | key for the chosen provider |
+| `LLM_MODEL` | empty | empty uses the provider default |
+| `EMBEDDINGS` | `local` | `local` (fastembed, no key) or `mock` |
+| `LLM_MAX_CALLS_PER_RUN` | `40` | model calls per run |
+| `LLM_DAILY_CALLS` | `400` | model calls per household per local day; `0` is unlimited; mock never counts |
+| `COORDINATOR` | `guided` | `guided` follows a fixed procedure; `llm` lets the model pick steps |
+| `RELATE_SNAPSHOT_FORMAT` | `json` | set before a store is first created |
+| `DATA_DIR`, `KEYS_DIR` | `relate-data`, `<DATA_DIR>/keys` | where stores and per-person keys live |
+| `START_EMPTY` | `false` | start a real household without the seed |
+| `DEMO_GUESTS` | `false` | public guest admission; leave off for a real family |
+| `ALLOW_RESET` | `false` | enables `POST /household/reset` |
+| `PUBLIC_BASE_URL`, `FRONTEND_URL`, `PUBLIC_APP_URL` | localhost addresses | used for links, Google redirects and CORS |
+| `CORS_ORIGINS` | `["http://localhost:5173"]` | allowed web origins |
+| `TRUST_PROXY`, `TRUST_PROXY_HOPS` | `false`, `1` | trust rightmost `X-Forwarded-For` hops behind a proxy |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | empty | optional Google Calendar sync |
+
+Keys stay in `.env`. Don't paste them into issues, logs or commits.
+
+## Mock mode
+
+Mock mode needs no key and no network once dependencies are installed.
+
+**Windows (PowerShell)**: two terminals.
+
+```powershell
+backend\.venv\Scripts\python.exe tasks.py demo
+cd frontend; npm run dev
+```
+
+**macOS / Linux (bash)**: two terminals.
+
+```bash
+backend/.venv/bin/python tasks.py demo
+cd frontend && npm run dev
+```
+
+`demo` sets `LLM_PROVIDER=mock`, `EMBEDDINGS=mock` and `DEMO_GUESTS=true`, builds [`relate-data/`](../relate-data/) from [`seed/`](../seed/) if it is missing, prints one join link per adult, and starts the backend on `127.0.0.1:8000`. The web app runs on port 5173 and calls the backend at `http://localhost:8000` (override with `VITE_API_URL`).
+
+Each disruption also runs the flat-calendar baseline with the same model, checked by the same rules.
+
+## Live providers
+
+Set the provider and key in `.env`, then run `backend\.venv\Scripts\python.exe tasks.py demo LIVE=1` (Windows) or `backend/.venv/bin/python tasks.py demo LIVE=1` (macOS and Linux). That keeps the provider, key and embeddings from `.env`.
+
+| Provider | Key variable | Default model | Endpoint |
+|---|---|---|---|
+| `nvidia` (recommended) | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-bolt-e4b` | `https://integrate.api.nvidia.com/v1` |
+| `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` | `https://api.groq.com/openai/v1` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+
+The model decides how well negotiation goes. Plans are always validated by the same Cypher rules, so a weak model can't get a broken plan applied, but it can accept a request without offering the change that would free them, or reject without a counter. The coordinator then has fewer options and may end with no valid plan. Run it again or use a stronger model.
+
+## Demo walkthrough
+
+1. Run the demo and `npm run dev` as above.
+2. Open Sarah's join link from the terminal.
+3. In the family thread, type "My weekly sync is running till 18:30". The practice model matches by words, so name the plan as the calendar does; a live model also understands "my meeting".
+4. Expected result on the seed household:
+   - the disruption matches Sarah's meeting;
+   - the cascade lists Sophie's pickup at hop 1 and, once a cover is proposed, the downstream break at hop 2 (Ellie's appointment if William takes the pickup);
+   - Emma is not chosen, because her recent covers weigh against her in the ledger;
+   - the plan that wins moves Ellie's appointment to 16:30, has William drive her, then collect Sophie at 17:30, and passes every sandbox rule.
+5. Approve as each affected person (use their join links), then apply.
+6. Press Download in the app to get that person's updated `.ics` calendar.
+7. Open `/app/compare` to see the baseline run for the same disruption, and `/app/explore` to ask why a plan was rejected.
+
+With a live model the wording and order of messages vary between runs.
+
+## Calendar integration
+
+- `.ics` import: in the app, upload a file. The file is read, the GraphBuilder agent proposes how the commitments connect, and nothing is written until the person confirms. Files are kept in `imports/` (git-ignored). The API is `POST /household/import-ics` and `POST /builder/propose/{person_id}`, `POST /builder/confirm`.
+- Calendar link: `PUT /me/calendar-link` takes an HTTPS `.ics` link without sign-in details. It syncs every 60 minutes, or on demand with `POST /me/calendar-link/sync`.
+- Calendar feed: `POST /me/calendar-feed` returns a private feed URL, a `webcal://` URL and a Google Calendar subscribe link. The feed is served at `/calendar/<token>.ics`. Revoke it with `DELETE /me/calendar-feed`.
+- Google sync (optional): set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` in `.env`. Google must be able to reach `PUBLIC_BASE_URL`, so localhost works only if your OAuth client allows it. The flow starts at `/google/connect`.
+- Manual plans: `POST /me/commitments`.
+
+To start a real household instead of the seed, set `START_EMPTY=true`. The backend prints a one-time setup link for the first admin. If that admin loses access, stop the server and run `tasks.py recovery-code`. To invite someone from the command line: `tasks.py invite PERSON=<id>`.
+
+## Testing and validation
+
+Shown for bash. On Windows, use `backend\.venv\Scripts\python.exe` in place of `backend/.venv/bin/python`, and run the `cd frontend` commands as separate lines.
+
+```bash
+backend/.venv/bin/python tasks.py test      # backend pytest suite
+backend/.venv/bin/python tasks.py lint      # ruff check and format check
+backend/.venv/bin/python tasks.py smoke     # re-checks the Relate behaviour the app relies on
+cd frontend && npm test    # vitest
+cd frontend && npm run typecheck
+```
+
+The backend tests cover the store actors, cascade, sandbox rules, scoring, privacy, apply and an end-to-end mock run. Test stores are built under `.scratch/`, not in [`relate-data/`](../relate-data/).
+
+## Resetting household data
+
+`tasks.py reset` refuses to run if the stores already exist, so it never overwrites by accident. To rebuild, move or remove [`relate-data/`](../relate-data/) yourself first (this loses every run, approval and key in it), then (on Windows, use `backend\.venv\Scripts\python.exe`):
+
+```bash
+backend/.venv/bin/python tasks.py reset                  # seed household
+backend/.venv/bin/python tasks.py reset EMPTY=1          # empty household, prints a setup link
+backend/.venv/bin/python tasks.py reset --out some/dir   # build somewhere else
+```
+
+If you have changed the committed [`relate-data/`](../relate-data/), check what you want to keep before removing it.
+
+`POST /household/reset` does the same inside a running server, but only for an admin and only with `ALLOW_RESET=true`.
+
+## Troubleshooting
+
+- `storage locked`: Relate allows one writer per store. Stop any running backend before `reset`, `setup-code`, `recovery-code` or `invite`, and don't open [`relate-data/household`](../relate-data/household) with a second writer.
+- The web app shows "Can't reach wegotchu": the backend is not on port 8000, or `VITE_API_URL` points elsewhere.
+- Join link rejected: codes are single use and expire. Run `tasks.py demo` again to print fresh links, or `tasks.py invite PERSON=<id>`.
+- Missing key errors for a private store: `relate-data/keys/` is git-ignored. On a fresh clone `tasks.py demo` recreates keys for the fictional seed household only.
+- Live run ends with no valid plan: see "Live providers"; retry or change model. A provider error usually means a wrong key variable for the chosen `LLM_PROVIDER`.
+- First live run is slow: `EMBEDDINGS=local` downloads the embedding model once. Use `EMBEDDINGS=mock` to skip it.
+- Port 5173 busy: the Vite dev server uses `strictPort`, so it fails instead of picking another port. Free the port.

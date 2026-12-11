@@ -163,6 +163,8 @@ def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path):
         shutil.copytree(original / "private", clone / "private")
         links = await demo_links(clone)
         assert len(links) == 4
+        # The frontend's join route reads the code from the hash (App.tsx, Join.tsx).
+        assert all(link.startswith("http://localhost:5173/app/join#code=wgi_") for link in links)
         restored_keys = KeyRing(clone / "keys")
         assert (clone / "keys/emma.key").read_bytes() != (original / "keys/emma.key").read_bytes()
         household = StoreActor(clone / "household")
