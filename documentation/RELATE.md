@@ -135,7 +135,7 @@ ORDER BY plan_id, person, rule
 
 ## Graph versus no graph
 
-Every run also records a baseline: the same model is given the visible calendars as flat text and asked who should cover. Its answer is parsed, then run through the same sandbox and the same rule files. Violations are stored as `VIOLATES` edges on the baseline's plan, under a `Run {mode: 'baseline'}`. Because both runs live in the graph, the comparison is a query over stored data and not a claim in a README. The compare screen at `/app/compare` is where the two runs are shown.
+Every run also records a baseline: the same model is given the visible calendars as flat text and asked who should cover. Its answer is parsed, then run through the same sandbox and the same rule files. Violations are stored as `VIOLATES` edges on the baseline's plan, under a `Run {mode: 'baseline'}`. Because both runs live in the graph, the comparison is a query over stored data and not a claim in a README. The compare screen at `/app/compare` is where the two runs are shown. The baseline answers with one person to cover (`covered_by`), so it cannot move or drop a commitment or combine changes; the comparison is against a simple calendar assistant, not a controlled test of the graph alone.
 
 ## Inspecting the stored graph
 

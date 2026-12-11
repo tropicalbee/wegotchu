@@ -124,6 +124,12 @@ If a guard fails, nothing is written and the response is that the household chan
 
 - Isolation of private context is by architecture and guardrails. It has not had an independent security audit.
 - The disclosure check compares words. It catches copying, not a paraphrase that leaks the same fact.
+- The baseline (`agents/baseline.py`) can answer only `covered_by`, one reassignment. It cannot move or drop commitments or combine changes, so the comparison is against a simple calendar assistant, not a controlled test of the graph alone.
+- With a live provider, a person agent sends the decrypted private context its request needs to that provider. Only `LLM_PROVIDER=mock` keeps private context on the machine.
+- When the disclosure check fires, only `public_text` is replaced; the other reply fields are kept as they are.
+- In guided mode the coordinator repairs the first broken requirement (`requirements[0]` in `coordinator_policy.py`, from a requirements read capped at 50 rows). A disruption that breaks several independent requirements can end with no valid plan.
+- Apply re-checks the versions of the commitments the plan and the disruption touch, not the rest of the household. A commitment added or moved elsewhere between validation and apply is not caught, and approvals are read before the write transaction starts.
+- `affected_people` goes one `DEPENDS_ON` step out from the changed commitments.
 - One household per server, and one writer per store, so the backend runs as a single process.
 - Cascade depth and plan search are bounded by the coordinator's steps (`COORDINATOR_MAX_STEPS` is 12) and the call caps. A hard scenario can end with no valid plan.
 - With a live model, negotiation quality varies by model and from run to run.

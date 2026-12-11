@@ -7,7 +7,9 @@
 
 # wegotchu
 
-**When one family plan breaks, the family fixes it without dumping it on the same person again.**
+**Plans break. Your family's agents fix them fairly.**
+
+One late meeting shouldn't become someone else's bad day.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)
@@ -44,14 +46,18 @@ In short:
 1. You say what happened in plain words. It works out which plan you mean and follows the knock-on problems from person to person.
 2. Each person's helper, which knows only that person's private notes, says yes, no or "how about this instead". A separate helper speaks up for children.
 3. Every possible plan is tried on a throwaway copy of the day and checked against the rules. Plans are scored for small changes and for fairness: a record of who covered for whom, where older favours count for less.
-4. Everyone affected approves, the plan is applied in one go or not at all, and each person can download an updated calendar.
+4. The people the plan touches approve it: whoever gains, loses or moves a plan, the people those plans are for, and the owners of plans that depend on a changed one (one step out). Then it is applied in one go or not at all, and each person can download an updated calendar.
 5. Every choice is saved, so you can ask "why not William?" and follow the answer.
 
 ![A fix after everyone approved it: the chosen plan, two plans that failed their checks, and the messages that led there](assets/screenshots/plan-applied.png)
 
 ## Graph vs no graph
 
-Every time, wegotchu also asks an ordinary AI the same question, giving it only the flat calendar text a normal calendar app would show. It uses the same model, and its plan is checked by the same rules. Both runs are saved in the graph, and `/app/compare` shows them side by side: which rules each plan broke and why.
+Every time, wegotchu also asks an ordinary AI the same question, giving it only the flat calendar text a normal calendar app would show. It uses the same model, and its plan is checked by the same rules in the same throwaway copy. Both runs are saved in the graph, and `/app/compare` shows them side by side: which rules each plan broke and why.
+
+In the example household, the flat-calendar answer is "William picks up Sophie". The checks reject it: William is already driving Ellie, who can't drive, so it double-books him and leaves Sophie with nobody at 17:30. wegotchu's plan moves Ellie to the 16:30 slot only her helper knew about, passes every check, and does not ask Emma again.
+
+What this comparison is, and what it isn't: the baseline stands in for a simple calendar assistant. It sees what a shared calendar shows and answers with one person to cover. It cannot move an appointment, make several changes at once, ask anyone, or see private alternatives. So it shows what a family gets from a calendar app plus a chatbot today. It is not a controlled test of the graph alone, because wegotchu also has more ways to fix things.
 
 ## Quickstart
 
@@ -241,9 +247,15 @@ To start a real family instead of the made-up one, set `START_EMPTY=true` in `.e
 
 ## Privacy
 
-Each person's helper reads only that person's private folder. Its replies to the coordinator have no place to put private details, a check compares each reply with the person's private notes before it is sent, and a test confirms the coordinator never sees them. This keeps personal context separate and guards against leaks. It has not been independently security audited.
+Each person's helper reads only that person's private folder. The coordinating helper never opens those folders, and a test checks that its prompts never contain private text. Private notes are encrypted on disk with a key for each person.
 
-What it can't do yet: it handles one family per server; it reads calendars a week at a time; approvals happen in the app and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
+Be aware of what this does not cover:
+
+- With a real AI model, each person's helper sends the private notes it needs for that request, decrypted, to the AI provider you chose. Only the practice model keeps everything on your machine.
+- Before a helper's reply is shared, a check compares it with that person's private notes and swaps the wording for a neutral sentence if it repeats them. It catches copied words, not a reworded version of the same fact.
+- It has not been independently security audited, and it is not end-to-end encrypted.
+
+What it can't do yet: by default the helper that runs the negotiation repairs one broken requirement per run, so a disruption that breaks several unrelated things at once may end with no valid plan; at apply time it re-checks only the plans the fix touches, so a calendar change made elsewhere between planning and approval is not caught; it handles one family per server; it reads calendars a week at a time; approvals happen in the app and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
 
 ## Tools and AI disclosure
 
