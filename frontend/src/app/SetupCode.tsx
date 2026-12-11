@@ -14,7 +14,7 @@ export function SetupCode() {
     if (code) { setupDraft(code, ""); navigate("/app/start"); }
   }, []);
   return <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
-    <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]"><span className="w-10" /><LogoMark className="mx-auto size-[1.375rem] text-ink" /><span className="w-10" /></header>
+    <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]"><span className="w-10" /><LogoMark className="mx-auto h-7 text-ink" /><span className="w-10" /></header>
     <main className="min-h-0 flex-1 overflow-y-auto px-5">
       <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">Set up wegotchu</h1>
       <p className="mt-2 text-[0.9375rem] text-ink-2">Open the setup link you were sent, or paste it here.</p>

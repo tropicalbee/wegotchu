@@ -149,7 +149,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
-        <LogoMark className="mx-auto size-[1.375rem] text-ink" />
+        <LogoMark className="mx-auto h-7 text-ink" />
         <span className="num w-10 text-right text-[0.8125rem] text-ink-3">1 of 3</span>
       </header>
 

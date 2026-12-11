@@ -68,7 +68,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
-        <LogoMark className="mx-auto size-[1.375rem] text-ink" />
+        <LogoMark className="mx-auto h-7 text-ink" />
         <span className="w-10" />
       </header>
 
