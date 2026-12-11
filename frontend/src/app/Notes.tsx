@@ -23,7 +23,7 @@ export function Notes() {
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
-        <LogoMark className="mx-auto size-5 text-ink" />
+        <LogoMark className="mx-auto size-[1.375rem] text-ink" />
         <span className="num w-10 text-right text-[0.8125rem] text-ink-3">3 of 3</span>
       </header>
 

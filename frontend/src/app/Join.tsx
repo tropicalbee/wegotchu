@@ -17,7 +17,7 @@ export function Join() {
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper px-5 sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center justify-center pt-[env(safe-area-inset-top)]">
-        <LogoMark className="size-5 text-ink" />
+        <LogoMark className="size-[1.375rem] text-ink" />
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

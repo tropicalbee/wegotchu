@@ -58,7 +58,7 @@ export function AddPlans() {
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
-        <LogoMark className="mx-auto size-5 text-ink" />
+        <LogoMark className="mx-auto size-[1.375rem] text-ink" />
         <span className="w-10" />
       </header>
 

@@ -47,7 +47,7 @@ export function Settings() {
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <h1 className="mx-auto text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">Settings</h1>
-        <LogoMark className="mr-2.5 size-5 text-ink-3" />
+        <LogoMark className="mr-2.5 size-[1.375rem] text-ink" />
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

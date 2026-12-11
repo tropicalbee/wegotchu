@@ -3,6 +3,7 @@ import { AddPlans } from "./app/AddPlans";
 import { Calendar } from "./app/Calendar";
 import { CompareRun } from "./app/CompareRun";
 import { FamilyThread } from "./app/FamilyThread";
+import { Household } from "./app/Household";
 import { Invites } from "./app/Invites";
 import { Join } from "./app/Join";
 import { Notes } from "./app/Notes";
@@ -24,6 +25,7 @@ export default function App() {
   if (path.startsWith("/app/notes")) return <Notes />;
   if (path.startsWith("/app/compare")) return <CompareRun />;
   if (path.startsWith("/app/settings")) return <Settings />;
+  if (path.startsWith("/app/family")) return <Household />;
   if (path.startsWith("/app/setup-code")) return <SetupCode />;
   if (path.startsWith("/app/recovery")) return <RecoveryCode />;
   if (path.startsWith("/app/signed-out")) return <SignedOut />;

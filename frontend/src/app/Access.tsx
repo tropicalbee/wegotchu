@@ -22,7 +22,7 @@ function Shell({ children, back, title }: { children: React.ReactNode; back?: bo
         {title ? (
           <h1 className="mx-auto text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">{title}</h1>
         ) : (
-          <LogoMark className="mx-auto size-5 text-ink" />
+          <LogoMark className="mx-auto size-[1.375rem] text-ink" />
         )}
         <span className="w-10" />
       </header>
