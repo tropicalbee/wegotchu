@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from typing import TYPE_CHECKING
 
 from ..planning.models import CommitmentChange, DisruptionMatch
+from ..planning.provenance import reported_by
 
 if TYPE_CHECKING:
     from ..embed.embedder import Embedder
@@ -104,8 +105,19 @@ def _datetime(value: datetime | str) -> datetime:
 
 
 async def match_disruption(
-    household: StoreActor, embedder: Embedder, llm: LLM, text: str, *, day: date
+    household: StoreActor,
+    embedder: Embedder,
+    llm: LLM,
+    text: str,
+    *,
+    day: date,
+    reporter: str | None = None,
 ) -> DisruptionMatch:
+    """Find the commitment a message is about. A message that names nobody is about its reporter.
+
+    ``reporter`` defaults to the person who posted the run (the ``reported_by`` context), so
+    "my meeting runs late" in the family thread searches the reporter's own commitments.
+    """
     text = clean_text(text)
     terms = _terms(text)
     if not terms:
@@ -119,6 +131,8 @@ async def match_disruption(
         ),
         None,
     )
+    if owner is None:
+        owner = reporter if reporter is not None else reported_by.get()
     params = {"q": embedder.embed([text])[0]}
     if owner is not None:
         params["owner"] = owner

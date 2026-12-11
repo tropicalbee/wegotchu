@@ -4,19 +4,16 @@ import asyncio
 import json
 import logging
 import math
-import re
 import time
-from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
+import openai
 import relate
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from icalendar import Calendar
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
@@ -34,7 +31,6 @@ from ..config import (
     JOIN_WINDOW_S,
     LEDGER_HALF_LIFE_DAYS,
     LEDGER_HISTORY_ROWS,
-    MAX_IMPORT_OCCURRENCES,
     OVERLOAD_MIN_COVERS,
     OVERLOAD_WINDOW_DAYS,
     QUERY_CALLS_PER_MINUTE,
@@ -46,11 +42,11 @@ from ..explore import WRITE_REFUSED, answer_reader, draw, list_presets, message_
 from ..graph.actor import LimitRequired, ReadOnlyViolation
 from ..graph.household import build_household
 from ..graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
-from ..graph.visibility import NotOwner, UnknownCommitment, conceal, reveal, set_visibility
-from ..ingest.ics import expand_calendar, export_calendar
+from ..graph.visibility import NotOwner, UnknownCommitment, reveal, set_visibility
+from ..ingest.ics import export_calendar
 from ..ingest.seed import load_seed
 from ..llm.budget import DailyBudgetSpent
-from ..llm.client import CallLog, MissingApiKey, get_llm
+from ..llm.client import CallLog, LLMOutputError, MissingApiKey, get_llm
 from ..planning.apply import (
     AlreadyApplied,
     HouseholdChanged,
@@ -106,7 +102,8 @@ class QueryBody(BaseModel):
 
 class BuilderConfirmBody(BaseModel):
     person_id: str = Field(min_length=1, max_length=64)
-    proposal_ids: list[str] = Field(min_length=1)
+    proposal_ids: list[str] = Field(default_factory=list)
+    flexibility: dict[str, Literal["fixed", "movable", "droppable"]] = Field(default_factory=dict)
 
 
 class JoinBody(BaseModel):
@@ -410,140 +407,16 @@ async def reset(request: Request, empty: int = 0):
 
 @router.post("/household/import-ics")
 async def import_ics(request: Request):
-    async with _plan_decision_lock(request):
-        return await _import_ics(request)
-
-
-async def _import_ics(request: Request):
     state = get_state(request)
     async with request.form() as form:
         person_id, file = form.get("person_id"), form.get("file")
         if not isinstance(person_id, str) or not hasattr(file, "read"):
             raise HTTPException(status_code=422, detail="person_id and calendar file are required")
         _require_self(request, person_id)
-        known = await state.household.read(
-            "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}
-        )
-        if not known:
-            raise HTTPException(status_code=404, detail="unknown person")
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", person_id):
-            raise HTTPException(
-                status_code=422, detail="person id cannot be used as an import filename"
-            )
         data = await file.read(1024 * 1024 + 1)
     if len(data) > 1024 * 1024:
         raise HTTPException(status_code=413, detail="calendar exceeds 1 MB")
-    try:
-        calendar = Calendar.from_ical(data)
-        if calendar.name != "VCALENDAR":
-            raise ValueError("expected VCALENDAR")
-        records = await asyncio.to_thread(
-            expand_calendar, data, person_id, state.onboarding.household_day(), days=7
-        )
-    except Exception as exc:  # noqa: BLE001 - calendar libraries expose varied parse exceptions.
-        raise HTTPException(status_code=422, detail=f"invalid calendar: {exc}") from None
-    if len(records) > MAX_IMPORT_OCCURRENCES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"calendar expands to more than {MAX_IMPORT_OCCURRENCES} events in the window",
-        )
-    existing = await state.household.read(
-        "MATCH (c:Commitment) WHERE c.id IN $ids RETURN c.id AS id, c.owner_id AS owner_id, c.visibility AS visibility",
-        {"ids": [record.id for record in records]},
-    )
-    if any(row["owner_id"] != person_id for row in existing):
-        raise HTTPException(status_code=422, detail="calendar ids belong to another person")
-    locations = await state.household.read(
-        "MATCH (l:Location) RETURN l.id AS id, l.name AS name, l.owner_id AS owner_id"
-    )
-    locations = [
-        loc for loc in locations if loc["owner_id"] is None or loc["owner_id"] == person_id
-    ]
-    location_ids = {}
-    for loc in locations:
-        location_ids[str(loc["id"]).casefold()] = loc["id"]
-    # A shared placeholder may remain for another member after conversion.
-    # Prefer the confirmed place for subsequent imports of the same name.
-    for loc in sorted(locations, key=lambda place: place["id"].startswith("import-")):
-        location_ids.setdefault(str(loc["name"]).casefold(), loc["id"])
-    own_work = await state.onboarding.work_place(person_id)
-    if own_work:
-        location_ids["work"] = own_work
-        location_ids["office"] = own_work
-        for loc in locations:
-            if loc["id"] == own_work:
-                location_ids[loc["name"].casefold()] = own_work
-    unknown_locations: list[str] = []
-    previous = {row["id"]: row for row in existing}
-    shown_titles = [
-        "Busy" if previous.get(record.id, {}).get("visibility") == "busy_only" else record.title
-        for record in records
-    ]
-    vectors = state.embedder.embed(shown_titles) if records else []
-    rows = []
-    for record, vector in zip(records, vectors, strict=True):
-        row = asdict(record)
-        row["title_sealed"] = None
-        if previous.get(record.id, {}).get("visibility") == "busy_only":
-            row["title"], row["title_sealed"] = conceal(
-                state.onboarding.keys, person_id, record.title
-            )
-            row["visibility"] = "busy_only"
-        row.update(start=record.start.isoformat(), end=record.end.isoformat(), embedding=vector)
-        key = (record.location_name or "").casefold()
-        if key not in location_ids:
-            location_ids[key] = "import-" + uuid4().hex
-            if record.location_name:
-                unknown_locations.append(record.location_name)
-        row["location_id"] = location_ids[key]
-        rows.append(row)
-    imports_dir = state.settings.imports_dir
-    if not imports_dir.is_absolute():
-        imports_dir = Path(__file__).resolve().parents[3] / imports_dir
-    imports_dir.mkdir(parents=True, exist_ok=True)
-    filename = imports_dir / f"{person_id}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.ics"
-    try:
-        with filename.open("xb") as output:
-            output.write(data)
-    except FileExistsError:
-        raise HTTPException(
-            status_code=409, detail="import filename already exists; retry"
-        ) from None
-    if rows:
-        await state.household.transaction(
-            [
-                (
-                    (
-                        "UNWIND $rows AS row MERGE (c:Commitment {id: row.id}) "
-                        "ON CREATE SET c.version=1 ON MATCH SET c.version=coalesce(c.version, 0)+1 "
-                        "SET c.uid=row.uid, c.title=row.title, c.title_sealed=row.title_sealed, c.start=datetime(row.start), "
-                        "c.end=datetime(row.end), c.owner_id=row.owner_id, c.kind=row.kind, "
-                        "c.visibility=row.visibility, c.source='ics', c.emb=vector(row.embedding, 384, FLOAT32)"
-                    ),
-                    {"rows": rows},
-                ),
-                (
-                    (
-                        "UNWIND $rows AS row MATCH (p:Person {id: row.owner_id}), "
-                        "(c:Commitment {id: row.id}) MERGE (p)-[:ATTENDS]->(c)"
-                    ),
-                    {"rows": rows},
-                ),
-                (
-                    (
-                        "UNWIND $rows AS row MERGE (l:Location {id: row.location_id}) "
-                        "ON CREATE SET l.name=row.location_name WITH row, l "
-                        "MATCH (c:Commitment {id: row.id}) MERGE (c)-[:AT]->(l)"
-                    ),
-                    {"rows": rows},
-                ),
-            ]
-        )
-    return {
-        "imported": len(rows) - len(existing),
-        "updated": len(existing),
-        "unknown_locations": unknown_locations,
-    }
+    return await state.sources.ingest(person_id, data, replace=False, keep_copy=True)
 
 
 EDGE_QUERIES = {
@@ -644,16 +517,23 @@ async def builder_confirm(body: BuilderConfirmBody, request: Request):
     state = get_state(request)
     _require_self(request, body.person_id)
     try:
-        proposals = state.pending.selected(body.person_id, body.proposal_ids)
+        proposals = (
+            state.pending.selected(body.person_id, body.proposal_ids) if body.proposal_ids else []
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail="unknown proposal id") from None
     try:
         result = await confirm(
-            state.household, state.private.get(body.person_id), proposals, body.person_id
+            state.household,
+            state.private.get(body.person_id),
+            proposals,
+            body.person_id,
+            flexibility=body.flexibility,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    state.pending.pop(body.person_id, body.proposal_ids)
+    if body.proposal_ids:
+        state.pending.pop(body.person_id, body.proposal_ids)
     return result
 
 
@@ -803,6 +683,12 @@ def _translator(record: RunRecord):
                 )
 
     return emit
+
+
+def _provider_error(exc: Exception) -> str:
+    status = getattr(exc, "status_code", None)
+    reason = f"status {status}" if status else type(exc).__name__
+    return f"The AI provider didn't answer ({reason}). Check LLM_PROVIDER, LLM_MODEL and the key in .env."
 
 
 def _error_text(exc: Exception) -> str:
@@ -1022,6 +908,9 @@ async def chat(body: ChatBody, request: Request):
             return _safe({"kind": "answer", **answer.model_dump()})
     except DailyBudgetSpent as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from None
+    except (openai.APIError, LLMOutputError) as exc:
+        # A retired model, a bad key or an outage: say so plainly instead of a bare 500.
+        raise HTTPException(status_code=502, detail=_provider_error(exc)) from None
     finally:
         await _persist_budget(state)
     message = await post_message(state.household, person, body.text)

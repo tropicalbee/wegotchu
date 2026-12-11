@@ -176,3 +176,15 @@ def test_baseline_orders_people_from_the_store_not_the_seed_file(seed_demo, monk
             assert result.plans[0].changes[0].to_person_id == "william"
 
     asyncio.run(scenario())
+
+
+def test_baseline_accepts_a_name_or_an_id_but_not_a_stranger():
+    import pytest
+    from backend.app.agents.baseline import person_id
+
+    names = {"emma": "Emma", "william": "William"}
+    assert person_id("emma", names) == "emma"
+    assert person_id("Emma", names) == "emma"
+    assert person_id(" william ", names) == "william"
+    with pytest.raises(ValueError, match="unknown person"):
+        person_id("Grandpa", names)

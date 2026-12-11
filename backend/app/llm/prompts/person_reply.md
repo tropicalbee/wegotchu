@@ -7,3 +7,8 @@ what you can or cannot do. Use dated commitment IDs from the commitments section
 counter_changes and flexibility. Always report flexibility (fixed, movable or droppable) for every one of this person's own
 commitments listed, and only for those. A commitment you omit is treated as fixed, which makes
 any change to it invalid.
+
+Round 3 confirms a whole plan; context.plan_changes lists the changes that touch you. A reassign
+to someone else takes that commitment off you, which frees you. A reassign to you means you take
+it on. A move of your commitment to a time you offered is your own counter. In round 3 reply
+ACCEPT or REJECT only, never COUNTER.

@@ -6,12 +6,13 @@ import time
 from datetime import datetime
 
 import pytest
-from backend.app.agents.person import AgentRequest, PersonAgent
+from backend.app.agents.person import NEUTRAL_TEXT, AgentRequest, PersonAgent
 from backend.app.agents.tools import CoordinatorTools
 from backend.app.api import routes
 from backend.app.embed.embedder import HashEmbedder
 from backend.app.graph.actor import GuardFailed, LimitRequired
-from backend.app.llm.client import CallLog, LLMOutputError
+from backend.app.ingest import sources
+from backend.app.llm.client import CallLog
 from backend.app.llm.mock import MockLLM
 from backend.app.planning.apply import (
     APPLIED_GUARD,
@@ -153,8 +154,10 @@ def test_leak_guard_covers_limits_preferences_and_alternative_times(seed_demo):
             ]
             for person, text in leaks:
                 agent = _agent(demo, person, {"decision": "REJECT", "public_text": text})
-                with pytest.raises(LLMOutputError, match="disclosed private text"):
-                    await agent.handle(_request())
+                guarded = await agent.handle(_request())
+                # The decision stands; the private words never leave the agent.
+                assert guarded.decision == "REJECT" and guarded.public_text != text
+                assert guarded.public_text == NEUTRAL_TEXT["REJECT"]
             clean = _agent(demo, "emma", {"decision": "REJECT", "public_text": "Not today."})
             assert (await clean.handle(_request())).public_text == "Not today."
             offer = _agent(
@@ -452,13 +455,14 @@ BURST_ICS = (
 
 def test_upload_that_expands_too_far_is_rejected_off_the_loop(tmp_path, monkeypatch):
     seen = []
-    real = routes.expand_calendar
+    # S35 moved parsing into the shared source pipeline; the upload route calls it from there.
+    real = sources.expand_calendar
 
     def spy(*args, **kwargs):
         seen.append(threading.current_thread() is threading.main_thread())
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(routes, "expand_calendar", spy)
+    monkeypatch.setattr(sources, "expand_calendar", spy)
 
     async def scenario():
         imports = tmp_path / "imports"

@@ -459,3 +459,39 @@ def test_add_message_orders_even_with_a_frozen_clock(monkeypatch):
         tools.add_message({"public_text": str(index)})
     stamps = [m["ts"] for m in tools.messages]
     assert stamps == sorted(set(stamps)) and len(stamps) == 5
+
+
+def test_live_provider_uses_the_guided_coordinator(household_store, seed_dir, tmp_path):
+    """With a live model the coordinator follows the graph-driven procedure; agents still use the model."""
+
+    class LiveModel:
+        provider, model = "nvidia", "live-model"
+
+        def __init__(self, log):
+            self.inner = MockLLM(log)
+            self.purposes = []
+
+        async def complete_json(self, **kwargs):
+            self.purposes.append(kwargs["purpose"])
+            assert kwargs["purpose"] != "coordinator_step", "guided mode must not ask the model"
+            return await self.inner.complete_json(**kwargs)
+
+    async def scenario():
+        async with seeded_context(household_store, seed_dir, tmp_path, LiveModel) as (ctx, _):
+            ctx.settings = Settings(embeddings="mock", coordinator="guided")
+            result, _tools = await run_graph(ctx, DISRUPTION)
+            best = result.plans[0]
+            assert best.sandbox.valid and best.rejected_for is None
+            assert ("reassign", "sophie-pickup@wegotchu|2026-12-15", "william") in {
+                (c.kind, c.commitment_id, c.to_person_id) for c in best.changes
+            }
+            assert "person_reply" in ctx.llm.purposes and "parse_disruption" in ctx.llm.purposes
+            ctx.settings = Settings(embeddings="mock", coordinator="llm")
+            ctx.llm.purposes.clear()
+            try:
+                await run_graph(ctx, DISRUPTION)
+            except AssertionError:
+                pass  # LiveModel refuses coordinator steps; reaching it is what this checks.
+            assert "coordinator_step" in ctx.llm.purposes
+
+    asyncio.run(scenario())

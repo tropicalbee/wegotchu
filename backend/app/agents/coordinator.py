@@ -15,6 +15,7 @@ from ..llm.client import CallBudgetExceeded, load_prompt
 from ..planning.models import RunResult
 from ..planning.provenance import write_run
 from .advocate import DependentAdvocate
+from .coordinator_policy import guided_step
 from .person import AgentReply, PersonAgent
 from .tools import SCHEMAS, CoordinatorTools
 
@@ -87,6 +88,12 @@ class CoordinatorStep(BaseModel):
     calls: list[ToolCall]
 
 
+def _guided(ctx: RunContext) -> bool:
+    """Live models follow the guided procedure unless COORDINATOR=llm; mock replays it through the LLM seam."""
+    provider = getattr(ctx.llm, "provider", "mock")
+    return provider != "mock" and getattr(ctx.settings, "coordinator", "guided") == "guided"
+
+
 async def run_graph_mode(
     ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)
 ) -> RunResult:
@@ -116,13 +123,16 @@ async def run_graph(
             default=str,
         )
         try:
-            step = await ctx.llm.complete_json(
-                purpose="coordinator_step",
-                system=load_prompt("coordinator_step"),
-                user=user,
-                schema=CoordinatorStep,
-                agent="coordinator",
-            )
+            if _guided(ctx):
+                step = CoordinatorStep.model_validate(guided_step(user))
+            else:
+                step = await ctx.llm.complete_json(
+                    purpose="coordinator_step",
+                    system=load_prompt("coordinator_step"),
+                    user=user,
+                    schema=CoordinatorStep,
+                    agent="coordinator",
+                )
             tools.add_message(
                 {
                     "from_agent": "coordinator",

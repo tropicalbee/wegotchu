@@ -134,6 +134,26 @@ async def timeline(household, records, *, before=None, limit=30):
     return {"items": items, "next_before": items[0]["ts"] if more else None}
 
 
+def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bool) -> str:
+    """The card asks the viewer only what the plan asks of them; once applied it says what is covered."""
+    first = names.get(viewer_id, viewer_id).split()[0]
+    if applied:
+        covered = next((row for row in changes if row["kind"] == "reassign"), None)
+        return f"{(covered or changes[0])['title']} is covered" if changes else "Here's the fix"
+    for row in changes:
+        if row["kind"] == "reassign" and row["change"].get("to_person_id") == viewer_id:
+            return f"{first}, can you cover today?"
+    for row in changes:
+        owner = row["original"].get("owner_id") or row["owner_id"]
+        if owner != viewer_id:
+            continue
+        if row["kind"] == "move":
+            return f"{first}, can you move {row['title']}?"
+        if row["kind"] == "drop":
+            return f"{first}, can you skip {row['title']}?"
+    return "Here's the fix"
+
+
 async def plan_card(household, plan_id, viewer_id, *, zone=None):
     zone = zone or ZoneInfo("America/Los_Angeles")
     rows = await household.read(
@@ -184,9 +204,7 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None):
     card = {
         "plan_id": plan_id,
         "run_id": plan["run_id"],
-        "title": f"{names[viewer_id].split()[0]}, can you cover today?"
-        if viewer_id in affected
-        else "Here's the fix",
+        "title": _card_title(changes, viewer_id, names, applied=bool(plan["applied"])),
         "summary": " and ".join(summary),
         "steps": [],
         "checked": bool(plan["valid"]),

@@ -25,6 +25,10 @@ def test_mock_message_sorting():
             ("???", "other"),
             ("running", "other"),
             ("appointment moved 16:30", "change"),
+            # The composer chips: "Can't" is not the question word "can".
+            ("Can’t do pickup", "change"),
+            ("can't do the pickup", "change"),
+            ("Who has pickup?", "question"),
         ):
             assert await sort_message(text, llm) == expected
 
@@ -195,5 +199,52 @@ def test_chat_limits_auth_and_other_reply(tmp_path):
             assert (await client.post("/chat", json={"text": "hi"})).status_code == 200
             client.headers.pop("Authorization")
             assert (await client.post("/chat", json={"text": "hi"})).status_code == 401
+
+    asyncio.run(scenario())
+
+
+def test_composer_question_chips_are_answered_from_the_graph(tmp_path):
+    """The thread's question chips work in the no-key demo, answered from the household graph."""
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            household = app.state.wegotchu.household
+            await use_member(app, client, "sarah")
+            pickup = await household.read(
+                "MATCH (c:Commitment)-[:FOR]->(:Person {id: 'sophie'}) "
+                "MATCH (c)-[:REQUIRES]->(p:Person) RETURN c.id AS id, p.name AS name"
+            )
+            who = (await client.post("/chat", json={"text": "Who has pickup?"})).json()
+            assert who["kind"] == "answer" and who["rows"]
+            assert who["rows"][0]["commitment_id"] == pickup[0]["id"]
+            assert pickup[0]["name"] in who["text"]
+            day = (await client.post("/chat", json={"text": "What's my day?"})).json()
+            assert day["kind"] == "answer" and day["text"].startswith("Your day: ")
+
+    asyncio.run(scenario())
+
+
+def test_chat_reports_a_provider_failure_instead_of_crashing(tmp_path, monkeypatch):
+    """A retired model or a provider outage is a 502 with a readable reason, never a 500."""
+    import httpx
+    import openai
+    from backend.app.api import routes
+
+    async def gone(*_args, **_kwargs):
+        raise openai.APIStatusError(
+            "model retired",
+            response=httpx.Response(410, request=httpx.Request("POST", "https://llm.test")),
+            body=None,
+        )
+
+    monkeypatch.setattr(routes, "sort_message", gone)
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            await use_member(app, client, "sarah")
+            response = await client.post("/chat", json={"text": "who covered most?"})
+            assert response.status_code == 502, response.text
+            assert "AI provider" in response.json()["detail"]
+            assert "410" in response.json()["detail"]
 
     asyncio.run(scenario())

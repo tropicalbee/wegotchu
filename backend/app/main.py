@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api import onboarding_routes
+from .api import calendar_routes, onboarding_routes
 from .api.deps import AppState
 from .api.routes import public_router, register_errors, router
 from .auth.tokens import AuthStore
@@ -24,6 +24,7 @@ from .graph.private import PrivateRegistry, PrivateStore
 from .graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema, initialize_auth
 from .graph.vault import KeyRing
 from .ingest.seed import load_seed
+from .ingest.sources import CalendarSources, calendar_sync_loop
 from .llm.budget import DailyBudget
 from .onboarding import Onboarding
 
@@ -95,6 +96,8 @@ class SecurityHeaders:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(item, OAuthAccessFilter) for item in access.filters):
         access.addFilter(OAuthAccessFilter())
@@ -156,15 +159,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     + await state.onboarding.issue_setup_link(settings.public_app_url)
                 )
             state.google = GoogleCalendar(settings, state.auth, household, keys)
+            app.state.plan_decision_lock = asyncio.Lock()
+            state.sources = CalendarSources(
+                household,
+                state.auth,
+                state.onboarding,
+                embedder,
+                keys,
+                _resolve(settings.imports_dir),
+                app.state.plan_decision_lock,
+                lambda: any(not record.finished for record in state.runs.values()),
+            )
+            state.sources.limiter = state.limiter
+            # The hourly sync runs for the app's life, so it stays out of `state.tasks`, which
+            # holds one-off work (Google sync after apply) that callers may wait to finish.
+            app.state.calendar_sync = asyncio.create_task(calendar_sync_loop(state.sources))
             app.state.wegotchu = state
             app.state.seed_dir = seed_dir
             yield
         finally:
             state = getattr(app.state, "wegotchu", None)
             if state is not None:
-                for task in list(state.tasks):
+                loop_task = getattr(app.state, "calendar_sync", None)
+                running = [*state.tasks, *([loop_task] if loop_task else [])]
+                for task in running:
                     task.cancel()
-                await asyncio.gather(*state.tasks, return_exceptions=True)
+                await asyncio.gather(*running, return_exceptions=True)
                 if state.budget is not None:
                     try:
                         await state.budget.persist()
@@ -195,6 +215,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(onboarding_routes.public_router)
     app.include_router(onboarding_routes.router)
     onboarding_routes.register_errors(app)
+    app.include_router(calendar_routes.router)
+    calendar_routes.register_errors(app)
     app.include_router(public_router)
     app.include_router(router)
     register_errors(app)

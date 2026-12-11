@@ -172,3 +172,44 @@ def test_get_llm_mock_and_unknown_provider():
     object.__setattr__(settings, "llm_provider", "bogus")
     with pytest.raises(ValueError, match="nvidia"):
         get_llm(settings, log)
+
+
+def test_rate_limit_and_outage_are_retried_after_the_asked_wait(monkeypatch):
+    """Free tiers answer 429 with a wait; a busy provider answers 503. Both are retried, then succeed."""
+    from backend.app.llm import client as client_module
+
+    waits = []
+
+    async def no_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(client_module.asyncio, "sleep", no_sleep)
+    replies = iter(
+        [
+            httpx.Response(429, json={"error": {"message": "Please try again in 6.9s."}}),
+            httpx.Response(503, json={"error": {"message": "busy"}}),
+            httpx.Response(200, json=completion('{"value": 3}')),
+        ]
+    )
+    llm, _ = make(lambda request: next(replies))
+    assert ask(llm) == Answer(value=3)
+    assert waits[0] == pytest.approx(6.9, abs=0.5) and len(waits) == 2
+
+
+def test_rate_limit_gives_up_after_bounded_retries(monkeypatch):
+    from backend.app.llm import client as client_module
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(client_module.asyncio, "sleep", no_sleep)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(429, json={"error": {"message": "slow down"}})
+
+    llm, _ = make(handler)
+    with pytest.raises(Exception, match="429"):
+        ask(llm)
+    assert 2 <= len(calls) <= 6

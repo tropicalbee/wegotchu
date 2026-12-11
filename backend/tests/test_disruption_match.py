@@ -57,6 +57,40 @@ def test_owner_filter_and_unnamed(household_store):
     asyncio.run(exercise())
 
 
+def test_first_person_text_matches_the_reporter(household_store):
+    """The family thread is people talking about themselves: "my meeting" is the reporter's."""
+
+    async def exercise():
+        actor = await household_store()
+        try:
+            mine = await match_disruption(
+                actor,
+                HashEmbedder(),
+                FakeLLM(),
+                "My weekly sync is running till 18:30",
+                day=DAY,
+                reporter="sarah",
+            )
+            assert mine.owner_id == "sarah" and mine.title == "Weekly sync"
+            named = await match_disruption(
+                actor,
+                HashEmbedder(),
+                FakeLLM(),
+                "Emma's weekly sync is cancelled",
+                day=DAY,
+                reporter="sarah",
+            )
+            assert named.owner_id == "emma"
+            with pytest.raises(NoMatch):
+                await match_disruption(
+                    actor, HashEmbedder(), FakeLLM(), "My meeting is running till 18:30", day=DAY
+                )
+        finally:
+            await actor.close()
+
+    asyncio.run(exercise())
+
+
 def test_no_match_for_other_day(household_store):
     async def exercise():
         actor = await household_store()

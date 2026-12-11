@@ -96,7 +96,9 @@ async def answer_question(text, member, household, llm, embedder, *, day=DEMO_DA
                 text=answer.path_text, cypher=WHY_REJECTED_QUERY, rows=_public_rows(answer.rows)
             )
         return Answer(text="There is no matching household decision yet.")
-    if re.search(r"\bwho\s+(?:is\s+)?(?:picking\s+up|driving|doing)\b", lowered):
+    if re.search(
+        r"\bwho\s+(?:(?:is\s+)?(?:picking\s+up|driving|doing|taking)|has|does|takes)\b", lowered
+    ):
         query_text = re.sub(r"\bpicking\s+up\b", "pickup", text, flags=re.IGNORECASE)
         # Search the same commitment vector index as disruption matching, then
         # traverse REQUIRES/FOR. A dependent's name is not an owner filter.

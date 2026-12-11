@@ -1,5 +1,6 @@
 """LLM interfaces and shared per-run accounting."""
 
+import asyncio
 import json
 import re
 import time
@@ -9,7 +10,13 @@ from threading import Lock
 from typing import Protocol
 
 import httpx
-from openai import AsyncOpenAI, BadRequestError
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    AsyncOpenAI,
+    BadRequestError,
+    RateLimitError,
+)
 from pydantic import BaseModel, ValidationError
 
 from ..config import PROVIDER_BASE_URLS, PROVIDER_KEY_ENV, Settings
@@ -99,6 +106,26 @@ def parse_model(schema: type[BaseModel], raw: str) -> BaseModel:
         raise LLMOutputError(f"Invalid {schema.__name__}: {exc}") from exc
 
 
+LLM_RETRIES = 4
+LLM_MAX_WAIT_S = 30.0
+
+
+def _retry_wait(exc: Exception, attempt: int) -> float:
+    """The provider's own wait ("try again in 6.9s" or Retry-After), else 2, 4, 8... seconds."""
+    response = getattr(exc, "response", None)
+    header = response.headers.get("retry-after") if response is not None else None
+    if header:
+        try:
+            return min(float(header), LLM_MAX_WAIT_S)
+        except ValueError:
+            pass
+    asked = re.search(r"try again in ([0-9.]+)\s*(ms|s)", str(exc))
+    if asked:
+        seconds = float(asked[1]) / (1000 if asked[2] == "ms" else 1)
+        return min(seconds + 0.5, LLM_MAX_WAIT_S)
+    return min(2.0 ** (attempt + 1), LLM_MAX_WAIT_S)
+
+
 class MissingApiKey(RuntimeError):
     """A live provider was selected without an API key."""
 
@@ -163,7 +190,19 @@ class OpenAICompatLLM:
 
     async def _create(self, kwargs: dict):
         extra = {"response_format": {"type": "json_object"}} if self._json_mode else {}
-        return await self._client.chat.completions.create(**kwargs, **extra)
+        # Free tiers rate-limit per minute and busy providers answer 5xx: wait as asked, then retry.
+        for attempt in range(LLM_RETRIES + 1):
+            try:
+                return await self._client.chat.completions.create(**kwargs, **extra)
+            except (RateLimitError, APIConnectionError, APIStatusError) as exc:
+                status = getattr(exc, "status_code", None)
+                transient = isinstance(exc, (RateLimitError, APIConnectionError)) or (
+                    status is not None and status >= 500
+                )
+                if not transient or attempt == LLM_RETRIES:
+                    raise
+                await asyncio.sleep(_retry_wait(exc, attempt))
+        raise AssertionError("unreachable")
 
     async def complete_json(
         self, *, purpose: str, system: str, user: str, schema: type[BaseModel], agent: str

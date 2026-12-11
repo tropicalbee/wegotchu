@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 from backend.app.agents.advocate import DependentAdvocate
-from backend.app.agents.person import AgentReply, AgentRequest, PersonAgent
+from backend.app.agents.person import NEUTRAL_TEXT, AgentReply, AgentRequest, PersonAgent
 from backend.app.graph.actor import ReadOnlyViolation, StoreActor
 from backend.app.graph.private import PrivateStore, build_private
 from backend.app.graph.vault import KeyRing
@@ -93,9 +93,9 @@ def test_person_rejects_private_text_leak_and_foreign_flexibility(
         llm = ScriptedLLM({"decision": "ACCEPT", "public_text": secret})
         agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
         try:
-            with pytest.raises(LLMOutputError) as error:
-                await agent.handle(request())
-            assert secret not in str(error.value)
+            guarded = await agent.handle(request())
+            assert secret not in guarded.model_dump_json()
+            assert guarded.decision == "ACCEPT" and guarded.public_text == NEUTRAL_TEXT["ACCEPT"]
             llm.result = {
                 "decision": "ACCEPT",
                 "public_text": "Yes.",
@@ -122,8 +122,11 @@ def test_person_rejects_reworded_private_text_but_allows_plain_offer(
         )
         agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
         try:
-            with pytest.raises(LLMOutputError, match="disclosed private text"):
-                await agent.handle(request())
+            # A reworded leak keeps the agent's decision but none of its words.
+            guarded = await agent.handle(request())
+            assert guarded.decision == "COUNTER"
+            assert "clinic" not in guarded.public_text.lower()
+            assert guarded.public_text == NEUTRAL_TEXT["COUNTER"]
             llm.result = {"decision": "COUNTER", "public_text": "I can move to 16:30."}
             reply = await agent.handle(request())
             assert reply.public_text == "I can move to 16:30."
@@ -197,5 +200,74 @@ def test_dependent_advocate_reviews_disrupted_and_repaired_plans(household_store
             assert "private_text" not in json.dumps([record.user for record in log.records])
         finally:
             await actor.close()
+
+    asyncio.run(run())
+
+
+def test_a_yes_to_adjust_carries_the_owners_own_alternative(household_store, seed_dir, tmp_path):
+    """Live models say "I can adjust" without the change; the agent fills it from its own store."""
+
+    async def run():
+        llm = ScriptedLLM({"decision": "ACCEPT", "public_text": "I can adjust it."})
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            ask = AgentRequest(
+                run_id="run-1",
+                round=2,
+                commitment_id="ellie-appointment@wegotchu|2026-12-15",
+                capability="driver",
+                ask="Can you adjust this affected commitment?",
+            )
+            reply = await agent.handle(ask)
+            assert reply.decision == "COUNTER"
+            [change] = reply.counter_changes
+            assert change.kind == "move"
+            assert change.commitment_id == "ellie-appointment@wegotchu|2026-12-15"
+            # AGENTS.md section 8: the clinic offered 16:30; the seed slot is 45 minutes.
+            assert change.new_start == datetime.fromisoformat("2026-12-15T16:30:00-08:00")
+            assert change.new_end == datetime.fromisoformat("2026-12-15T17:15:00-08:00")
+            llm.result = {"decision": "REJECT", "public_text": "No."}
+            assert (await agent.handle(ask)).counter_changes == []
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())
+
+
+def test_confirmation_round_settles_to_yes_or_no(household_store, seed_dir, tmp_path):
+    """Round 3 is yes or no: handing a commitment away is a yes; an empty counter is a yes."""
+    import json as _json
+
+    async def run():
+        llm = ScriptedLLM({"decision": "REJECT", "public_text": "I can't take the pickup."})
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            away = [
+                {
+                    "kind": "reassign",
+                    "commitment_id": "sophie-pickup@wegotchu|2026-12-15",
+                    "to_person_id": "william",
+                }
+            ]
+            confirm = AgentRequest(
+                run_id="run-1",
+                round=3,
+                commitment_id="sophie-pickup@wegotchu|2026-12-15",
+                capability="driver",
+                ask="Do you accept this plan?",
+                context={"plan_changes": _json.dumps(away)},
+            )
+            assert (await agent.handle(confirm)).decision == "ACCEPT"
+            llm.result = {"decision": "COUNTER", "public_text": "I can adjust."}
+            mine = confirm.model_copy(update={"context": {"plan_changes": "[]"}})
+            assert (await agent.handle(mine)).decision == "ACCEPT"
+            llm.result = {"decision": "REJECT", "public_text": "No."}
+            assert (await agent.handle(mine)).decision == "REJECT"
+            first_round = confirm.model_copy(update={"round": 1})
+            assert (await agent.handle(first_round)).decision == "REJECT"
+        finally:
+            await private.close()
+            await household.close()
 
     asyncio.run(run())

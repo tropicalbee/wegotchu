@@ -8,9 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS = {
     "mock": "replay",
-    "nvidia": "meta/llama-3.3-70b-instruct",
-    "groq": "llama-3.3-70b-versatile",
-    "gemini": "gemini-2.5-flash",
+    "nvidia": "nvidia/nemotron-3.5-bolt-e4b",
+    "groq": "openai/gpt-oss-120b",
+    "gemini": "gemini-3.5-flash-lite",
 }
 
 PROVIDER_BASE_URLS = {
@@ -58,6 +58,14 @@ DEVICE_LINK_CALLS_PER_WINDOW = 5
 DEVICE_LINK_WINDOW_S = 3600
 MAX_FINISHED_RUNS = 50
 MAX_IMPORT_OCCURRENCES = 500
+CALENDAR_SYNC_MINUTES = 60
+CALENDAR_SYNC_JITTER_S = 300
+CALENDAR_FETCH_TIMEOUT_S = 10
+CALENDAR_FETCH_MAX_BYTES = 1_048_576
+CALENDAR_FETCH_MAX_REDIRECTS = 3
+CALENDAR_SYNC_CALLS_PER_HOUR = 6
+CALENDAR_SYNC_WINDOW_S = 3600
+MAX_MANUAL_COMMITMENTS = 100
 RELEVANT_WINDOW_MINUTES = 120
 MAX_PREFERENCES = 10
 MAX_LIMITS = 10
@@ -76,6 +84,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     embeddings: Literal["local", "mock"] = "local"
     llm_max_calls_per_run: int = 40
+    # guided: the coordinator follows the graph-driven procedure; llm: the model picks each step.
+    coordinator: Literal["guided", "llm"] = "guided"
     llm_daily_calls: int = Field(default=400, ge=0)
     relate_snapshot_format: str = "json"
     data_dir: Path = Path("relate-data")

@@ -123,6 +123,12 @@ def test_plan_cards_approval_apply_and_unaffected_viewer(tmp_path):
             assert unaffected["title"] == "Here's the fix"
             assert unaffected["steps"] == [] and unaffected["fairness"] is None
             assert unaffected["can_approve"] is False
+            # The reporter gives the commitment away and Ellie moves hers: neither is asked to cover.
+            await use_member(app, client, "sarah")
+            assert (await client.get(f"/plans/{plan_id}/card")).json()["title"] == "Here's the fix"
+            await use_member(app, client, "ellie")
+            moved = (await client.get(f"/plans/{plan_id}/card")).json()["title"]
+            assert moved.startswith("Ellie, can you move ") and moved.endswith("?")
             assert any(
                 row["person_id"] == "william" and row["decision"] == "approve"
                 for row in unaffected["approvals"]
@@ -134,6 +140,7 @@ def test_plan_cards_approval_apply_and_unaffected_viewer(tmp_path):
             applied = (await client.get(f"/plans/{plan_id}/card")).json()
             assert applied["applied"] is True and applied["ready_to_apply"] is False
             assert applied["can_approve"] is False
+            assert applied["title"] == "Sophie school pickup is covered"
             run = next(
                 item
                 for item in (await client.get("/thread")).json()["items"]

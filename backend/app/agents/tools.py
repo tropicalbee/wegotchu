@@ -205,6 +205,7 @@ class CoordinatorTools:
                 [cover], f"{person_id} declined the request", declined=True
             )
             result["declined_plan_id"] = declined["plan"]["plan_id"]
+            result["declined_breaks"] = declined["breaks"]
         return result
 
     async def _with_plan_changes(self, request, person_id, plan_id):

@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -12,6 +12,16 @@ from ..llm.client import LLMOutputError, load_prompt
 from ..planning.models import PlanChange
 
 MEMORY_DAYS = 28
+
+
+# What a family member sees when their agent's own words would reveal private context: the
+# decision stands, the wording is replaced. Paraphrase can still slip past a word check, so the
+# guard is a backstop for isolated private stores, not a confidentiality guarantee.
+NEUTRAL_TEXT = {
+    "ACCEPT": "Yes, I can do that.",
+    "REJECT": "I can't, as things stand.",
+    "COUNTER": "I can, if part of my plan moves.",
+}
 
 
 def _words(text: str) -> set[str]:
@@ -68,6 +78,55 @@ class AgentReply(BaseModel):
     public_text: str
     counter_changes: list[PlanChange] = Field(default_factory=list)
     flexibility: dict[str, Literal["fixed", "movable", "droppable"]] = Field(default_factory=dict)
+
+
+def _settle_confirmation(reply, request, person_id):
+    """Round 3 asks for yes or no on a whole plan. A plan that only takes commitments off this
+    person, or a "counter" that offers nothing new, is a yes."""
+    if request.round != 3 or reply.decision == "ACCEPT":
+        return reply
+    changes = json.loads(request.context.get("plan_changes", "[]"))
+    handed_away = bool(changes) and all(
+        c.get("kind") == "reassign" and c.get("to_person_id") not in (None, person_id)
+        for c in changes
+    )
+    empty_counter = reply.decision == "COUNTER" and not reply.counter_changes
+    if handed_away or empty_counter:
+        return reply.model_copy(
+            update={
+                "decision": "ACCEPT",
+                "public_text": NEUTRAL_TEXT["ACCEPT"],
+                "counter_changes": [],
+            }
+        )
+    return reply
+
+
+def _with_own_alternative(reply, request, commitments, constraints):
+    """A yes to "can you adjust this?" names no change from a live model; fill it from this
+    person's own store: the first private alternative of the asked commitment, if it may move."""
+    if request.round != 2 or reply.decision == "REJECT" or reply.counter_changes:
+        return reply
+    asked = next((c for c in commitments if c["id"] == request.commitment_id), None)
+    rule = asked and next((r for r in constraints if r["commitment_uid"] == asked["uid"]), None)
+    if not rule or rule.get("flexibility") != "movable":
+        return reply
+    alternatives = json.loads(rule.get("alternatives_json") or "[]")
+    if not alternatives:
+        return reply
+    choice = alternatives[0]
+    original = datetime.fromisoformat(str(asked["start"]))
+    day = date.fromisoformat(str(choice.get("date", original.date())))
+    start = datetime.combine(day, time.fromisoformat(choice["start"]), original.tzinfo)
+    end = datetime.combine(day, time.fromisoformat(choice["end"]), original.tzinfo)
+    move = PlanChange(kind="move", commitment_id=asked["id"], new_start=start, new_end=end)
+    return reply.model_copy(
+        update={
+            "decision": "COUNTER",
+            "public_text": f"I can do {start:%H:%M} to {end:%H:%M} instead.",
+            "counter_changes": [move],
+        }
+    )
 
 
 class PersonAgent:
@@ -157,6 +216,8 @@ class PersonAgent:
             reply = AgentReply.model_validate(raw)
         except (ValidationError, LLMOutputError):
             raise LLMOutputError("Invalid person agent reply") from None
+        reply = _with_own_alternative(reply, request, commitments, constraints)
+        reply = _settle_confirmation(reply, request, self.person_id)
         own_ids = {row["id"] for row in commitments}
         if not set(reply.flexibility) <= own_ids:
             raise LLMOutputError(
@@ -181,7 +242,7 @@ class PersonAgent:
             for secret in secrets
             for text in public_strings
         ):
-            raise LLMOutputError("Person agent reply disclosed private text")
+            return reply.model_copy(update={"public_text": NEUTRAL_TEXT[reply.decision]})
         # An alternative time may be named when the agent counters (that is the offer) or when
         # the request already carried it; anywhere else it reveals a private alternative.
         if reply.decision != "COUNTER":
@@ -189,5 +250,5 @@ class PersonAgent:
             if any(
                 moment in reply.public_text for moment in times if moment and moment not in known
             ):
-                raise LLMOutputError("Person agent reply disclosed private text")
+                return reply.model_copy(update={"public_text": NEUTRAL_TEXT[reply.decision]})
         return reply

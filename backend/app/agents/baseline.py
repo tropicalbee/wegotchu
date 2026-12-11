@@ -96,6 +96,17 @@ def _extra_travel(subgraph, change: PlanChange) -> int:
     return travel.get((at.get(latest["id"]), at.get(target["id"])), 0)
 
 
+def person_id(chosen: str, names: dict[str, str]) -> str:
+    """The model may answer with an id ("emma") or the name it was shown ("Emma")."""
+    if chosen in names:
+        return chosen
+    wanted = chosen.strip().casefold()
+    for pid, name in names.items():
+        if wanted in (pid.casefold(), str(name).casefold()):
+            return pid
+    raise ValueError(f"baseline chose unknown person {chosen!r}")
+
+
 async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)) -> RunResult:
     run_id = uuid4().hex
     rows = await load_day_rows(ctx.household, day)
@@ -130,11 +141,8 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
         schema=BaselinePlan,
         agent="baseline",
     )
-    if answer.covered_by not in names:
-        raise ValueError(f"baseline chose unknown person {answer.covered_by!r}")
-    changes = [
-        PlanChange(kind="reassign", commitment_id=broken["id"], to_person_id=answer.covered_by)
-    ]
+    covered_by = person_id(answer.covered_by, names)
+    changes = [PlanChange(kind="reassign", commitment_id=broken["id"], to_person_id=covered_by)]
     subgraph = await snapshot_subgraph(ctx.household, day, list(names))
     disrupted = subgraph.model_copy(deep=True)
     for row in disrupted.commitments:
@@ -144,7 +152,7 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
             if trigger.new_end:
                 row["end"] = trigger.new_end.isoformat()
     sandbox = await validate_plan_async(disrupted, changes, {})
-    absorber = answer.covered_by
+    absorber = covered_by
     score = score_plan(
         changes,
         {},
