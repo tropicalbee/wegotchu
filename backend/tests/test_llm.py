@@ -31,11 +31,11 @@ def call(llm, user, purpose="parse_disruption"):
 def test_budget_logging_and_determinism():
     log = CallLog(max_calls=2)
     llm = MockLLM(log)
-    user = "DISRUPTION: Sarah's meeting is running till 18:30\nCOMMITMENT_DATE: 2026-12-15\nTIMEZONE: Asia/Kolkata"
+    user = "DISRUPTION: Sarah's meeting is running till 18:30\nCOMMITMENT_DATE: 2026-12-15\nTIMEZONE: America/Los_Angeles"
     first = call(llm, user)
     assert first == call(llm, user)
     assert first.kind == "extend" and first.new_start is None
-    assert first.new_end == datetime.fromisoformat("2026-12-15T18:30:00+05:30")
+    assert first.new_end == datetime.fromisoformat("2026-12-15T18:30:00-08:00")
     record = log.records[0]
     assert (record.purpose, record.agent, record.provider, record.model) == (
         "parse_disruption",
@@ -62,11 +62,11 @@ def test_unknown_purpose_does_not_consume_budget():
 def test_move_and_cancel():
     log = CallLog(2)
     llm = MockLLM(log)
-    context = "\nStart: 2026-12-15T15:00:00+05:30\nEnd: 2026-12-15T17:00:00+05:30"
+    context = "\nStart: 2026-12-15T15:00:00-08:00\nEnd: 2026-12-15T17:00:00-08:00"
     moved = call(llm, "Disruption: moved to 16:00" + context)
     assert moved.kind == "move"
-    assert moved.new_start.isoformat() == "2026-12-15T16:00:00+05:30"
-    assert moved.new_end.isoformat() == "2026-12-15T18:00:00+05:30"
+    assert moved.new_start.isoformat() == "2026-12-15T16:00:00-08:00"
+    assert moved.new_end.isoformat() == "2026-12-15T18:00:00-08:00"
     assert call(llm, "Disruption: cancelled" + context).kind == "cancel"
 
 
@@ -98,7 +98,7 @@ def test_mock_integrates_with_disruption_match(household_store):
             )
             assert result.title == "Weekly sync" and result.owner_id == "sarah"
             assert result.change.kind == "extend"
-            assert result.change.new_end == datetime.fromisoformat("2026-12-15T18:30:00+05:30")
+            assert result.change.new_end == datetime.fromisoformat("2026-12-15T18:30:00-08:00")
             assert log.count == 1
         finally:
             await actor.close()

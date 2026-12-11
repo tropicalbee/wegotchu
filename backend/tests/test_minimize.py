@@ -34,16 +34,16 @@ def test_filters_commitments_and_constraints(household_store, seed_dir, tmp_path
                             "id": "far",
                             "owner_id": "ellie",
                             "title": "Far away",
-                            "start": "2026-12-15T11:00:00+05:30",
-                            "end": "2026-12-15T11:30:00+05:30",
+                            "start": "2026-12-15T11:00:00-08:00",
+                            "end": "2026-12-15T11:30:00-08:00",
                         },
                         {
                             "uid": "tomorrow",
                             "id": "tomorrow",
                             "owner_id": "ellie",
                             "title": "Next day",
-                            "start": "2026-12-16T17:00:00+05:30",
-                            "end": "2026-12-16T18:00:00+05:30",
+                            "start": "2026-12-16T17:00:00-08:00",
+                            "end": "2026-12-16T18:00:00-08:00",
                         },
                     ]
                 },
@@ -249,8 +249,8 @@ def test_own_asked_commitment_survives_limit_and_reads_are_fresh(
                             "id": f"extra-{i}",
                             "owner_id": "ellie",
                             "title": f"Extra {i}",
-                            "start": "2026-12-15T17:00:00+05:30",
-                            "end": "2026-12-15T18:00:00+05:30",
+                            "start": "2026-12-15T17:00:00-08:00",
+                            "end": "2026-12-15T18:00:00-08:00",
                         }
                         for i in range(55)
                     ]
@@ -259,8 +259,8 @@ def test_own_asked_commitment_survives_limit_and_reads_are_fresh(
             await household.write(
                 "CREATE (c:Commitment {uid: 'asked-own', id: 'asked-own', "
                 "owner_id: 'ellie', title: 'Asked own', "
-                "start: datetime('2026-12-15T17:00:00+05:30'), "
-                "end: datetime('2026-12-15T18:00:00+05:30')})"
+                "start: datetime('2026-12-15T17:00:00-08:00'), "
+                "end: datetime('2026-12-15T18:00:00-08:00')})"
             )
             await private.write(
                 "CREATE (c:Constraint {commitment_uid: 'asked-own', flexibility: 'fixed', "

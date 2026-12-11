@@ -204,8 +204,8 @@ async def seeded_context(household_store, seed_dir, tmp_path, llm_factory, max_c
 
 
 DISRUPTION = "Sarah's weekly sync is running till 18:30"
-START = datetime.fromisoformat("2026-12-15T16:30:00+05:30")
-END = datetime.fromisoformat("2026-12-15T17:15:00+05:30")
+START = datetime.fromisoformat("2026-12-15T16:30:00-08:00")
+END = datetime.fromisoformat("2026-12-15T17:15:00-08:00")
 
 
 def test_expected_plans_and_provenance(household_store, seed_dir, tmp_path):
@@ -292,7 +292,7 @@ def test_william_is_asked_again_about_moved_ride(household_store, seed_dir, tmp_
             )
             assert ride in {row["id"] for row in about}
             prompts = [p for p in ctx.log.prompts(agent="william") if '"plan_changes"' in p]
-            assert prompts and ride in prompts[-1] and "16:30:00+05:30" in prompts[-1]
+            assert prompts and ride in prompts[-1] and "16:30:00-08:00" in prompts[-1]
             assert "sophie-pickup@wegotchu|2026-12-15" in prompts[-1]
             best = result.plans[0].plan_id
             assert "william" in tools.affected[best]

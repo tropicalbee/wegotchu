@@ -1,6 +1,7 @@
 """Propose household links and confirm private constraints at an explicit boundary."""
 
 import json
+import time
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -43,17 +44,41 @@ class ProposalSet(BaseModel):
 
 
 class PendingStore:
-    def __init__(self) -> None:
+    def __init__(self, clock=time.monotonic, ttl_s=3600, max_proposals=200):
         self._people: dict[str, dict[str, Proposal]] = {}
+        self._set_at = {}
+        self.clock = clock
+        self.ttl_s = ttl_s
+        self.max_proposals = max_proposals
+
+    def _prune(self):
+        now = self.clock()
+        for person, stamp in list(self._set_at.items()):
+            if now - stamp >= self.ttl_s:
+                self._people.pop(person, None)
+                self._set_at.pop(person, None)
 
     def set(self, person_id: str, proposals: list[Proposal]) -> None:
-        self._people[person_id] = {f"p{i}": p for i, p in enumerate(proposals)}
+        self._prune()
+        self._people.pop(person_id, None)
+        self._people[person_id] = {
+            f"p{i}": p for i, p in enumerate(proposals[: self.max_proposals])
+        }
+        self._set_at[person_id] = self.clock()
+        while sum(len(rows) for rows in self._people.values()) > self.max_proposals:
+            oldest = min(self._set_at, key=self._set_at.get)
+            self._people.pop(oldest)
+            self._set_at.pop(oldest)
 
     def get(self, person_id: str) -> list[Proposal]:
+        self._prune()
         return list(self._people.get(person_id, {}).values())
 
     def selected(self, person_id: str, ids: list[str]) -> list[Proposal]:
-        pending = self._people.get(person_id, {})
+        self._prune()
+        if person_id not in self._people:
+            raise KeyError("unknown proposal id")
+        pending = self._people[person_id]
         if len(set(ids)) != len(ids) or any(key not in pending for key in ids):
             raise KeyError("unknown proposal id")
         return [pending[key] for key in ids]
@@ -65,6 +90,7 @@ class PendingStore:
         return result
 
     def as_dict(self) -> dict[str, list[dict]]:
+        self._prune()
         return {
             person: [{"id": key, **value.model_dump()} for key, value in proposals.items()]
             for person, proposals in self._people.items()

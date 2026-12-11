@@ -48,7 +48,7 @@ def test_end_to_end_mock(tmp_path):
             await use_member(_app, client, "william")
             ics = await client.get("/export/william.ics")
             assert ics.headers["content-type"].startswith("text/calendar")
-            assert "DTSTART;TZID=Asia/Kolkata:20261215T163000" in ics.text
+            assert "DTSTART;TZID=America/Los_Angeles:20261215T163000" in ics.text
             why = await client.get(f"/runs/{run_id}/why/william")
             assert why.status_code == 200
             assert "double_booking" in why.json()["path_text"]

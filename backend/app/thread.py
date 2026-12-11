@@ -1,0 +1,262 @@
+"""Household-only family timeline and post-plan approval cards."""
+
+import json
+from datetime import UTC, datetime
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from .planning.apply import PlanNotFound, affected_people
+from .planning.score import cover_counts
+
+NO_FIX = "We couldn't find a fix that works for everyone yet."
+
+
+def instant(value):
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+
+
+def stamp(value):
+    return instant(value).isoformat()
+
+
+async def post_message(household, person_id, text):
+    people = await household.read(
+        "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": person_id}
+    )
+    message = {
+        "id": uuid4().hex,
+        "person_id": person_id,
+        "name": people[0]["name"],
+        "text": text,
+        "ts": datetime.now(UTC).isoformat(),
+    }
+    await household.write(
+        "CREATE (:ChatMessage {id: $id, person_id: $person_id, text: $text, ts: datetime($ts)})",
+        {key: value for key, value in message.items() if key != "name"},
+    )
+    return message
+
+
+async def _run_item(household, row):
+    plans = await household.read(
+        "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan) "
+        "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
+        "RETURN p.id AS id, p.score AS score, p.valid AS valid, p.applied AS applied, "
+        "p.rejected_for AS rejected_for, count(rejection) AS rejected ORDER BY p.score, p.id",
+        {"id": row["run_id"]},
+    )
+    eligible = [p for p in plans if p["valid"] and not p["rejected_for"] and not p["rejected"]]
+    status = row.get("status") or "done"
+    summary = None
+    if status != "running":
+        if any(p["applied"] for p in plans):
+            summary = "Calendars are updated."
+        elif status == "done" and any(not p["applied"] for p in eligible):
+            titles = await household.read(
+                "MATCH (:Run {id: $id})-[b:BROKE]->(c:Commitment) "
+                "RETURN c.title AS title ORDER BY b.hop, c.id LIMIT 1",
+                {"id": row["run_id"]},
+            )
+            if not titles:
+                titles = await household.read(
+                    "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c:Commitment) "
+                    "RETURN c.title AS title LIMIT 1",
+                    {"id": row["run_id"]},
+                )
+            summary = (
+                f"We've got {titles[0]['title']}. Here's a fix that works for everyone."
+                if titles
+                else NO_FIX
+            )
+        else:
+            summary = NO_FIX
+    return {
+        "kind": "run",
+        "run_id": row["run_id"],
+        "reporter_id": row.get("reporter_id"),
+        "reporter_name": row.get("reporter_name"),
+        "text": row["text"],
+        "ts": stamp(row["ts"]),
+        "status": status,
+        "summary": summary,
+        "plan_ids": [p["id"] for p in eligible],
+    }
+
+
+async def timeline(household, records, *, before=None, limit=30):
+    cursor = instant(before) if before else None
+    params = {"before": cursor.isoformat() if cursor else None, "limit": limit + 1}
+    messages = await household.read(
+        "MATCH (m:ChatMessage) WHERE ($before IS NULL OR m.ts < datetime($before)) "
+        "OPTIONAL MATCH (p:Person {id: m.person_id}) "
+        "RETURN m.id AS id, m.person_id AS person_id, p.name AS name, m.text AS text, m.ts AS ts "
+        "ORDER BY m.ts DESC, m.id DESC LIMIT $limit",
+        params,
+    )
+    runs = await household.read(
+        "MATCH (r:Run {mode: 'graph'})-[:TRIGGERED_BY]->(d:Disruption) "
+        "WHERE ($before IS NULL OR r.started_at < datetime($before)) "
+        "OPTIONAL MATCH (p:Person {id: d.reported_by}) "
+        "RETURN r.id AS run_id, d.reported_by AS reporter_id, p.name AS reporter_name, "
+        "d.text AS text, r.started_at AS ts, r.status AS status "
+        "ORDER BY r.started_at DESC, r.id DESC LIMIT $limit",
+        params,
+    )
+    by_run = {row["run_id"]: row for row in runs}
+    people = None
+    for record in records.values():
+        if not hasattr(record, "text") or getattr(record, "mode", "graph") == "baseline":
+            continue
+        started = instant(record.started_at)
+        if cursor and started >= cursor:
+            continue
+        if people is None:
+            rows = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+            people = {row["id"]: row["name"] for row in rows}
+        by_run[record.run_id] = {
+            "run_id": record.run_id,
+            "reporter_id": record.reporter_id,
+            "reporter_name": people.get(record.reporter_id),
+            "text": record.text,
+            "ts": started,
+            "status": getattr(record, "status", "done" if record.finished else "running"),
+        }
+    candidates = [{"kind": "message", **row, "ts": stamp(row["ts"])} for row in messages]
+    candidates.extend({"kind": "run", **row, "ts": stamp(row["ts"])} for row in by_run.values())
+    candidates.sort(
+        key=lambda row: (instant(row["ts"]), row.get("id", row.get("run_id"))), reverse=True
+    )
+    more = len(candidates) > limit
+    page = candidates[:limit]
+    items = []
+    for row in reversed(page):
+        items.append(await _run_item(household, row) if row["kind"] == "run" else row)
+    return {"items": items, "next_before": items[0]["ts"] if more else None}
+
+
+async def plan_card(household, plan_id, viewer_id, *, zone=None):
+    zone = zone or ZoneInfo("America/Los_Angeles")
+    rows = await household.read(
+        "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) "
+        "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
+        "RETURN r.id AS run_id, p.valid AS valid, p.applied AS applied, "
+        "p.rejected_for AS rejected_for, count(rejection) AS rejected",
+        {"id": plan_id},
+    )
+    if not rows:
+        raise PlanNotFound(plan_id)
+    plan = rows[0]
+    people_rows = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    names = {row["id"]: row["name"] for row in people_rows}
+    affected = await affected_people(household, plan_id)
+    approval_rows = await household.read(
+        "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval) "
+        "WITH a ORDER BY a.ts, a.person_id "
+        "RETURN a.person_id AS person_id, a.decision AS decision",
+        {"id": plan_id},
+    )
+    decisions = {row["person_id"]: row["decision"] for row in approval_rows}
+    changes = await household.read(
+        "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(change:Change) "
+        "MATCH (c:Commitment {id: change.commitment_id}) "
+        "WITH change, c ORDER BY change.id "
+        "RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id, c.start AS start, c.end AS end, "
+        "change.kind AS kind, change.from_value AS original, change.to_value AS change",
+        {"id": plan_id},
+    )
+    for row in changes:
+        row["original"] = json.loads(row["original"] or "{}")
+        row["change"] = json.loads(row["change"])
+    summary = []
+    for row in changes:
+        title, change = row["title"], row["change"]
+        if row["kind"] == "reassign":
+            summary.append(
+                f"{names.get(change['to_person_id'], change['to_person_id'])} takes {title}"
+            )
+        elif row["kind"] == "move":
+            summary.append(
+                f"{title} moves to {instant(change['new_start']).astimezone(zone):%H:%M}"
+            )
+        elif row["kind"] == "drop":
+            summary.append(f"{title} is dropped")
+    eligible = bool(plan["valid"] and not plan["rejected_for"] and not plan["rejected"])
+    card = {
+        "plan_id": plan_id,
+        "run_id": plan["run_id"],
+        "title": f"{names[viewer_id].split()[0]}, can you cover today?"
+        if viewer_id in affected
+        else "Here's the fix",
+        "summary": " and ".join(summary),
+        "steps": [],
+        "checked": bool(plan["valid"]),
+        "fairness": None,
+        "approvals": [
+            {**row, "name": names.get(row["person_id"], row["person_id"])} for row in approval_rows
+        ],
+        "my_decision": decisions.get(viewer_id),
+        "can_approve": viewer_id in affected
+        and eligible
+        and not plan["applied"]
+        and viewer_id not in decisions,
+        "ready_to_apply": eligible
+        and bool(affected)
+        and not plan["applied"]
+        and all(decisions.get(person) == "approve" for person in affected),
+        "applied": bool(plan["applied"]),
+    }
+    if viewer_id not in affected or not changes:
+        return card
+    original_day = next(
+        (row["original"].get("start") for row in changes if row["original"].get("start")),
+        changes[0]["start"],
+    )
+    day = instant(original_day).astimezone(zone).date()
+    covered, total = await cover_counts(household, viewer_id, day)
+    card["fairness"] = {"covered": covered, "of": total}
+    commitments = await household.read(
+        "MATCH (c:Commitment) OPTIONAL MATCH (c)-[:AT]->(l:Location) "
+        "RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id, c.start AS start, c.end AS end, "
+        "l.id AS location_id, l.name AS location_name ORDER BY c.start, c.id"
+    )
+    changed = {row["id"]: row for row in changes}
+    own = []
+    for event in commitments:
+        row = changed.get(event["id"])
+        change = row["change"] if row else {}
+        if change.get("kind") == "drop":
+            continue
+        event["owner_id"] = change.get("to_person_id") or event["owner_id"]
+        event["start"] = instant(change.get("new_start") or event["start"]).astimezone(zone)
+        event["end"] = instant(change.get("new_end") or event["end"]).astimezone(zone)
+        if event["owner_id"] == viewer_id and event["start"].date() == day:
+            event["changed"] = row is not None
+            event["original_start"] = row["original"].get("start") if row else None
+            event["moved"] = row and row["kind"] == "move"
+            own.append(event)
+    own.sort(key=lambda row: (row["start"], row["id"]))
+    changed_indices = [i for i, row in enumerate(own) if row["changed"]]
+    if not changed_indices:
+        return card
+    own = own[min(changed_indices) : max(changed_indices) + 1]
+    travel = await household.read(
+        "MATCH (a:Location)-[t:TRAVEL]->(b:Location) RETURN a.id AS a, b.id AS b, t.minutes AS minutes"
+    )
+    travel_by_pair = {(row["a"], row["b"]): row["minutes"] for row in travel}
+    previous = None
+    for event in own:
+        if previous and previous["location_id"] != event["location_id"]:
+            minutes = travel_by_pair.get((previous["location_id"], event["location_id"]))
+            if minutes is not None:
+                card["steps"].append(
+                    {
+                        "time": f"{previous['end']:%H:%M}",
+                        "text": f"{previous['location_name']} to {event['location_name']}, {minutes} min",
+                    }
+                )
+        text = event["title"]
+        if event["moved"] and event["original_start"]:
+            text += f", was {instant(event['original_start']).astimezone(zone):%H:%M}"
+        card["steps"].append({"time": f"{event['start']:%H:%M}", "text": text})
+        previous = event
+    return card

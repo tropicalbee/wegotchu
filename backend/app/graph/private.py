@@ -1,7 +1,9 @@
 """Build exactly one person's private graph."""
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from ..ingest.seed import PrivateSeed
@@ -86,3 +88,59 @@ async def build_private(store: PrivateStore, private: PrivateSeed) -> dict[str, 
     for label in ("Constraint", "Preference", "Limit"):
         result[label] = (await store.read(f"MATCH (n:{label}) RETURN count(n) AS n"))[0]["n"]
     return result
+
+
+class PrivateRegistry:
+    """Own the lifetime of each thread-bound private graph, including runtime members."""
+
+    def __init__(self, data_dir, keys: KeyRing, stores: dict[str, PrivateStore]):
+        self.data_dir = Path(data_dir)
+        self.keys = keys
+        self.stores = stores
+        self._lock = asyncio.Lock()
+
+    async def open(self, person_id: str, *, build: PrivateSeed | None = None) -> PrivateStore:
+        async with self._lock:
+            store = self.stores.get(person_id)
+            if store is None:
+                path = self.data_dir / "private" / person_id
+                if path.exists() and not self.keys.has_key(person_id):
+                    raise RuntimeError(
+                        f"private store for {person_id} exists but its key is missing; "
+                        "run: python tasks.py reset"
+                    )
+                self.keys.seal(person_id, "")
+                actor = StoreActor(path)
+                try:
+                    await actor.start()
+                    store = PrivateStore(actor, person_id, self.keys)
+                    await apply_schema(store, PRIVATE_CONSTRAINTS)
+                except BaseException:
+                    await actor.close()
+                    raise
+                self.stores[person_id] = store
+            if build is not None:
+                await store.write("MATCH (n) DETACH DELETE n")
+                await build_private(store, build)
+            return store
+
+    def get(self, person_id: str) -> PrivateStore | None:
+        return self.stores.get(person_id)
+
+    async def flush_all(self) -> None:
+        async with self._lock:
+            for store in self.stores.values():
+                await store.flush()
+
+    async def close_all(self) -> None:
+        async with self._lock:
+            stores = list(self.stores.values())
+            self.stores.clear()
+            for store in stores:
+                try:
+                    await store.flush()
+                finally:
+                    await store.close()
+
+    async def reset(self) -> None:
+        await self.close_all()

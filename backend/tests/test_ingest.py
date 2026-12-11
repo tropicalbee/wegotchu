@@ -17,12 +17,12 @@ def test_calendar_expands_weekdays_and_meeting():
     school = [item for item in school if item.uid == "sophie-school@wegotchu"]
     assert [item.start.date() for item in school] == [date(2026, 12, day) for day in range(14, 19)]
     assert all(item.start.time() == time(9) and item.end.time() == time(17, 30) for item in school)
-    assert all(str(item.start.tzinfo) == "Asia/Kolkata" for item in school)
+    assert all(str(item.start.tzinfo) == "America/Los_Angeles" for item in school)
     sarah = expand_calendar((SEED / "sarah.ics").read_bytes(), "sarah", date(2026, 12, 14))
     meeting = next(item for item in sarah if item.uid == "sarah-meeting@wegotchu")
     assert meeting.id == "sarah-meeting@wegotchu|2026-12-15"
     assert meeting.start.time() == time(15) and meeting.end.time() == time(17)
-    assert meeting.start.utcoffset().total_seconds() == 19800
+    assert meeting.start.utcoffset().total_seconds() == -28800
 
 
 @pytest.mark.parametrize("mutation, expected", [("unknown", "unexpected"), ("location", "travel")])

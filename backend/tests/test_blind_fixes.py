@@ -169,7 +169,7 @@ def test_leak_guard_covers_limits_preferences_and_alternative_times(seed_demo):
 
 
 def _stamp(hour, minute):
-    return datetime.fromisoformat(f"2026-12-15T{hour:02d}:{minute:02d}:00+05:30").isoformat()
+    return datetime.fromisoformat(f"2026-12-15T{hour:02d}:{minute:02d}:00-08:00").isoformat()
 
 
 def _travel_graph(*, first_end, second_start, travel, same_place=False, located=True):
@@ -510,7 +510,15 @@ def test_approve_after_apply_and_double_apply_conflict(tmp_path):
 def test_applied_guard_matches_only_unapplied_plans(seed_demo):
     async def scenario():
         async with seed_demo() as demo:
-            guard = [(APPLIED_GUARD, {"id": demo.plan_id})]
+            guard = [
+                (
+                    APPLIED_GUARD,
+                    {
+                        "id": demo.plan_id,
+                        "now": datetime.fromisoformat("2026-12-11T00:00:00+00:00").isoformat(),
+                    },
+                )
+            ]
             await demo.household.transaction(guard, guards={0: 1})
             with pytest.raises(GuardFailed):
                 await demo.household.transaction(guard, guards={0: 1})

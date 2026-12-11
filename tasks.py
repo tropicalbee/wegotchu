@@ -2,10 +2,12 @@
 
 import argparse
 import asyncio
+import json
 import os
 import subprocess
 import sys
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -17,46 +19,105 @@ def run(*args: str) -> None:
     subprocess.run(args, cwd=ROOT, check=True)
 
 
-async def reset(out: Path) -> None:
+async def reset(out: Path, *, empty: bool = False) -> None:
     from backend.app.config import Settings
     from backend.app.embed.embedder import get_embedder
     from backend.app.graph.actor import StoreActor
     from backend.app.graph.household import build_household
-    from backend.app.graph.private import PrivateStore, build_private
+    from backend.app.graph.private import PrivateRegistry
+    from backend.app.graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
     from backend.app.graph.vault import KeyRing
     from backend.app.ingest.seed import load_seed
 
     seed_dir = ROOT / "seed"
     seed = load_seed(seed_dir)
     keys = KeyRing(out / "keys")
-    targets = [(out / "household", None)] + [
-        (out / "private" / person.id, person.id)
-        for person in seed.household.people
-        if person.has_agent
-    ]
-    for path, _ in targets:
+    people = [] if empty else [p for p in seed.household.people if p.has_agent]
+    targets = [out / "household", *[out / "private" / p.id for p in people]]
+    for path in targets:
         if path.exists():
             raise FileExistsError(f"store already exists: {path}")
-    for _, person_id in targets:
-        if person_id is not None and keys.has_key(person_id):
+    for person in people:
+        if keys.has_key(person.id):
             raise FileExistsError(
-                f"key already exists: {out / 'keys' / (person_id + '.key')}"
+                f"key already exists: {out / 'keys' / (person.id + '.key')}"
             )
-    os.environ["RELATE_SNAPSHOT_FORMAT"] = "json"
-    for path, person_id in targets:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        actor = StoreActor(path)
-        try:
-            await actor.start()
-            if person_id is None:
-                await build_household(actor, seed, seed_dir, get_embedder(Settings()))
-            else:
-                await build_private(
-                    PrivateStore(actor, person_id, keys), seed.private[person_id]
-                )
-            await actor.flush()
-        finally:
-            await actor.close()
+    household = StoreActor(out / "household")
+    registry = PrivateRegistry(out, keys, {})
+    try:
+        await household.start()
+        if empty:
+            await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
+        else:
+            await build_household(
+                household, seed, seed_dir, get_embedder(Settings()), keys=keys
+            )
+            for person in people:
+                await registry.open(person.id, build=seed.private[person.id])
+        await household.flush()
+        await registry.flush_all()
+    finally:
+        await registry.close_all()
+        await household.close()
+    if empty:
+        await setup_code(out)
+
+
+async def setup_code(directory: Path) -> None:
+    from backend.app.auth.tokens import AuthStore
+    from backend.app.config import Settings
+    from backend.app.graph.actor import StoreActor
+    from backend.app.graph.schema import initialize_auth
+    from backend.app.onboarding import setup_link
+
+    actor = StoreActor(directory / "auth")
+    try:
+        await actor.start()
+        await initialize_auth(actor)
+        code = await AuthStore(actor, None).issue_setup_code()
+        print("wegotchu setup link: " + setup_link(Settings().public_app_url, code))
+    except Exception as exc:
+        if "storage locked" in str(exc).lower():
+            raise RuntimeError("stop the server first") from None
+        raise
+    finally:
+        await actor.close()
+
+
+async def recovery_code(directory: Path) -> None:
+    """Print a fresh recovery code for the first admin; the old code stops working."""
+    from backend.app.auth.tokens import AuthStore
+    from backend.app.graph.actor import StoreActor
+    from backend.app.graph.schema import initialize_auth
+
+    if not (directory / "household").is_dir():
+        raise FileNotFoundError(
+            f"household store does not exist: {directory / 'household'}"
+        )
+    auth_actor = StoreActor(directory / "auth")
+    household = StoreActor(directory / "household", read_only=True)
+    try:
+        # The auth store opens first: a running server holds it, so this refuses cleanly.
+        await auth_actor.start()
+        await household.start()
+        await initialize_auth(auth_actor)
+        admins = await household.read(
+            "MATCH (p:Person {admin: true, has_agent: true}) "
+            "RETURN p.id AS id ORDER BY p.seq, p.id LIMIT 1"
+        )
+        if not admins:
+            raise RuntimeError("no admin exists yet; open the setup link instead")
+        code = await AuthStore(auth_actor, household).issue_recovery_code(
+            admins[0]["id"]
+        )
+        print("wegotchu recovery code: " + code)
+    except Exception as exc:
+        if "storage locked" in str(exc).lower():
+            raise RuntimeError("stop the server first") from None
+        raise
+    finally:
+        await household.close()
+        await auth_actor.close()
 
 
 async def invite(person_id: str, directory: Path) -> None:
@@ -87,18 +148,19 @@ async def demo_links(directory: Path) -> list[str]:
     from backend.app.embed.embedder import get_embedder
     from backend.app.graph.actor import StoreActor
     from backend.app.graph.household import build_household
-    from backend.app.graph.private import PrivateStore, build_private
+    from backend.app.graph.private import PrivateRegistry
     from backend.app.graph.schema import initialize_auth
     from backend.app.graph.vault import KeyRing
+    from backend.app.ingest.ics import expand_calendar
     from backend.app.ingest.seed import load_seed
 
     directory.mkdir(parents=True, exist_ok=True)
     keys = KeyRing(directory / "keys")
     seed = load_seed(ROOT / "seed")
     household_path = directory / "household"
+    registry = PrivateRegistry(directory, keys, {})
     if not household_path.exists():
         household = StoreActor(household_path)
-        actors = [household]
         try:
             await household.start()
             await build_household(
@@ -106,36 +168,99 @@ async def demo_links(directory: Path) -> list[str]:
                 seed,
                 ROOT / "seed",
                 get_embedder(Settings(embeddings="mock")),
+                keys=keys,
             )
-            (directory / "private").mkdir(parents=True, exist_ok=True)
             for person in seed.household.people:
                 if person.has_agent:
-                    actor = StoreActor(directory / "private" / person.id)
-                    actors.append(actor)
-                    await actor.start()
-                    await build_private(
-                        PrivateStore(actor, person.id, keys), seed.private[person.id]
-                    )
-            for actor in actors:
-                await actor.flush()
+                    await registry.open(person.id, build=seed.private[person.id])
+            await household.flush()
+            await registry.flush_all()
         finally:
-            for actor in actors:
-                await actor.close()
-    # A fresh clone has committed private stores sealed with keys that were never shared.
-    # Re-seal them with new keys through the actor; no file is touched.
-    for person in seed.household.people:
-        path = directory / "private" / person.id
-        if person.has_agent and path.is_dir() and not keys.has_key(person.id):
-            actor = StoreActor(path)
-            try:
-                await actor.start()
-                await actor.write("MATCH (n) DETACH DELETE n")
-                await build_private(
-                    PrivateStore(actor, person.id, keys), seed.private[person.id]
+            await registry.close_all()
+            await household.close()
+    # Restore only known fictional seed fields; unknown records remain untouched.
+    missing_keys = [
+        person.id
+        for person in seed.household.people
+        if person.has_agent
+        and (directory / "private" / person.id).is_dir()
+        and not keys.has_key(person.id)
+    ]
+    household = StoreActor(household_path)
+    try:
+        if missing_keys:
+            await household.start()
+            people = await household.read(
+                "MATCH (p:Person) RETURN p.id AS id, p.name AS name"
+            )
+            expected = {(person.id, person.name) for person in seed.household.people}
+            if {(person["id"], person["name"]) for person in people} != expected:
+                raise ValueError(
+                    "missing demo keys can only be restored for the fictional seed household"
                 )
-                await actor.flush()
-            finally:
-                await actor.close()
+            for person_id in missing_keys:
+                private_seed = seed.private[person_id]
+                keys.seal(person_id, "")
+                store = await registry.open(person_id)
+                statements = []
+                for item in private_seed.constraints:
+                    statements.append(
+                        (
+                            (
+                                "MATCH (c:Constraint {id: $id, commitment_uid: $uid}) "
+                                "SET c.alternatives_json=$alternatives, c.private_text=$text"
+                            ),
+                            {
+                                "id": f"{person_id}:{item.commitment_uid}",
+                                "uid": item.commitment_uid,
+                                "alternatives": keys.seal(
+                                    person_id,
+                                    json.dumps(
+                                        [
+                                            v.model_dump(mode="json")
+                                            for v in item.alternatives
+                                        ]
+                                    ),
+                                ),
+                                "text": keys.seal(person_id, item.private_text),
+                            },
+                        )
+                    )
+                for label, items in (
+                    ("Preference", private_seed.preferences),
+                    ("Limit", private_seed.limits),
+                ):
+                    statements.extend(
+                        (
+                            f"MATCH (n:{label} {{id: $id}}) SET n.text=$text",
+                            {"id": item.id, "text": keys.seal(person_id, item.text)},
+                        )
+                        for item in items
+                    )
+                if statements:
+                    await store.transaction(statements)
+                records = expand_calendar(
+                    (ROOT / "seed" / f"{person_id}.ics").read_bytes(),
+                    person_id,
+                    seed.household.date - timedelta(days=seed.household.date.weekday()),
+                )
+                for record in records:
+                    if record.uid in seed.household.busy_only:
+                        await household.write(
+                            "MATCH (c:Commitment {id: $id, uid: $uid, owner_id: $owner, visibility: 'busy_only', title: 'Busy'}) "
+                            "SET c.title_sealed=$sealed",
+                            {
+                                "id": record.id,
+                                "uid": record.uid,
+                                "owner": person_id,
+                                "sealed": keys.seal(person_id, record.title),
+                            },
+                        )
+            await household.flush()
+            await registry.flush_all()
+    finally:
+        await registry.close_all()
+        await household.close()
     auth_actor = StoreActor(directory / "auth")
     household = StoreActor(directory / "household", read_only=True)
     try:
@@ -158,11 +283,39 @@ async def demo_links(directory: Path) -> list[str]:
     return links
 
 
+async def prepare_serve(settings) -> None:
+    """Initialize only fresh stores, using the same key and store lifecycle as the app."""
+    from backend.app.main import create_app
+
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        pass
+
+
+def serve() -> None:
+    import uvicorn
+
+    from backend.app.config import Settings
+    from backend.app.main import create_app
+
+    settings = Settings()
+    asyncio.run(prepare_serve(settings))
+    uvicorn.run(
+        create_app(settings),
+        host="0.0.0.0",
+        port=settings.port,
+        proxy_headers=False,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "target",
         choices=(
+            "serve",
+            "setup-code",
+            "recovery-code",
             "setup",
             "test",
             "lint",
@@ -185,10 +338,29 @@ def main() -> None:
     options = {}
     for option in args.options:
         key, separator, value = option.partition("=")
-        if not separator or key not in ("Q", "RUN_ID", "DIR", "OUT", "PERSON"):
+        if not separator or key not in ("Q", "RUN_ID", "DIR", "OUT", "PERSON", "EMPTY"):
             parser.error(f"unknown option: {option}")
         options[key] = value
     target = args.target
+    if target in ("setup-code", "recovery-code"):
+        from backend.app.config import Settings
+
+        directory = Path(options.get("DIR", str(Settings().data_dir)))
+        if not directory.is_absolute():
+            directory = ROOT / directory
+        try:
+            asyncio.run(
+                setup_code(directory)
+                if target == "setup-code"
+                else recovery_code(directory)
+            )
+        except Exception as exc:  # noqa: BLE001 - CLI reports a safe storage error
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
+        return
+    if target == "serve":
+        serve()
+        return
     if target == "invite":
         person = options.get("PERSON")
         if not person:
@@ -212,6 +384,7 @@ def main() -> None:
         env.update(
             {
                 "LLM_PROVIDER": "mock",
+                "DEMO_GUESTS": "true",
                 "EMBEDDINGS": "mock",
                 "DATA_DIR": str(directory.resolve()),
             }
@@ -293,7 +466,9 @@ def main() -> None:
     elif target == "smoke":
         run(str(PYTHON), "backend/scripts/relate_smoke_test.py")
     else:
-        asyncio.run(reset(args.out or ROOT / "relate-data"))
+        asyncio.run(
+            reset(args.out or ROOT / "relate-data", empty=options.get("EMPTY") == "1")
+        )
 
 
 if __name__ == "__main__":

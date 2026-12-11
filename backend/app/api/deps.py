@@ -9,6 +9,10 @@ from fastapi import Header, HTTPException, Request
 
 from ..agents.graph_builder import PendingStore
 from ..auth.tokens import Member, Unauthenticated
+from ..config import MAX_FINISHED_RUNS
+from ..explore import VizTickets
+from ..notify import Notifier
+from ..ratelimit import RateLimiter
 
 
 @dataclass
@@ -29,17 +33,33 @@ class RunRecord:
             self.cond.notify_all()
 
 
+class RunRegistry(dict):
+    """Keep graph-backed finished runs bounded while preserving every active run."""
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        finished = [run_id for run_id, record in self.items() if record.finished]
+        for run_id in finished[:-MAX_FINISHED_RUNS]:
+            self.pop(run_id)
+
+
 @dataclass
 class AppState:
     settings: Any
     household: Any
     private: dict
     embedder: Any
-    runs: dict[str, RunRecord] = field(default_factory=dict)
+    runs: dict[str, RunRecord] = field(default_factory=RunRegistry)
     tasks: set = field(default_factory=set)
     pending: PendingStore = field(default_factory=PendingStore)
     auth: Any = None
     auth_actor: Any = None
+    notifier: Notifier = field(default_factory=Notifier)
+    google: Any = None
+    onboarding: Any = None
+    budget: Any = None
+    limiter: RateLimiter = field(default_factory=RateLimiter)
+    viz_tickets: VizTickets = field(default_factory=VizTickets)
 
 
 def get_state(request: Request) -> AppState:

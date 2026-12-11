@@ -161,12 +161,12 @@ def test_dependent_advocate_reviews_disrupted_and_repaired_plans(household_store
             extend = PlanChange(
                 kind="extend",
                 commitment_id="sarah-meeting@wegotchu|2026-12-15",
-                new_end=datetime.fromisoformat("2026-12-15T18:30:00+05:30"),
+                new_end=datetime.fromisoformat("2026-12-15T18:30:00-08:00"),
             )
             rejected = await advocate.review([extend])
             assert rejected.decision == "REJECT" and rejected.public_text
-            start = datetime.fromisoformat("2026-12-15T16:30:00+05:30")
-            end = datetime.fromisoformat("2026-12-15T17:15:00+05:30")
+            start = datetime.fromisoformat("2026-12-15T16:30:00-08:00")
+            end = datetime.fromisoformat("2026-12-15T17:15:00-08:00")
             changes = [
                 extend,
                 PlanChange(

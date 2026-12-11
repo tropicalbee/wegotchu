@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS = {
@@ -33,10 +34,29 @@ FAIRNESS_WEIGHT = 1.5
 LEDGER_HALF_LIFE_DAYS = 14
 OVERLOAD_WINDOW_DAYS = 28
 OVERLOAD_MIN_COVERS = 3
+LEDGER_HISTORY_ROWS = 12
 UNKNOWN_TRAVEL_MINUTES = 30
 QUERY_MAX_LIMIT = 50
 QUERY_TIMEOUT_MS = 2000
 QUERY_CALLS_PER_MINUTE = 20
+CHAT_CALLS_PER_MINUTE = 20
+FEED_CALLS_PER_MINUTE = 60
+JOIN_CALLS_PER_WINDOW = 10
+JOIN_WINDOW_S = 900
+FEED_WINDOW_S = 60
+QUERY_WINDOW_S = 60
+CHAT_WINDOW_S = 60
+SETUP_CALLS_PER_WINDOW = 10
+SETUP_WINDOW_S = 900
+GUEST_CALLS_PER_WINDOW = 5
+GUEST_WINDOW_S = 3600
+TOKEN_LIFETIME_DAYS = 90
+TOKEN_REFRESH_AFTER_HOURS = 24
+TOKEN_LAST_USED_WRITE_HOURS = 1
+DEVICE_LINK_TTL_MINUTES = 15
+DEVICE_LINK_CALLS_PER_WINDOW = 5
+DEVICE_LINK_WINDOW_S = 3600
+MAX_FINISHED_RUNS = 50
 MAX_IMPORT_OCCURRENCES = 500
 RELEVANT_WINDOW_MINUTES = 120
 MAX_PREFERENCES = 10
@@ -56,12 +76,24 @@ class Settings(BaseSettings):
     llm_model: str = ""
     embeddings: Literal["local", "mock"] = "local"
     llm_max_calls_per_run: int = 40
+    llm_daily_calls: int = Field(default=400, ge=0)
     relate_snapshot_format: str = "json"
     data_dir: Path = Path("relate-data")
     imports_dir: Path = Path("imports")
     keys_dir: Path | None = None
     port: int = 8000
+    trust_proxy: bool = False
+    trust_proxy_hops: int = 1
+    demo_guests: bool = False
+    start_empty: bool = False
     allow_reset: bool = False
+    public_base_url: str = "http://localhost:8000"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    frontend_url: str = "http://localhost:5173"
+    public_app_url: str = "http://localhost:5173"
+    cors_origins: list[str] = ["http://localhost:5173"]
 
     def resolved_keys_dir(self, data_dir: Path) -> Path:
         return self.keys_dir if self.keys_dir is not None else data_dir / "keys"

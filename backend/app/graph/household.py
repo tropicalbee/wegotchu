@@ -8,9 +8,12 @@ from ..embed.embedder import Embedder
 from ..ingest.ics import expand_calendar
 from ..ingest.seed import Seed
 from .schema import HOUSEHOLD_CONSTRAINTS, apply_schema
+from .visibility import conceal
 
 
-async def build_household(actor, seed: Seed, seed_dir: Path, embedder: Embedder) -> dict[str, int]:
+async def build_household(
+    actor, seed: Seed, seed_dir: Path, embedder: Embedder, *, keys
+) -> dict[str, int]:
     household = seed.household
     first_day = household.date - timedelta(days=household.date.weekday())
     records = []
@@ -48,12 +51,19 @@ async def build_household(actor, seed: Seed, seed_dir: Path, embedder: Embedder)
             ]
         )
     commitments = []
-    vectors = embedder.embed([record.title for record in records])
+    busy_uids = set(household.busy_only)
+    vectors = embedder.embed(
+        ["Busy" if record.uid in busy_uids else record.title for record in records]
+    )
     for record, vector in zip(records, vectors, strict=True):
         row = asdict(record)
         row["start"] = record.start.isoformat()
         row["end"] = record.end.isoformat()
         row["embedding"] = vector
+        row["title_sealed"] = None
+        if record.uid in busy_uids:
+            row["title"], row["title_sealed"] = conceal(keys, record.owner_id, record.title)
+            row["visibility"] = "busy_only"
         commitments.append(row)
     cares = [e.model_dump() for e in household.cares_for]
     ledger = [{**e.model_dump(), "date": e.date.isoformat()} for e in household.ledger]
@@ -65,7 +75,7 @@ async def build_household(actor, seed: Seed, seed_dir: Path, embedder: Embedder)
             {"rows": travel},
         ),
         (
-            "UNWIND $rows AS row CREATE (c:Commitment {id: row.id, uid: row.uid, title: row.title, start: datetime(row.start), end: datetime(row.end), owner_id: row.owner_id, kind: row.kind, visibility: row.visibility, source: row.source, version: row.version}) SET c.emb = vector(row.embedding, 384, FLOAT32)",
+            "UNWIND $rows AS row CREATE (c:Commitment {id: row.id, uid: row.uid, title: row.title, title_sealed: row.title_sealed, start: datetime(row.start), end: datetime(row.end), owner_id: row.owner_id, kind: row.kind, visibility: row.visibility, source: row.source, version: row.version}) SET c.emb = vector(row.embedding, 384, FLOAT32)",
             {"rows": commitments},
         ),
         (

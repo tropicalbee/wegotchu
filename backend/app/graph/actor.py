@@ -174,11 +174,35 @@ class StoreActor:
         """
         if limit is not None and limit < 0:
             raise ValueError("limit must be nonnegative")
+
+        def rows_of(cursor: Any) -> list[dict[str, Any]]:
+            rows = [row.data() for row in cursor.fetchall()]
+            return rows if limit is None else rows[:limit]
+
+        return await self.read_with(
+            cypher, rows_of, params, max_limit=max_limit, timeout_ms=timeout_ms
+        )
+
+    async def read_with(
+        self,
+        cypher: str,
+        handler: Callable[[Any], T],
+        params: Mapping[str, Any] | None = None,
+        *,
+        max_limit: int | None = None,
+        timeout_ms: int | None = None,
+    ) -> T:
+        """Run a read-only statement and give its live cursor to ``handler``.
+
+        The guards are the same as ``read``. ``handler`` runs on the store's own thread,
+        so it can see graph entities (labels, relationship types) that ``Row.data()``
+        flattens to property maps. It must return plain data, never the cursor.
+        """
         if timeout_ms is not None and timeout_ms <= 0:
             raise ValueError("timeout must be positive")
         parameters = dict(params) if params is not None else None
 
-        def action(conn: Any) -> list[dict[str, Any]]:
+        def action(conn: Any) -> T:
             if conn.classify(cypher, parameters).query_type != "r":
                 raise ReadOnlyViolation("read requires a read-only Cypher statement")
             if max_limit is not None:
@@ -186,11 +210,10 @@ class StoreActor:
             if timeout_ms is not None:
                 conn.statement_timeout = timeout_ms / 1000
             try:
-                rows = [row.data() for row in conn.execute(cypher, parameters).fetchall()]
+                return handler(conn.execute(cypher, parameters))
             finally:
                 if timeout_ms is not None:
                     conn.statement_timeout = self.statement_timeout_ms / 1000
-            return rows if limit is None else rows[:limit]
 
         return await self._submit(action)
 

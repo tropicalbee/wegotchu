@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..agents.disruption import match_disruption
 from ..config import QUERY_MAX_LIMIT
+from ..graph.redact import strip_vectors
 from ..planning.candidates import find_candidates
 from ..planning.cascade import find_cascade
 from ..planning.models import PlanChange, RankedPlan
@@ -161,7 +162,8 @@ class CoordinatorTools:
         return {"person_id": person_id, "load": load, "covered": counts[0], "total": counts[1]}
 
     async def read_graph(self, cypher, params):
-        return await self.household.read(cypher, params, limit=50, max_limit=QUERY_MAX_LIMIT)
+        rows = await self.household.read(cypher, params, limit=50, max_limit=QUERY_MAX_LIMIT)
+        return strip_vectors(rows)[0]
 
     async def ask(self, person_id, request, plan_id=None):
         request = AgentRequest.model_validate(request)

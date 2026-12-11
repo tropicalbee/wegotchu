@@ -22,7 +22,7 @@ VERSION_GUARD = (
 # Marks the plan applied inside the apply transaction; no row means someone applied it first.
 APPLIED_GUARD = (
     "MATCH (p:Plan {id: $id}) WHERE coalesce(p.applied, false) = false "
-    "SET p.applied = true RETURN p.id"
+    "SET p.applied = true, p.applied_at = datetime($now) RETURN p.id"
 )
 COVERED_FOR_CYPHER = (
     "MATCH (a:Person {id: $absorber}), (b:Person {id: $original}) "
@@ -307,7 +307,7 @@ async def apply_plan(
 
     statements: list[tuple[str, dict]] = [
         (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]}),
-        (APPLIED_GUARD, {"id": plan_id}),
+        (APPLIED_GUARD, {"id": plan_id, "now": datetime.now(UTC).isoformat()}),
     ]
     for item in items:
         statements.extend(_change_statements(item, capabilities))

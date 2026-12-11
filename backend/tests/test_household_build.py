@@ -3,10 +3,12 @@
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from backend.app.embed.embedder import HashEmbedder
 from backend.app.graph.actor import StoreActor
 from backend.app.graph.household import build_household
@@ -23,7 +25,9 @@ def test_household_graph_edges_and_ledger(tmp_path):
         actor = StoreActor(tmp_path / "household")
         try:
             await actor.start()
-            counts = await build_household(actor, load_seed(SEED), SEED, HashEmbedder())
+            counts = await build_household(
+                actor, load_seed(SEED), SEED, HashEmbedder(), keys=KeyRing(tmp_path / "keys")
+            )
             assert counts["Person"] == 5 and counts["Location"] == 5
             assert counts["TRAVEL"] == 12
             seqs = await actor.read(
@@ -64,7 +68,9 @@ def test_private_data_isolated_from_household(tmp_path):
         actor = StoreActor(tmp_path / "household")
         try:
             await actor.start()
-            await build_household(actor, seed, SEED, HashEmbedder())
+            await build_household(
+                actor, seed, SEED, HashEmbedder(), keys=KeyRing(tmp_path / "keys")
+            )
             await actor.flush()
         finally:
             await actor.close()
@@ -125,3 +131,127 @@ def test_reset_refuses_existing_store_without_changes(tmp_path):
     }
     assert before == after
     assert json.loads((destination / "household" / "graph.json").read_text(encoding="utf-8"))
+
+
+def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path):
+    from backend.app.ingest.ics import export_calendar
+    from icalendar import Calendar
+    from tasks import demo_links
+
+    async def scenario():
+        seed = load_seed(SEED)
+        original = tmp_path / "original"
+        keys = KeyRing(original / "keys")
+        household = StoreActor(original / "household")
+        try:
+            await household.start()
+            await build_household(household, seed, SEED, HashEmbedder(), keys=keys)
+        finally:
+            await household.close()
+        for person_id, private_seed in seed.private.items():
+            actor = StoreActor(original / "private" / person_id)
+            try:
+                await actor.start()
+                store = PrivateStore(actor, person_id, keys)
+                await build_private(store, private_seed)
+                await store.write("CREATE (:Untouched {id: 'preserve-me', value: 'unchanged'})")
+            finally:
+                await actor.close()
+        # A clone contains graph stores but no original machine's keys.
+        clone = tmp_path / "clone"
+        shutil.copytree(original / "household", clone / "household")
+        shutil.copytree(original / "private", clone / "private")
+        links = await demo_links(clone)
+        assert len(links) == 4
+        restored_keys = KeyRing(clone / "keys")
+        assert (clone / "keys/emma.key").read_bytes() != (original / "keys/emma.key").read_bytes()
+        household = StoreActor(clone / "household")
+        try:
+            await household.start()
+            data = await export_calendar(household, "emma", viewer_id="emma", keys=restored_keys)
+            event = next(
+                event
+                for event in Calendar.from_ical(data).walk("VEVENT")
+                if str(event["UID"]) == "emma-busy@wegotchu"
+            )
+            assert str(event["SUMMARY"]) == "Therapy"
+            foreign = await export_calendar(
+                household, "emma", viewer_id="sarah", keys=restored_keys
+            )
+            assert b"Therapy" not in foreign
+        finally:
+            await household.close()
+        for person_id, private_seed in seed.private.items():
+            actor = StoreActor(clone / "private" / person_id)
+            try:
+                await actor.start()
+                store = PrivateStore(actor, person_id, restored_keys)
+                assert await store.read("MATCH (n:Untouched) RETURN n.value AS value") == [
+                    {"value": "unchanged"}
+                ]
+                preferences = await store.read(
+                    "MATCH (n:Preference) RETURN n.id AS id, n.text AS text"
+                )
+                assert {row["id"]: row["text"] for row in preferences} == {
+                    preference.id: preference.text for preference in private_seed.preferences
+                }
+                constraints = await store.read(
+                    "MATCH (c:Constraint) RETURN c.commitment_uid AS uid, "
+                    "c.private_text AS text, c.alternatives_json AS alternatives"
+                )
+                assert {
+                    row["uid"]: (row["text"], json.loads(row["alternatives"]))
+                    for row in constraints
+                } == {
+                    constraint.commitment_uid: (
+                        constraint.private_text,
+                        [
+                            alternative.model_dump(mode="json")
+                            for alternative in constraint.alternatives
+                        ],
+                    )
+                    for constraint in private_seed.constraints
+                }
+                limits = await store.read("MATCH (n:Limit) RETURN n.id AS id, n.text AS text")
+                assert {row["id"]: row["text"] for row in limits} == {
+                    limit.id: limit.text for limit in private_seed.limits
+                }
+            finally:
+                await actor.close()
+
+    asyncio.run(scenario())
+
+
+def test_demo_links_refuses_missing_keys_for_non_seed_household(tmp_path):
+    from tasks import demo_links
+
+    async def scenario():
+        original = tmp_path / "original"
+        keys = KeyRing(original / "keys")
+        household = StoreActor(original / "household")
+        try:
+            await household.start()
+            await build_household(household, load_seed(SEED), SEED, HashEmbedder(), keys=keys)
+            await household.write("MATCH (p:Person {id: 'sarah'}) SET p.name='Different person'")
+        finally:
+            await household.close()
+        clone = tmp_path / "clone"
+        shutil.copytree(original / "household", clone / "household")
+        # Existing private-store directory is enough to request key recovery;
+        # rejection must happen before it is opened or new credentials are written.
+        private_path = clone / "private/sarah"
+        private_path.mkdir(parents=True)
+        marker = private_path / "untouched.txt"
+        marker.write_bytes(b"existing private data")
+        graph = clone / "household/graph.json"
+        before = graph.read_bytes()
+        original_key = (original / "keys/emma.key").read_bytes()
+        with pytest.raises(ValueError, match="fictional seed household"):
+            await demo_links(clone)
+        assert graph.read_bytes() == before
+        assert marker.read_bytes() == b"existing private data"
+        assert not (clone / "keys").exists()
+        assert not (clone / "auth").exists()
+        assert (original / "keys/emma.key").read_bytes() == original_key
+
+    asyncio.run(scenario())

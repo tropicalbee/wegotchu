@@ -2,23 +2,30 @@
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .api import onboarding_routes
 from .api.deps import AppState
 from .api.routes import public_router, register_errors, router
 from .auth.tokens import AuthStore
 from .config import Settings
 from .embed.embedder import get_embedder
+from .gcal import GoogleCalendar
 from .graph.actor import StoreActor
 from .graph.household import build_household
-from .graph.private import PrivateStore, build_private
-from .graph.schema import initialize_auth
+from .graph.private import PrivateRegistry, PrivateStore
+from .graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema, initialize_auth
 from .graph.vault import KeyRing
 from .ingest.seed import load_seed
+from .llm.budget import DailyBudget
+from .onboarding import Onboarding
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
@@ -28,7 +35,69 @@ def _resolve(path: Path) -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
+class OAuthAccessFilter(logging.Filter):
+    """Hide credentials without decoding untrusted text into access records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) >= 3:
+            args = list(record.args)
+            target = args[2]
+            if isinstance(target, str):
+                decoded = unquote(target)
+                if decoded.split("?", 1)[0].rstrip("/") == "/google/callback":
+                    target = "/google/callback?[redacted]"
+                elif re.fullmatch(r"/calendar/[^/?]+\.ics", decoded.split("?", 1)[0]):
+                    target = "/calendar/[redacted].ics"
+                elif re.search(r"wg[ctsir]_[A-Za-z0-9_-]+", target) or re.search(
+                    r"wg[ctsir]_[A-Za-z0-9_-]+", decoded
+                ):
+                    # Encoded credentials cannot safely be replaced by writing the
+                    # decoded path: it may also contain encoded line breaks.
+                    target = "<redacted>"
+                args[2] = target
+                record.args = tuple(args)
+        return True
+
+
+class SecurityHeaders:
+    """Attach response metadata without buffering or changing SSE bodies."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def protected(message):
+            if message["type"] == "http.response.start":
+                own = message.get("headers", [])
+                # The one drawing route names the single origin allowed to frame it.
+                frame = next((v for k, v in own if k.lower() == b"x-frame-options"), b"DENY")
+                headers = [
+                    (k, v)
+                    for k, v in own
+                    if k.lower()
+                    not in (b"x-content-type-options", b"referrer-policy", b"x-frame-options")
+                ]
+                headers += [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"x-frame-options", frame),
+                ]
+                if scope.get("path", "").startswith(("/me", "/auth", "/runs")):
+                    headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
+                    headers.append((b"cache-control", b"no-store"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, protected)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(item, OAuthAccessFilter) for item in access.filters):
+        access.addFilter(OAuthAccessFilter())
     settings = settings or Settings()
     data_dir = _resolve(settings.data_dir)
     seed_dir = ROOT / "seed"
@@ -42,33 +111,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         actors: list[StoreActor] = []
         private: dict[str, PrivateStore] = {}
         keys = KeyRing(settings.resolved_keys_dir(data_dir))
+        registry = PrivateRegistry(data_dir, keys, private)
         try:
             household = StoreActor(household_path)
             actors.append(household)
             await household.start()
             if fresh:
-                await build_household(household, seed, seed_dir, embedder)
+                if settings.start_empty:
+                    await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
+                else:
+                    await build_household(household, seed, seed_dir, embedder, keys=keys)
+            else:
+                await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
             auth_actor = StoreActor(data_dir / "auth")
             actors.append(auth_actor)
             await auth_actor.start()
             await initialize_auth(auth_actor)
-            for person in seed.household.people:
-                path = data_dir / "private" / person.id
-                existed = path.exists()
-                if not person.has_agent or not (fresh or existed):
-                    continue
-                if existed and not keys.has_key(person.id):
-                    raise RuntimeError(
-                        f"private store for {person.id} exists but its key is missing; "
-                        "run: python tasks.py reset"
-                    )
-                actor = StoreActor(path)
-                actors.append(actor)
-                await actor.start()
-                store = PrivateStore(actor, person.id, keys)
-                private[person.id] = store
-                if not existed:
-                    await build_private(store, seed.private[person.id])
+            people = await household.read("MATCH (p:Person {has_agent: true}) RETURN p.id AS id")
+            for person in people:
+                person_id = person["id"]
+                path = data_dir / "private" / person_id
+                if fresh and not settings.start_empty:
+                    await registry.open(person_id, build=seed.private[person_id])
+                elif path.exists():
+                    await registry.open(person_id)
             state = AppState(
                 settings=settings,
                 household=household,
@@ -77,6 +143,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 auth=AuthStore(auth_actor, household),
                 auth_actor=auth_actor,
             )
+            state.onboarding = Onboarding(household, state.auth, registry, keys, data_dir)
+            state.onboarding.demo_guests = settings.demo_guests
+            await state.onboarding.load()
+            state.budget = DailyBudget(
+                auth_actor, settings.llm_daily_calls, state.onboarding.household_zone
+            )
+            await state.budget.load()
+            if (await state.onboarding.status())["state"] == "empty":
+                print(
+                    "wegotchu setup link: "
+                    + await state.onboarding.issue_setup_link(settings.public_app_url)
+                )
+            state.google = GoogleCalendar(settings, state.auth, household, keys)
             app.state.wegotchu = state
             app.state.seed_dir = seed_dir
             yield
@@ -86,6 +165,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for task in list(state.tasks):
                     task.cancel()
                 await asyncio.gather(*state.tasks, return_exceptions=True)
+                if state.budget is not None:
+                    try:
+                        await state.budget.persist()
+                    except Exception:
+                        log.exception("saving today's AI usage failed")
+                await state.google.close()
+            await registry.close_all()
             for actor in actors:
                 try:
                     await actor.flush()
@@ -94,6 +180,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.wegotchu = None
 
     app = FastAPI(title="wegotchu", lifespan=lifespan)
+    app.add_middleware(SecurityHeaders)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.get("/healthz")
+    async def healthz():
+        return {"ok": True}
+
+    app.include_router(onboarding_routes.public_router)
+    app.include_router(onboarding_routes.router)
+    onboarding_routes.register_errors(app)
     app.include_router(public_router)
     app.include_router(router)
     register_errors(app)

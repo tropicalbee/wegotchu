@@ -44,10 +44,13 @@ class CallRecord:
 
 
 class CallLog:
-    def __init__(self, max_calls: int) -> None:
+    """Per-run call count and records; an optional daily budget is charged per call."""
+
+    def __init__(self, max_calls: int, budget=None) -> None:
         if max_calls < 0:
             raise ValueError("max_calls must be nonnegative")
         self.max_calls = max_calls
+        self.budget = budget
         self._count = 0
         self._records: list[CallRecord] = []
         self._lock = Lock()
@@ -56,6 +59,8 @@ class CallLog:
         with self._lock:
             if self._count >= self.max_calls:
                 raise CallBudgetExceeded(f"LLM call budget of {self.max_calls} exceeded")
+            if self.budget is not None:
+                self.budget.take()
             self._count += 1
 
     def record(self, rec: CallRecord) -> None:
@@ -192,6 +197,8 @@ def get_llm(
     if provider == "mock":
         from .mock import MockLLM
 
+        # The daily allowance is for live providers; replayed answers never count.
+        log.budget = None
         return MockLLM(log)
     if provider not in PROVIDER_BASE_URLS:
         valid = ", ".join(["mock", *PROVIDER_BASE_URLS])

@@ -55,6 +55,10 @@ class MockLLM:
         self, *, purpose: str, system: str, user: str, schema: type[BaseModel], agent: str
     ) -> BaseModel:
         dispatch = {
+            "chat_sort": _chat_sort,
+            "chat_answer": lambda _user: {
+                "cypher": "MATCH (p:Person) RETURN p.name AS name LIMIT 50"
+            },
             "parse_disruption": _parse_disruption,
             "person_reply": _person_reply,
             "advocate_review": _advocate_review,
@@ -438,3 +442,24 @@ def _coordinator_step(user):
         "Finish with the scored plan.",
         [("finish", {"plan_ids": [pid], "explanation": "Lowest valid score."})],
     )
+
+
+def _chat_sort(text: str) -> dict:
+    normalized = text.strip().casefold().replace("\u2019", "'")
+    if not any(ch.isalpha() for ch in normalized):
+        kind = "other"
+    elif re.match(
+        r"^(who|why|what|when|where|which|how|is|are|does|do|can)\b", normalized
+    ) or normalized.endswith("?"):
+        kind = "question"
+    else:
+        change = re.search(
+            r"\b(late|till|until|cancel(?:led|ed)?|can't|cannot|sick|moved|delay(?:ed)?|stuck|running)\b",
+            normalized,
+        )
+        subject = re.search(
+            r"\b(sarah|william|sophie|ellie|emma|meeting|sync|pickup|school|appointment|gym|drive|ride)\b|\b\d{1,2}:\d{2}\b",
+            normalized,
+        )
+        kind = "change" if change and subject else "other"
+    return {"kind": kind}

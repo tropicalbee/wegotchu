@@ -118,8 +118,8 @@ def test_apply_success(seed_demo):
             people = await approve_all(demo)
             bookmark = await apply_plan(demo.household, demo.plan_id)
             assert re.fullmatch(r"relate:\d+", bookmark)
-            start = datetime.fromisoformat("2026-12-15T16:30:00+05:30")
-            end = datetime.fromisoformat("2026-12-15T17:15:00+05:30")
+            start = datetime.fromisoformat("2026-12-15T16:30:00-08:00")
+            end = datetime.fromisoformat("2026-12-15T17:15:00-08:00")
             rows = await demo.household.read(
                 "MATCH (c:Commitment) WHERE c.id IN $ids "
                 "RETURN c.id AS id, c.start AS s, c.end AS e, c.version AS v, c.owner_id AS o",
@@ -144,7 +144,7 @@ def test_apply_success(seed_demo):
             sync = await demo.household.read(
                 "MATCH (:Disruption)-[:AFFECTS]->(c:Commitment) RETURN c.end AS e, c.version AS v"
             )
-            assert sync[0]["e"] == datetime.fromisoformat("2026-12-15T18:30:00+05:30")
+            assert sync[0]["e"] == datetime.fromisoformat("2026-12-15T18:30:00-08:00")
             assert sync[0]["v"] == 2
             covered = await demo.household.read(
                 "MATCH (a:Person)-[c:COVERED_FOR {run_id: $run}]->(b:Person) "

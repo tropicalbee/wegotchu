@@ -5,7 +5,9 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import recurring_ical_events
-from icalendar import Calendar, Event, Timezone
+from icalendar import Calendar, Event, Timezone, vDuration
+
+from ..graph.visibility import reveal
 
 
 @dataclass(frozen=True)
@@ -68,22 +70,40 @@ def expand_calendar(
     return sorted(records, key=lambda record: (record.start, record.id))
 
 
-EXPORT_TZ = "Asia/Kolkata"
+DEFAULT_ZONE = "America/Los_Angeles"  # only for a store that has no Household node (the seed)
 
 
-async def export_calendar(household, person_id: str) -> bytes:
+async def _household_zone(household) -> str:
+    rows = await household.read("MATCH (h:Household {id: 'household'}) RETURN h.timezone AS tz")
+    return (rows[0]["tz"] if rows else None) or DEFAULT_ZONE
+
+
+async def export_calendar(
+    household,
+    person_id: str,
+    *,
+    viewer_id: str | None = None,
+    keys=None,
+    feed_name: str | None = None,
+    tz: str | ZoneInfo | None = None,
+) -> bytes:
     """RFC 5545 calendar of the commitments the person owns in the household store."""
     rows = await household.read(
         "MATCH (c:Commitment {owner_id: $id}) OPTIONAL MATCH (c)-[:AT]->(l:Location) "
         "RETURN c.id AS id, c.uid AS uid, c.title AS title, c.start AS start, c.end AS end, "
-        "c.version AS version, l.name AS location ORDER BY c.start, c.id",
+        "c.version AS version, c.visibility AS visibility, c.title_sealed AS title_sealed, "
+        "l.name AS location ORDER BY c.start, c.id",
         {"id": person_id},
     )
-    zone = ZoneInfo(EXPORT_TZ)
+    zone = tz if isinstance(tz, ZoneInfo) else ZoneInfo(tz or await _household_zone(household))
     calendar = Calendar()
     calendar.add("PRODID", "-//wegotchu//Household calendar export//EN")
     calendar.add("VERSION", "2.0")
-    calendar.add_component(Timezone.from_tzid(EXPORT_TZ))
+    if feed_name is not None:
+        calendar.add("X-WR-CALNAME", f"wegotchu - {feed_name}")
+        calendar.add("REFRESH-INTERVAL", timedelta(hours=1), parameters={"VALUE": "DURATION"})
+        calendar.add("X-PUBLISHED-TTL", vDuration(timedelta(hours=1)))
+    calendar.add_component(Timezone.from_tzid(zone.key))
     uid_counts: dict[str, int] = {}
     for row in rows:
         uid = row["uid"] or str(row["id"]).split("|")[0]
@@ -99,8 +119,9 @@ async def export_calendar(household, person_id: str) -> bytes:
         event.add("DTSTAMP", stamp)
         event.add("DTSTART", start)
         event.add("DTEND", end)
-        event.add("SUMMARY", row["title"])
-        if row["location"]:
+        event.add("SUMMARY", reveal(keys, person_id, row, viewer_id))
+        private_for_viewer = row.get("visibility") == "busy_only" and viewer_id != person_id
+        if row["location"] and not private_for_viewer:
             event.add("LOCATION", row["location"])
         event.add("SEQUENCE", int(row["version"] or 1))
         calendar.add_component(event)

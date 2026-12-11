@@ -28,7 +28,13 @@ def household_store(tmp_path, seed_dir):
         actor = StoreActor(tmp_path / "household")
         try:
             await actor.start()
-            await build_household(actor, load_seed(seed_dir), seed_dir, HashEmbedder())
+            await build_household(
+                actor,
+                load_seed(seed_dir),
+                seed_dir,
+                HashEmbedder(),
+                keys=KeyRing(tmp_path / "keys"),
+            )
         except Exception:
             await actor.close()
             raise

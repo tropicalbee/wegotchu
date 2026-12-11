@@ -237,7 +237,7 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
     actors = [household]
     try:
         await household.start()
-        await build_household(household, seed, seed_dir, embedding)
+        await build_household(household, seed, seed_dir, embedding, keys=keys)
         for person in seed.household.people:
             if not person.has_agent:
                 continue

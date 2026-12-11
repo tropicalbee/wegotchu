@@ -20,7 +20,7 @@ async def lookup(actor, uid):
 
 
 def when(hour, minute):
-    return datetime.fromisoformat(f"2026-12-15T{hour:02}:{minute:02}:00+05:30")
+    return datetime.fromisoformat(f"2026-12-15T{hour:02}:{minute:02}:00-08:00")
 
 
 def test_meeting_breaks_pickup(household_store):

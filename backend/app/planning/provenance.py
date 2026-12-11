@@ -1,10 +1,19 @@
 """Persist public run provenance in the household graph."""
 
 import json
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import BaseModel
+
+reported_by: ContextVar[str | None] = ContextVar("reported_by", default=None)
+retry_of: ContextVar[str | None] = ContextVar("retry_of", default=None)
+WHY_REJECTED_QUERY = (
+    "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan)-[rf:REJECTED_FOR]->(:Person {id: $person}) "
+    "RETURN p.id AS plan_id, p.score AS score, p.score_breakdown_json AS breakdown, "
+    "rf.reason AS reason ORDER BY p.score"
+)
 
 
 def _id():
@@ -36,7 +45,7 @@ async def write_run(
     statements = [
         (
             (
-                "CREATE (d:Disruption {id: $disruption_id, text: $text, created_at: datetime($now)}) "
+                "CREATE (d:Disruption {id: $disruption_id, text: $text, reported_by: $reported_by, created_at: datetime($now)}) "
                 "CREATE (r:Run {id: $run_id, mode: $mode, started_at: datetime($now), llm_provider: $provider, llm_model: $model}) "
                 "CREATE (r)-[:TRIGGERED_BY]->(d) "
                 "WITH d MATCH (c:Commitment {id: $commitment_id}) "
@@ -45,6 +54,7 @@ async def write_run(
             {
                 "disruption_id": disruption_id,
                 "text": text,
+                "reported_by": reported_by.get(),
                 "now": now,
                 "run_id": result.run_id,
                 "mode": result.mode,
@@ -173,6 +183,13 @@ async def write_run(
                         },
                     )
                 )
+    if retry_of.get() is not None:
+        statements.append(
+            (
+                "MATCH (new:Run {id: $new}), (old:Run {id: $old}) MERGE (new)-[:RETRY_OF]->(old)",
+                {"new": result.run_id, "old": retry_of.get()},
+            )
+        )
     await household.transaction(statements)
 
 
@@ -202,9 +219,7 @@ async def why_not(household, run_id: str, person_id: str) -> WhyAnswer:
     )
     name = people[0]["name"] if people else person_id
     rejected = await household.read(
-        "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan)-[rf:REJECTED_FOR]->(:Person {id: $person}) "
-        "RETURN p.id AS plan_id, p.score AS score, p.score_breakdown_json AS breakdown, "
-        "rf.reason AS reason ORDER BY p.score",
+        WHY_REJECTED_QUERY,
         {"run": run_id, "person": person_id},
     )
     rows = []

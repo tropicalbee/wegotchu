@@ -52,8 +52,8 @@ def test_flat_text_has_lines_and_no_relationships(seed_demo):
             busy = flat_calendar_text(
                 [
                     {
-                        "start": "2026-12-15T10:00:00+05:30",
-                        "end": "2026-12-15T11:00:00+05:30",
+                        "start": "2026-12-15T10:00:00-08:00",
+                        "end": "2026-12-15T11:00:00-08:00",
                         "person": "William",
                         "title": "Secret",
                         "location": "Office",

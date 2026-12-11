@@ -74,6 +74,7 @@ class HouseholdSeed(StrictModel):
     cares_for: list[Pair]
     ledger: list[Ledger]
     relationships: list[Relationship]
+    busy_only: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_references(self):
@@ -176,6 +177,9 @@ def load_seed(seed_dir: Path) -> Seed:
         for uid in (edge.commitment_uid, edge.depends_on_uid):
             if uid and uid not in uid_owner:
                 raise ValueError(f"{household_path}: relationships.{index} unknown UID {uid}")
+    for uid in household.busy_only:
+        if uid not in uid_owner:
+            raise ValueError(f"{household_path}: busy_only unknown UID {uid}")
     for person_id, data in private.items():
         for index, item in enumerate(data.constraints):
             if uid_owner.get(item.commitment_uid) != person_id:

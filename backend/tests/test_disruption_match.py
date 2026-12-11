@@ -9,10 +9,11 @@ from backend.app.agents.disruption import CommitmentChange, NoMatch, clean_text,
 from backend.app.embed.embedder import CACHE_DIR, HashEmbedder, LocalEmbedder
 from backend.app.graph.actor import StoreActor
 from backend.app.graph.household import build_household
+from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
 
 DAY = date(2026, 12, 15)
-IST = timezone(timedelta(hours=5, minutes=30))
+PST = timezone(timedelta(hours=-8))
 
 
 class FakeLLM:
@@ -31,7 +32,7 @@ def test_named_match_and_change(household_store):
             )
             assert result.title == "Weekly sync" and result.owner_id == "sarah"
             assert result.score > 0
-            assert result.change.new_end == datetime(2026, 12, 15, 18, 30, tzinfo=IST)
+            assert result.change.new_end == datetime(2026, 12, 15, 18, 30, tzinfo=PST)
         finally:
             await actor.close()
 
@@ -165,12 +166,14 @@ def test_original_phrase_with_local_model(tmp_path, seed_dir):
         embedder = LocalEmbedder()
         try:
             await actor.start()
-            await build_household(actor, load_seed(seed_dir), seed_dir, embedder)
+            await build_household(
+                actor, load_seed(seed_dir), seed_dir, embedder, keys=KeyRing(tmp_path / "keys")
+            )
             result = await match_disruption(
                 actor, embedder, FakeLLM(), "Sarah's meeting is running till 18:30", day=DAY
             )
             assert result.title == "Weekly sync" and result.owner_id == "sarah"
-            assert result.change.new_end == datetime(2026, 12, 15, 18, 30, tzinfo=IST)
+            assert result.change.new_end == datetime(2026, 12, 15, 18, 30, tzinfo=PST)
         finally:
             await actor.close()
 

@@ -18,7 +18,7 @@ DAY = date(2026, 12, 15)
 
 
 def stamp(hour, minute=0):
-    return datetime.fromisoformat(f"2026-12-15T{hour:02d}:{minute:02d}:00+05:30")
+    return datetime.fromisoformat(f"2026-12-15T{hour:02d}:{minute:02d}:00-08:00")
 
 
 def graph():

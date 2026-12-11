@@ -15,7 +15,7 @@ from ..llm.client import CallBudgetExceeded, load_prompt
 from ..planning.models import RunResult
 from ..planning.provenance import write_run
 from .advocate import DependentAdvocate
-from .person import PersonAgent
+from .person import AgentReply, PersonAgent
 from .tools import SCHEMAS, CoordinatorTools
 
 
@@ -33,6 +33,24 @@ class AgentHandle:
         return await self._handle(request)
 
 
+class OverruledHandle:
+    def __init__(self, handle, household, person_id: str, commitments: set[str]):
+        self._handle = handle
+        self._household = household
+        self._person_id = person_id
+        self._commitments = frozenset(commitments)
+
+    async def handle(self, request):
+        if request.commitment_id in self._commitments:
+            people = await self._household.read(
+                "MATCH (p:Person {id: $id}) RETURN p.name AS name LIMIT 1",
+                {"id": self._person_id},
+            )
+            name = people[0]["name"] if people else self._person_id
+            return AgentReply(decision="REJECT", public_text=f"{name} said not this time.")
+        return await self._handle.handle(request)
+
+
 @dataclass
 class RunContext:
     household: Any
@@ -42,6 +60,7 @@ class RunContext:
     settings: Any
     log: Any
     emit: Callable[[dict], Awaitable[None]] = _noop
+    overrules: dict[str, set[str]] = field(default_factory=dict)
     agents: dict = field(init=False)
 
     def __post_init__(self, private):
@@ -49,6 +68,11 @@ class RunContext:
             person: AgentHandle(PersonAgent(person, store, self.household, self.llm))
             for person, store in private.items()
         }
+        for person, commitments in self.overrules.items():
+            if person in self.agents:
+                self.agents[person] = OverruledHandle(
+                    self.agents[person], self.household, person, commitments
+                )
 
 
 class ToolCall(BaseModel):
