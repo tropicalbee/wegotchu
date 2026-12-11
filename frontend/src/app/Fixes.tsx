@@ -1,56 +1,103 @@
-import { ArrowRight, CalendarClock, Check, CircleDashed, Download, GitBranch, Unlink } from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { ArrowRight, CalendarClock, CircleDashed, GitBranch, Unlink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { LogoMark } from "../landing/Logo";
 import { Persona } from "../landing/Persona";
-import { LOG, ROUTE } from "../landing/run";
-import { Face, Inspector, Sidebar } from "./Desktop";
+import api, { type Api } from "./api";
+import { threadVersion, useRunPane } from "./Desktop";
+import { GraphPane } from "./GraphPane";
+import { LaptopShell } from "./LaptopShell";
+import { navigate } from "./navigation";
+import { PlanCard } from "./PlanCard";
+import { breakLines, careOf, chosenPlan, clock, commitments, nameOf, people, type GraphData, type RunDetail } from "./runModel";
+import type { Card, RunItem } from "./threadModel";
+import { useThread } from "./useThread";
+import { message } from "./useOnboarding";
 
-// Design state: Sarah (admin) on her laptop at 16:41. Two views, both from the landing page's app window:
-// /fixes lists every fix as the thread's plan card, newest first; /fixes/<run> is one fix in full, the
-// finished run as the landing window plays it. Layout only: wiring renders from the runs and GET /runs/{id};
-// the past fixes are sample data.
-
-type Fix = {
-  id: string;
-  said: string;
-  by: string;
-  when: string;
-  title: string;
-  outcome: string;
+/** One fix as a person reads it, built from the thread's run, its plan card and GET /runs/{id}. */
+export type Fix = {
+  id: string; said: string; by: string; byId: string | null; when: string; ts: string;
+  title: string; outcome: string; status: "waiting" | "fixed" | "open";
   /** The repair as three people: who it fell to, who took it over, and who it was for. */
-  from: string;
-  to: string;
-  forWhom: string;
-  edge: string;
-  waiting?: string;
+  repair: { from: string; to: string; toId: string; forWhom: string; edge: string } | null;
+  waiting: string[];
 };
 
-const FIXES: Fix[] = [
-  {
-    id: "r6",
-    said: "My meeting is running till 18:30",
-    by: "Sarah",
-    when: "Today 16:38",
-    title: "Sophie’s pickup is covered",
-    outcome: "Ellie’s clinic moves to 16:30, so William can take her and still get Sophie.",
-    from: "Sarah",
-    to: "William",
-    forWhom: "Sophie",
-    edge: "PICKS_UP 17:30",
-    waiting: "William",
-  },
-  { id: "r5", said: "Flight lands at 19:10, can’t do bath time", by: "William", when: "Thu 10 Dec", title: "Bath time is covered", outcome: "Sarah covered for William.", from: "William", to: "Sarah", forWhom: "Sophie", edge: "BATH 19:00" },
-  { id: "r4", said: "Stuck at the office until 7", by: "Sarah", when: "Tue 8 Dec", title: "Sophie’s pickup is covered", outcome: "Emma covered for Sarah.", from: "Sarah", to: "Emma", forWhom: "Sophie", edge: "PICKS_UP 17:30" },
-  { id: "r3", said: "Car’s in the shop all day", by: "William", when: "Tue 1 Dec", title: "Ellie’s ride is covered", outcome: "Emma covered for William.", from: "William", to: "Emma", forWhom: "Ellie", edge: "DRIVES 10:00" },
-];
+const when = (iso: string) => {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const today = new Date();
+  const time = at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  return at.toDateString() === today.toDateString() ? `Today ${time}` : at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+};
+
+export function describeFix(run: RunItem, detail: RunDetail | null, card: Card | null, graph: GraphData | null): Fix {
+  const chosen = chosenPlan(detail);
+  const status: Fix["status"] = chosen?.applied || card?.applied ? "fixed" : chosen ? "waiting" : "open";
+  let repair: Fix["repair"] = null;
+  const handed = chosen?.changes.find((change) => change.kind === "reassign" && change.to_person_id);
+  if (graph && handed?.to_person_id) {
+    const list = people(graph);
+    const commitment = commitments(graph).get(handed.commitment_id);
+    const owner = detail?.disruption ? commitments(graph).get(detail.disruption.commitment_id)?.owner_id : null;
+    const forId = careOf(graph, handed.commitment_id).for;
+    repair = {
+      from: nameOf(list, owner ?? run.reporter_id), to: nameOf(list, handed.to_person_id), toId: handed.to_person_id,
+      forWhom: forId ? nameOf(list, forId) : commitment?.title ?? "",
+      edge: commitment ? `${commitment.title} ${clock(commitment.start)}`.trim() : "",
+    };
+  }
+  // Runs started outside the thread (the demo data, the CLI) have no reporter; the person whose plan changed said it.
+  const disrupted = graph && detail?.disruption ? commitments(graph).get(detail.disruption.commitment_id)?.owner_id : null;
+  const by = run.reporter_name ?? (graph && disrupted ? nameOf(people(graph), disrupted) : "Someone");
+  return {
+    id: run.run_id, said: run.text, by, byId: run.reporter_id ?? disrupted ?? null, ts: run.ts, when: when(run.ts),
+    title: card?.title ?? run.summary ?? (run.status === "running" ? "Looking for a fix" : "No fix found yet"),
+    outcome: card?.summary ?? (run.status === "running" ? "The agents are still talking." : "Ask someone directly, or change the plan by hand."),
+    status, repair,
+    waiting: status === "waiting" ? (card?.approvals ?? []).filter((a) => !a.decision).map((a) => a.name) : [],
+  };
+}
+
+/** The thread's runs as fixes, newest first, with each run's detail and the household graph to draw them. */
+export function useFixes(client: Api) {
+  const thread = useThread(client);
+  const version = threadVersion(thread);
+  const runs = thread.state.items.filter((item): item is RunItem => item.kind === "run");
+  const [graph, setGraph] = useState<GraphData | null>(null);
+  const [details, setDetails] = useState<Record<string, RunDetail>>({});
+  const [error, setError] = useState("");
+  const ids = runs.map((run) => run.run_id).join(",");
+  useEffect(() => {
+    let active = true;
+    const list = ids ? ids.split(",") : [];
+    Promise.all([client.get<GraphData>("/household/graph"), ...list.map((id) => client.get<RunDetail>(`/runs/${encodeURIComponent(id)}`))]).then(
+      ([nextGraph, ...found]) => {
+        if (!active) return;
+        setGraph(nextGraph as GraphData);
+        setDetails(Object.fromEntries((found as RunDetail[]).map((detail) => [detail.run_id, detail])));
+        setError("");
+      },
+      (failure) => { if (active) setError(message(failure)); },
+    );
+    return () => { active = false; };
+  }, [client, ids, version]);
+  const fixes = runs
+    .map((run) => {
+      const detail = details[run.run_id] ?? null;
+      const chosen = chosenPlan(detail);
+      const card = (chosen && thread.state.cards[chosen.plan_id]) || run.plan_ids.map((id) => thread.state.cards[id]).find(Boolean) || null;
+      return describeFix(run, detail, card, graph);
+    })
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  return { thread, fixes, graph, details, error: error || thread.error, loading: thread.state.status === "loading" };
+}
 
 /**
  * One repair drawn as the household graph draws it: the link that broke dashed, the link that replaced it
  * solid. Eucalyptus only once the fix is applied; an open fix draws its proposal in ink.
  */
-function Repair({ fix, large }: { fix: Fix; large?: boolean }) {
-  const fixed = !fix.waiting;
+function Repair({ repair, fixed, large }: { repair: NonNullable<Fix["repair"]>; fixed: boolean; large?: boolean }) {
   const pos = { from: [26, 24], to: [26, 86], dep: [164, 55] } as const;
   const node = (key: keyof typeof pos, name: string, lit: boolean) => {
     const [x, y] = pos[key];
@@ -59,7 +106,7 @@ function Repair({ fix, large }: { fix: Fix; large?: boolean }) {
         <circle cx={x} cy={y} r={13} fill="var(--pane)" stroke={lit ? "var(--fix)" : "var(--line-strong)"} strokeWidth={1.5} />
         {lit && <circle cx={x} cy={y} r={13} fill="rgba(127,181,166,0.14)" />}
         <text x={x} y={y + 4.5} textAnchor="middle" className={cn("text-[11px] font-medium", lit ? "fill-fix-ink" : "fill-ink-2")}>
-          {name[0]}
+          {name.charAt(0).toUpperCase()}
         </text>
       </g>
     );
@@ -70,29 +117,22 @@ function Repair({ fix, large }: { fix: Fix; large?: boolean }) {
       viewBox="0 0 190 110"
       className={cn("shrink-0", large ? "w-[14rem]" : "w-[10.5rem]")}
       role="img"
-      aria-label={`${fix.from} could no longer do it; ${fix.to} ${fixed ? "covered" : "is asked to cover"} for ${fix.forWhom}`}
+      aria-label={`${repair.from} could no longer do it; ${repair.to} ${fixed ? "covered" : "is asked to cover"} for ${repair.forWhom}`}
     >
       <line x1={39} y1={26} x2={151} y2={52} stroke="var(--ink-3)" strokeWidth={1.25} strokeDasharray="4 4" />
-      <line
-        x1={39}
-        y1={84}
-        x2={151}
-        y2={58}
-        stroke={fixed ? "var(--fix)" : "var(--ink-2)"}
-        strokeWidth={fixed ? 2 : 1.5}
-      />
+      <line x1={39} y1={84} x2={151} y2={58} stroke={fixed ? "var(--fix)" : "var(--ink-2)"} strokeWidth={fixed ? 2 : 1.5} />
       {large && (
         <>
           <text x={92} y={30} textAnchor="middle" className={label} transform="rotate(13 92 30)">broken</text>
           <text x={92} y={88} textAnchor="middle" className={cn(label, fixed && "fill-fix-ink")} transform="rotate(-13 92 88)">
-            {fix.edge}
+            {repair.edge}
           </text>
         </>
       )}
-      {node("from", fix.from, false)}
-      {node("to", fix.to, fixed)}
-      {node("dep", fix.forWhom, fixed)}
-      <text x={164} y={84} textAnchor="middle" className="fill-ink-3 text-[9.5px]">{fix.forWhom}</text>
+      {node("from", repair.from, false)}
+      {node("to", repair.to, fixed)}
+      {node("dep", repair.forWhom, fixed)}
+      <text x={164} y={84} textAnchor="middle" className="fill-ink-3 text-[9.5px]">{repair.forWhom}</text>
     </svg>
   );
 }
@@ -101,228 +141,221 @@ function Who({ fix }: { fix: Fix }) {
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] whitespace-nowrap">
       <span className="flex items-center gap-1.5 text-ink-3">
-        <Persona who={fix.by.toLowerCase()} className="size-4" />
+        <Persona who={fix.byId ?? "agent"} className="size-4" />
         {fix.by} reported it
       </span>
-      <span className={cn("flex items-center gap-1.5", fix.waiting ? "text-ink-2" : "text-fix-ink")}>
-        <Persona who={fix.to.toLowerCase()} className="size-4" />
-        {fix.waiting ? `${fix.to}’s agent was asked` : `${fix.to}’s agent said yes`}
-      </span>
+      {fix.repair && fix.status !== "open" && (
+        <span className={cn("flex items-center gap-1.5", fix.status === "fixed" ? "text-fix-ink" : "text-ink-2")}>
+          <Persona who={fix.repair.toId} className="size-4" />
+          {fix.status === "fixed" ? `${fix.repair.to}’s agent said yes` : `${fix.repair.to}’s agent was asked`}
+        </span>
+      )}
     </span>
   );
 }
 
-function Shell({ crumb, children, wide }: { crumb: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
+function go(event: MouseEvent<HTMLAnchorElement>, to: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(to);
+}
+
+/** /app/fixes: every fix, the open ones first as full cards, then the fixed ones as rows. */
+export function Fixes({ client = api }: { client?: Api }) {
+  const { fixes, error, loading } = useFixes(client);
+  const open = fixes.filter((f) => f.status !== "fixed");
+  const done = fixes.filter((f) => f.status === "fixed");
+  const oldest = done.length ? done[done.length - 1].when : "";
   return (
-    <div className="flex h-dvh flex-col bg-paper text-ink">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 text-[0.875rem]">
-        <LogoMark className="size-[1.375rem] text-ink" />
-        <span className="text-ink-3">Our family</span>
-        <span className="text-ink-3">/</span>
-        {crumb}
-        <span className="ml-auto flex items-center gap-3">
-          <span className="rounded-md border border-line px-2 py-0.5 font-mono text-[0.75rem] text-ink-3">mock</span>
-          <Face name="Sarah" className="size-7" />
-        </span>
-      </header>
-      <div
-        className={cn(
-          "grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]",
-          wide ? "xl:grid-cols-[15rem_minmax(0,1fr)_23rem]" : "xl:grid-cols-[15rem_minmax(0,1fr)]",
+    <LaptopShell active="Fixes" client={client} mainClassName="overflow-y-auto [scrollbar-width:none]">
+      <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
+        <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
+        <p className="mt-1 text-[0.875rem] text-ink-3">
+          {loading ? "Loading the family’s fixes..." : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [open.length && `${open.length} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ")}
+        </p>
+        {error && <p role="alert" className="mt-4 text-[0.875rem] text-ink-2">{error}</p>}
+
+        {open.map((fix) => (
+          <a
+            key={fix.id}
+            href={`/app/fixes/${encodeURIComponent(fix.id)}`}
+            onClick={(event) => go(event, `/app/fixes/${encodeURIComponent(fix.id)}`)}
+            className="mt-6 flex items-center gap-7 rounded-2xl border border-line-strong bg-pane p-6 transition-colors hover:border-ink-3"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-3 text-[0.8125rem] text-ink-3">
+                <span className="min-w-0 truncate">“{fix.said}”</span>
+                <span className="num shrink-0">{fix.when}</span>
+              </span>
+              <span className="mt-2.5 block text-[1.125rem] leading-snug font-semibold tracking-[-0.015em] text-ink">{fix.title}</span>
+              <span className="mt-1 block text-[0.875rem] text-ink-2">{fix.outcome}</span>
+              <span className="mt-4 flex flex-col items-start gap-3">
+                {fix.waiting.length > 0 && (
+                  <Badge variant="outline" className="border-line-strong text-[0.75rem] text-ink-2">
+                    <CircleDashed className="size-3" strokeWidth={2} /> Waiting on {fix.waiting.join(" and ")}
+                  </Badge>
+                )}
+                <Who fix={fix} />
+              </span>
+            </span>
+            {fix.repair && <Repair repair={fix.repair} fixed={false} large />}
+          </a>
+        ))}
+
+        {done.length > 0 && (
+          <>
+            <h2 className="mt-10 text-[0.8125rem] font-normal text-ink-3">Fixed</h2>
+            <ol className="mt-2.5 flex flex-col">
+              {done.map((fix) => (
+                <li key={fix.id} className="border-b border-line last:border-b-0">
+                  <a
+                    href={`/app/fixes/${encodeURIComponent(fix.id)}`}
+                    onClick={(event) => go(event, `/app/fixes/${encodeURIComponent(fix.id)}`)}
+                    className="-mx-3 flex items-center gap-6 rounded-xl px-3 py-4 transition-colors hover:bg-raised/50"
+                  >
+                    {fix.repair && <Repair repair={fix.repair} fixed />}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-3">
+                        <span className="min-w-0 truncate text-[0.9375rem] font-medium text-ink">{fix.title}</span>
+                        <span className="num ml-auto shrink-0 text-[0.8125rem] text-ink-3">{fix.when}</span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-[0.8125rem] text-ink-3">“{fix.said}”</span>
+                      <span className="mt-2.5 block"><Who fix={fix} /></span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
-      >
-        <Sidebar active="Fixes" />
-        {children}
       </div>
-    </div>
+    </LaptopShell>
   );
 }
 
 function Tag({ tone, children }: { tone: "broken" | "hop"; children: React.ReactNode }) {
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "shrink-0 text-[0.8125rem]",
-        tone === "broken" ? "border-dashed border-ink-2 text-ink" : "border-line-strong text-ink-2",
-      )}
-    >
+    <Badge variant="outline" className={cn("shrink-0 text-[0.8125rem]", tone === "broken" ? "border-dashed border-ink-2 text-ink" : "border-line-strong text-ink-2")}>
       {children}
     </Badge>
   );
 }
 
-/** /fixes: every fix as the thread's plan card, the open one first. */
-export function Fixes() {
-  const open = FIXES.find((f) => f.waiting);
-  const done = FIXES.filter((f) => !f.waiting);
+/** "Why not Nikhil?": the provenance path the graph holds for that person, asked on demand. */
+function AskWhy({ client, runId, person }: { client: Api; runId: string; person: { id: string; name: string } }) {
+  const [answer, setAnswer] = useState("");
+  const [pending, setPending] = useState(false);
+  const ask = async () => {
+    setPending(true);
+    try {
+      const reply = await client.get<{ path_text: string }>(`/runs/${encodeURIComponent(runId)}/why/${encodeURIComponent(person.id)}`);
+      setAnswer(reply.path_text || "The graph has no record of asking them.");
+    } catch (failure) {
+      setAnswer(message(failure));
+    } finally {
+      setPending(false);
+    }
+  };
   return (
-    <Shell crumb={<span className="text-ink">Fixes</span>}>
-      <main className="min-h-0 overflow-y-auto [scrollbar-width:none]">
-        <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
-          <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
-          <p className="mt-1 text-[0.875rem] text-ink-3">1 waiting on an answer, 3 fixed since 1 Dec</p>
-
-          {open && (
-            <a
-              href="#"
-              className="mt-6 flex items-center gap-7 rounded-2xl border border-line-strong bg-pane p-6 transition-colors hover:border-ink-3"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-3 text-[0.8125rem] text-ink-3">
-                  <span className="min-w-0 truncate">“{open.said}”</span>
-                  <span className="num shrink-0">{open.when}</span>
-                </span>
-                <span className="mt-2.5 block text-[1.125rem] leading-snug font-semibold tracking-[-0.015em] text-ink">
-                  {open.title}
-                </span>
-                <span className="mt-1 block text-[0.875rem] text-ink-2">{open.outcome}</span>
-                <span className="mt-4 flex flex-col items-start gap-3">
-                  <Badge variant="outline" className="border-line-strong text-[0.75rem] text-ink-2">
-                    <CircleDashed className="size-3" strokeWidth={2} /> Waiting on {open.waiting}
-                  </Badge>
-                  <Who fix={open} />
-                </span>
-              </span>
-              <Repair fix={open} large />
-            </a>
-          )}
-
-          <h2 className="mt-10 text-[0.8125rem] font-normal text-ink-3">Fixed</h2>
-          <ol className="mt-2.5 flex flex-col">
-            {done.map((fix) => (
-              <li key={fix.id} className="border-b border-line last:border-b-0">
-                <a href="#" className="-mx-3 flex items-center gap-6 rounded-xl px-3 py-4 transition-colors hover:bg-raised/50">
-                  <Repair fix={fix} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-3">
-                      <span className="min-w-0 truncate text-[0.9375rem] font-medium text-ink">{fix.title}</span>
-                      <span className="num ml-auto shrink-0 text-[0.8125rem] text-ink-3">{fix.when}</span>
-                    </span>
-                    <span className="mt-0.5 block truncate text-[0.8125rem] text-ink-3">“{fix.said}”</span>
-                    <span className="mt-2.5 block">
-                      <Who fix={fix} />
-                    </span>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </main>
-    </Shell>
+    <li className="flex flex-col gap-1">
+      <button type="button" onClick={() => void ask()} disabled={pending} aria-expanded={Boolean(answer)} className="inline-flex items-center gap-1 self-start text-ink-2 hover:text-ink disabled:opacity-50">
+        Why not {person.name}?
+        <ArrowRight className="size-3.5" strokeWidth={2} />
+      </button>
+      {answer && <p className="max-w-[36rem] text-ink-3">{answer}</p>}
+    </li>
   );
 }
 
-/** /fixes/<run>: one fix in full, laid out as the landing page's app window at the end of the run. */
-export function FixDetail() {
+/** /app/fixes/<run>: one fix in full, from the disruption to the plan everyone has to agree to. */
+export function FixDetail({ client = api, runId }: { client?: Api; runId: string }) {
+  const { thread, fixes, graph, details, error } = useFixes(client);
+  const pane = useRunPane(client, runId, threadVersion(thread));
+  const fix = fixes.find((f) => f.id === runId);
+  const detail = details[runId] ?? pane.detail;
+  const list = graph ? people(graph) : [];
+  const chosen = chosenPlan(detail);
+  const card = chosen ? thread.state.cards[chosen.plan_id] : undefined;
+  const others = [...new Set((detail?.plans ?? []).filter((plan) => plan !== chosen).flatMap((plan) => plan.changes.map((c) => c.to_person_id).filter((id): id is string => Boolean(id))))]
+    .filter((id) => !chosen?.changes.some((c) => c.to_person_id === id))
+    .map((id) => ({ id, name: nameOf(list, id) }));
+  const speaker = (agent: string) => (agent === "coordinator" ? "coordinator" : nameOf(list, agent.split(":")[0]));
+  const disruption = detail?.disruption;
   return (
-    <Shell
-      wide
+    <LaptopShell
+      active="Fixes"
+      client={client}
+      mainClassName="overflow-y-auto [scrollbar-width:none]"
       crumb={
         <>
-          <a href="#" className="text-ink-3 hover:text-ink">Fixes</a>
+          <a href="/app/fixes" onClick={(event) => go(event, "/app/fixes")} className="text-ink-3 hover:text-ink">Fixes</a>
           <span className="text-ink-3">/</span>
-          <span className="truncate text-ink">Sarah’s meeting ran late</span>
+          <span className="truncate text-ink">{fix ? `“${fix.said}”` : "One fix"}</span>
         </>
       }
+      aside={<GraphPane graph={pane.graph} detail={pane.detail} />}
     >
-      <main className="min-h-0 overflow-y-auto [scrollbar-width:none]">
-        <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3.5 px-8 pt-7 pb-12 text-[0.9375rem] leading-snug">
-          <div className="flex items-start gap-3">
-            <CalendarClock className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
-            <div className="min-w-0">
-              <h1 className="text-ink">
-                <span className="font-medium">Sarah</span>: weekly sync now ends 18:30
-              </h1>
-              <p className="num mt-0.5 text-[0.875rem] text-ink-3">It was 17:00. Matched to Weekly sync on Tue 15 Dec.</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <Unlink className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
-            <p className="min-w-0 flex-1 text-ink">Sophie’s 17:30 school pickup has no driver</p>
-            <Tag tone="broken">Broken</Tag>
-          </div>
-          <div className="flex items-start gap-3">
-            <GitBranch className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
-            <p className="min-w-0 flex-1 text-ink">If William covers, Ellie misses her 17:00 clinic</p>
-            <Tag tone="hop">Hop 2</Tag>
-          </div>
-
-          <div className="mt-1 rounded-lg border border-line bg-pane p-3.5 font-mono text-[0.8125rem] leading-[1.75]">
-            {LOG.map((line) => (
-              <div key={line.t} className="grid grid-cols-[3rem_6.25rem_minmax(0,1fr)] gap-x-2">
-                <samp className="num text-ink-3">{line.t}</samp>
-                <samp className={cn("flex items-center gap-1.5 self-start", line.fixed ? "text-fix-ink" : "text-ink-3")}>
-                  <Persona who={line.who} className="size-4" />
-                  {line.who}
-                </samp>
-                <samp className={cn("min-w-0", line.fixed ? "text-fix-ink" : "text-ink")}>{line.text}</samp>
-              </div>
-            ))}
-          </div>
-
-          <article className="mt-2 rounded-2xl border border-line-strong bg-pane p-5">
+      <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3.5 px-8 pt-7 pb-12 text-[0.9375rem] leading-snug">
+        {error && <p role="alert" className="text-[0.875rem] text-ink-2">{error}</p>}
+        {!detail && !error && <p role="status" className="text-ink-3">Loading this fix...</p>}
+        {detail && (
+          <>
             <div className="flex items-start gap-3">
+              <CalendarClock className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />
               <div className="min-w-0">
-                <h2 className="text-[1rem] leading-snug font-semibold tracking-[-0.01em] text-ink">Sophie’s pickup is covered</h2>
-                <p className="mt-1 text-[0.875rem] text-ink-2">
-                  Ellie’s clinic moves to 16:30, so William can take her and still get Sophie.
-                </p>
-              </div>
-              <Badge variant="outline" className="ml-auto shrink-0 border-line-strong text-[0.75rem] text-ink-2">
-                Waiting on 1
-              </Badge>
-            </div>
-            <ol className="mt-4 ml-1 border-l border-line-strong pl-4">
-              {ROUTE.map((step) => (
-                <li key={step.time} className="relative flex items-baseline gap-3 pb-2.5 last:pb-0">
-                  <span className="absolute top-[0.45rem] -left-[1.2rem] size-[0.4375rem] rounded-full border border-ink-3 bg-pane" />
-                  <span className="num w-10 shrink-0 text-[0.8125rem] text-ink-3">{step.time}</span>
-                  <span className="text-ink">{step.text}</span>
-                  {step.note && <span className="ml-auto shrink-0 text-[0.8125rem] text-ink-3">{step.note}</span>}
-                </li>
-              ))}
-            </ol>
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4">
-              <div className="flex items-center gap-2.5">
-                <Face name="Ellie" fixed />
-                <span className="text-[0.8125rem]">
-                  <span className="block text-ink">Ellie</span>
-                  <span className="flex items-center gap-1 text-fix-ink">
-                    <Check className="size-3.5" strokeWidth={2.5} /> Approved
-                  </span>
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Face name="William" />
-                <span className="text-[0.8125rem]">
-                  <span className="block text-ink">William</span>
-                  <span className="block text-ink-3">Not answered yet</span>
-                </span>
+                <h1 className="text-ink">
+                  <span className="font-medium">{fix?.by ?? "Someone"}</span>: {disruption?.text ?? fix?.said}
+                </h1>
+                {disruption && (
+                  <p className="num mt-0.5 text-[0.875rem] text-ink-3">
+                    Matched to {disruption.title}
+                    {disruption.new_end ? `, now ends ${clock(disruption.new_end)}` : disruption.new_start ? `, now starts ${clock(disruption.new_start)}` : ""}.
+                  </p>
+                )}
               </div>
             </div>
-            <div className="mt-4 flex items-center gap-4 border-t border-line pt-4 text-[0.8125rem]">
-              <span className="text-ink-3">Applies once William says yes. Then everyone’s calendar updates.</span>
-              <a href="#" className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-ink-2 hover:text-ink">
-                <Download className="size-3.5" strokeWidth={2} />
-                My calendar
-              </a>
-            </div>
-          </article>
-
-          <nav className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.8125rem]" aria-label="Ask why">
-            <span className="text-ink-3">Ask why</span>
-            {["Why not William?", "Why not Emma?", "Why move Ellie?"].map((q) => (
-              <a key={q} href="#" className="inline-flex items-center gap-1 text-ink-2 hover:text-ink">
-                {q}
-                <ArrowRight className="size-3.5" strokeWidth={2} />
-              </a>
+            {breakLines(detail).map((b) => (
+              <div key={`${b.commitment_id}:${b.hop}`} className="flex items-start gap-3">
+                {b.hop > 1 ? <GitBranch className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} /> : <Unlink className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.75} />}
+                <p className="min-w-0 flex-1 text-ink">{b.title}: {b.reasons.join("; ")}</p>
+                <Tag tone={b.hop > 1 ? "hop" : "broken"}>{b.hop > 1 ? `Hop ${b.hop}` : "Broken"}</Tag>
+              </div>
             ))}
-          </nav>
-        </div>
-      </main>
-      <Inspector />
-    </Shell>
+
+            {(detail.messages ?? []).length > 0 && (
+              <div className="mt-1 rounded-lg border border-line bg-pane p-3.5 font-mono text-[0.8125rem] leading-[1.75]" aria-label="What the agents said">
+                {(detail.messages ?? []).map((line) => (
+                  <div key={line.id} className="grid grid-cols-[3rem_6.25rem_minmax(0,1fr)] gap-x-2">
+                    <samp className="num text-ink-3">{clock(line.ts)}</samp>
+                    <samp className={cn("flex items-center gap-1.5 self-start truncate", line.kind === "accept" ? "text-fix-ink" : "text-ink-3")}>
+                      <Persona who={line.from_agent === "coordinator" ? "agent" : line.from_agent.split(":")[0]} className="size-4 shrink-0" />
+                      {speaker(line.from_agent)}
+                    </samp>
+                    <samp className={cn("min-w-0", line.kind === "accept" ? "text-fix-ink" : "text-ink")}>{line.public_text}</samp>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {card ? (
+              <div className="mt-2">
+                <PlanCard card={card} wide pending={thread.pending[card.plan_id] || thread.pending.download} approve={thread.approve} decline={thread.decline} apply={thread.apply} download={thread.download} />
+              </div>
+            ) : (
+              <p className="mt-2 text-[0.875rem] text-ink-3">{chosen ? "Loading the plan..." : "No plan worked for everyone. Ask someone directly, or change the plan by hand."}</p>
+            )}
+
+            {others.length > 0 && (
+              <nav className="mt-2 text-[0.8125rem]" aria-label="Ask why">
+                <span className="text-ink-3">Ask why</span>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {others.map((person) => <AskWhy key={person.id} client={client} runId={runId} person={person} />)}
+                </ul>
+              </nav>
+            )}
+          </>
+        )}
+      </div>
+    </LaptopShell>
   );
 }

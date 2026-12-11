@@ -5,15 +5,16 @@ import { cn } from "@/lib/utils";
 import { Persona } from "../landing/Persona";
 import type { StepLine } from "./threadModel";
 
-export function HowWeGotHere({ runId, steps, hidden, pending, thatsRight, overrule }: { runId: string; steps: StepLine[]; hidden: Set<string>; pending: Record<string, boolean>; thatsRight: (id: string) => void; overrule: (runId: string, messageId: string) => unknown }) {
-  const [open, setOpen] = useState(false);
+export function HowWeGotHere({ runId, wide, steps, hidden, pending, thatsRight, overrule }: { runId: string; wide?: boolean; steps: StepLine[]; hidden: Set<string>; pending: Record<string, boolean>; thatsRight: (id: string) => void; overrule: (runId: string, messageId: string) => unknown }) {
+  const [toggled, setOpen] = useState(false);
+  const open = wide || toggled;
   if (!steps.length) return null;
   const people = [...new Set(steps.filter((step) => step.kind !== "fairness").map((step) => step.person_id).filter((id): id is string => Boolean(id)))].slice(0, 3);
-  return <div className="mt-2.5">
-    <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex h-9 items-center gap-2 rounded-full border border-line pr-3 pl-1.5 text-[0.8125rem] text-ink-2 transition-colors hover:bg-raised hover:text-ink active:bg-raised disabled:pointer-events-none disabled:opacity-40 relative after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']">
+  return <div className={wide ? "rounded-2xl border border-line px-5 py-4" : "mt-2.5"}>
+    {wide ? <p className="text-[0.8125rem] text-ink-3">How we got here</p> : <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex h-9 items-center gap-2 rounded-full border border-line pr-3 pl-1.5 text-[0.8125rem] text-ink-2 transition-colors hover:bg-raised hover:text-ink active:bg-raised disabled:pointer-events-none disabled:opacity-40 relative after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']">
       <span className="flex -space-x-1">{people.map((who) => <span key={who} className="grid size-6 place-items-center rounded-full border border-line-strong bg-raised"><Persona who="agent" className="size-3.5" /></span>)}</span>
       How we got here<ChevronDown className={cn("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")} strokeWidth={2} />
-    </button>
+    </button>}
     {open && <ul className="mt-3 flex flex-col gap-2.5 pl-1">{steps.map((step) => {
       const name = step.kind === "fairness" ? "Fairness" : step.kind === "own" ? "Your agent" : `${step.name ?? (step.person_id ? step.person_id[0].toUpperCase() + step.person_id.slice(1) : "Family")}’s agent`;
       const controls = step.kind === "own" && step.message_id && ["accept", "counter"].includes(step.decision ?? "") && !hidden.has(step.message_id);

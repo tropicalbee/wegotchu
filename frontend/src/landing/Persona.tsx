@@ -15,8 +15,8 @@ const FILE: Record<string, string> = {
 };
 
 export function Persona({ who, className }: { who: string; className?: string }) {
-  const file = FILE[who];
-  if (!file) return null;
+  // Any family member gets an agent persona; the named kinds keep their own.
+  const file = FILE[who] ?? "your-agent";
   return (
     <span aria-hidden className={`relative inline-block shrink-0 ${className ?? "size-5"}`}>
       <img

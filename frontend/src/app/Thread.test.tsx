@@ -42,13 +42,19 @@ describe("family thread", () => {
     expect(screen.queryByText("Sarah")).toBeNull();
   });
 
-  it("shows the empty state and sends chip text through chat", async () => {
+  it("shows the empty state; a question chip sends, a change chip starts the sentence", async () => {
     const api = client();
     render(<Thread client={api} />);
     expect(await screen.findByText("Tell the family what changed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Running late" }));
+    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("I’m running late, till ");
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Message the family"), { target: { value: "Running late" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Running late" }));
     expect(await screen.findByText("Running late", { selector: "p" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Who has pickup?" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Who has pickup?" }));
   });
 
   it("responds to offline and online events", async () => {
@@ -125,9 +131,9 @@ describe("family thread", () => {
 
   it("builds the question chip from the household and omits it when nobody else exists", () => {
     const people = [{ person_id: "a1", name: "Priya" }, { person_id: "b2", name: "Tomasz" }];
-    expect(chipsFor(people, "a1")).toEqual(["Running late", "Can’t do pickup", "Why not Tomasz?", "Who has pickup?"]);
-    expect(chipsFor(people.slice(0, 1), "a1")).not.toContain("Why not Priya?");
-    expect(chipsFor([], undefined).join(" ")).not.toMatch(/Sarah|William|Ellie|Emma|Sophie/);
+    expect(chipsFor(people, "a1").map((chip) => chip.label)).toEqual(["Running late", "What’s my day?", "Why not Tomasz?", "Who has pickup?"]);
+    expect(chipsFor(people.slice(0, 1), "a1").map((chip) => chip.label)).not.toContain("Why not Priya?");
+    expect(chipsFor([], undefined).map((chip) => chip.text).join(" ")).not.toMatch(/Sarah|William|Ellie|Emma|Sophie/);
   });
 
   it("shows the join screen without any family names", () => {

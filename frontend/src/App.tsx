@@ -1,11 +1,17 @@
-import { useEffect, useState } from "react";
-import { AnotherDevice, RecoveryCode, SetupCode, SignedOut } from "./app/Access";
+import { useEffect, useState, type ReactNode } from "react";
+import { AnotherDevice, RecoveryCode, SignedOut } from "./app/Access";
+import { SetupCode } from "./app/SetupCode";
 import api from "./app/api";
 import { navigate } from "./app/navigation";
+import { chooseNext } from "./app/onboarding";
 import { AddPlans } from "./app/AddPlans";
 import { Calendar } from "./app/Calendar";
 import { CompareRun } from "./app/CompareRun";
 import { Desktop } from "./app/Desktop";
+import { Explore } from "./app/Explore";
+import { FixDetail, Fixes } from "./app/Fixes";
+import { useLayout } from "./app/layout";
+import { SettingsDesktop } from "./app/SettingsDesktop";
 import { FamilyThread } from "./app/FamilyThread";
 import { Household } from "./app/Household";
 import { Invites } from "./app/Invites";
@@ -15,18 +21,31 @@ import { Places } from "./app/Places";
 import { Settings } from "./app/Settings";
 import { StartFamily } from "./app/StartFamily";
 import { Understood } from "./app/Understood";
+import { WhoCovered } from "./app/WhoCovered";
 import { Landing } from "./landing/Landing";
 
+/** Screens that exist in a phone and a laptop form pick by width, like the family thread does. */
+function ByLayout({ phone, laptop }: { phone: ReactNode; laptop: ReactNode }) {
+  return <>{useLayout() === "phone" ? phone : laptop}</>;
+}
+
 export default function App() {
-  const [path, setPath] = useState(window.location.pathname);
+  const [path, setPath] = useState(window.location.pathname + window.location.hash);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
-    const changed = () => setPath(window.location.pathname);
+    const changed = () => setPath(window.location.pathname + window.location.hash);
     window.addEventListener("popstate", changed);
     return () => window.removeEventListener("popstate", changed);
   }, []);
   useEffect(() => {
-    if (path === "/app" && !api.token()) navigate("/app/join");
+    if (path !== "/app") { setReady(false); return; }
+    let active = true;
+    void chooseNext(api).then((next) => { if (!active) return; if (next !== "/app") navigate(next); else setReady(true); }).catch(() => { if (active) setError("Can't reach wegotchu. Check your connection."); });
+    return () => { active = false; };
   }, [path]);
+  if (path.startsWith("/app/start") && new URLSearchParams(window.location.hash.slice(1)).has("setup")) return <SetupCode />;
+  if (path.startsWith("/app/setup")) return <SetupCode />;
   if (path.startsWith("/app/start")) return <StartFamily />;
   if (path.startsWith("/app/places")) return <Places />;
   if (path.startsWith("/app/invites")) return <Invites />;
@@ -36,12 +55,16 @@ export default function App() {
   if (path.startsWith("/app/understood")) return <Understood />;
   if (path.startsWith("/app/notes")) return <Notes />;
   if (path.startsWith("/app/compare")) return <CompareRun />;
-  if (path.startsWith("/app/settings")) return <Settings />;
+  if (path.startsWith("/app/settings")) return <ByLayout phone={<Settings />} laptop={<SettingsDesktop />} />;
   if (path.startsWith("/app/family")) return <Household />;
   if (path.startsWith("/app/desktop")) return <Desktop />;
-  if (path.startsWith("/app/setup-code")) return <SetupCode />;
+  if (path.startsWith("/app/explore")) return <Explore />;
+  if (path.startsWith("/app/covered")) return <WhoCovered />;
+  if (path.startsWith("/app/fixes/")) return <FixDetail runId={decodeURIComponent(path.slice("/app/fixes/".length).split("#")[0])} />;
+  if (path.startsWith("/app/fixes")) return <Fixes />;
   if (path.startsWith("/app/recovery")) return <RecoveryCode />;
   if (path.startsWith("/app/signed-out")) return <SignedOut />;
   if (path.startsWith("/app/devices")) return <AnotherDevice />;
+  if (path === "/app" && !ready) return <div role={error ? "alert" : "status"} className="mx-auto max-w-[30rem] px-5 py-7 text-ink-2">{error || "Loading your family..."}{error && <button type="button" className="mt-3 block text-ink" onClick={() => { setError(""); void chooseNext(api).then((next) => next === "/app" ? setReady(true) : navigate(next)).catch(() => setError("Can't reach wegotchu. Check your connection.")); }}>Retry</button>}</div>;
   return path.startsWith("/app") ? (api.token() ? <FamilyThread /> : <Join />) : <Landing />;
 }

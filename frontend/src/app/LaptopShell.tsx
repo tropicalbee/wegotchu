@@ -137,11 +137,19 @@ export function LaptopShell({
   active,
   client = api,
   mainClassName,
+  crumb,
+  badge,
+  aside,
   children,
 }: {
   active: string;
   client?: Api;
   mainClassName?: string;
+  /** Replaces the plain current-view name, e.g. "Fixes / <one fix>". */
+  crumb?: ReactNode;
+  badge?: ReactNode;
+  /** A third column from 1280px, such as the graph pane. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   const family = useFamily(client);
@@ -153,12 +161,21 @@ export function LaptopShell({
         </a>
         <span className="truncate text-ink-3">{family?.me.household_name || "Our family"}</span>
         <span className="text-ink-3">/</span>
-        <span className="text-ink">{active}</span>
-        {family && <Face name={family.me.name} className="ml-auto size-7" />}
+        {crumb ?? <span className="text-ink">{active}</span>}
+        <span className="ml-auto flex items-center gap-3">
+          {badge}
+          {family && <Face name={family.me.name} className="size-7" />}
+        </span>
       </header>
-      <div className="grid min-h-0 flex-1 md:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 md:grid-cols-[14rem_minmax(0,1fr)]",
+          aside ? "xl:grid-cols-[15rem_minmax(0,1fr)_23rem]" : "xl:grid-cols-[15rem_minmax(0,1fr)]",
+        )}
+      >
         <Sidebar active={active} client={client} />
         <main className={cn("min-h-0", mainClassName)}>{children}</main>
+        {aside}
       </div>
     </div>
   );

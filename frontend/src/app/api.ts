@@ -14,6 +14,7 @@ export class ApiError extends Error {
 
 export type ServerEvent = { event: string; data: string };
 export type JoinReply = { token: string; person_id: string; admin: boolean };
+export type Session = { token: boolean; person_id: string | null; admin: boolean; invites_visited?: boolean; notes_seen?: boolean };
 type TokenStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type ApiOptions = {
   baseUrl?: string;
@@ -51,6 +52,7 @@ export function createApi(options: ApiOptions = {}) {
   let memoryToken: string | null = null;
   let tokenLoaded = false;
   let unauthorizedNotified = false;
+  let memorySession: Session | null = null;
 
   function token(): string | null {
     if (!tokenLoaded) {
@@ -79,6 +81,8 @@ export function createApi(options: ApiOptions = {}) {
     if (response.ok) return response;
     if (response.status === 401) {
       storeToken(null);
+      memorySession = null;
+      try { storage?.removeItem("wegotchu.session"); } catch { /* Storage may be blocked. */ }
       if (!unauthorizedNotified) {
         unauthorizedNotified = true;
         options.onUnauthorized?.();
@@ -117,9 +121,48 @@ export function createApi(options: ApiOptions = {}) {
 
   async function join(code: string): Promise<JoinReply> {
     const joined = await post<JoinReply>("/auth/join", { code });
-    storeToken(joined.token);
+    acceptSession(joined);
     unauthorizedNotified = false;
     return joined;
+  }
+
+  function acceptSession(reply: JoinReply) {
+    storeToken(reply.token);
+    unauthorizedNotified = false;
+    memorySession = { token: true, person_id: reply.person_id, admin: reply.admin };
+    try { storage?.setItem("wegotchu.session", JSON.stringify(memorySession)); } catch { /* Keep the session in this tab. */ }
+  }
+
+  function session(): Session {
+    if (!token()) return { token: false, person_id: null, admin: false };
+    if (memorySession) return memorySession;
+    try {
+      const stored = JSON.parse(storage?.getItem("wegotchu.session") ?? "null") as Session | null;
+      if (stored && typeof stored.person_id === "string" && typeof stored.admin === "boolean") memorySession = { ...stored, token: true };
+    } catch { /* A missing or malformed session can be restored from /me. */ }
+    return memorySession ?? { token: true, person_id: null, admin: false };
+  }
+
+  async function put<T>(path: string, body: unknown): Promise<T> {
+    const response = await request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+  }
+
+  async function patch<T>(path: string, body: unknown): Promise<T> {
+    const response = await request(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+  }
+
+  async function remove<T>(path: string): Promise<T> {
+    const response = await request(path, { method: "DELETE" });
+    return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+  }
+
+  async function upload<T>(personId: string, file: File): Promise<T> {
+    const form = new FormData();
+    form.set("person_id", personId);
+    form.set("file", file);
+    return (await request("/household/import-ics", { method: "POST", body: form })).json() as Promise<T>;
   }
 
   async function download(path: string): Promise<void> {
@@ -191,7 +234,18 @@ export function createApi(options: ApiOptions = {}) {
     }
   }
 
-  return { join, get, post, download, stream, token };
+  /** Revokes this device's token on the server, then forgets it here even if the server can't be reached. */
+  async function signOut(): Promise<void> {
+    try {
+      if (token()) await post("/auth/logout", {});
+    } finally {
+      storeToken(null);
+      memorySession = null;
+      try { storage?.removeItem("wegotchu.session"); } catch { /* Storage may be blocked. */ }
+    }
+  }
+
+  return { join, get, post, put, patch, remove, upload, download, stream, token, session, acceptSession, signOut };
 }
 
 export type Api = ReturnType<typeof createApi>;
