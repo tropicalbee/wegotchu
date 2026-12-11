@@ -1,6 +1,7 @@
 /** The pixel personas (public/assets), one per kind of agent in the backend. */
 const FILE: Record<string, string> = {
   coordinator: "coordinator",
+  agent: "your-agent",
   match: "coordinator",
   cascade: "coordinator",
   plan: "coordinator",
