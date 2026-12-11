@@ -89,15 +89,24 @@ export function Sidebar({ active = "Family thread" }: { active?: string }) {
       </ul>
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
-        <a href="#" className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem] text-ink-2 hover:bg-raised/60 hover:text-ink">
-          <Users className="size-4" strokeWidth={1.75} />
-          Family
-          <span className="ml-auto text-[0.75rem] text-ink-3">Admin</span>
-        </a>
-        <a href="#" className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem] text-ink-2 hover:bg-raised/60 hover:text-ink">
-          <Settings className="size-4" strokeWidth={1.75} />
-          Settings
-        </a>
+        {[
+          { icon: Users, label: "Family", note: "Admin" },
+          { icon: Settings, label: "Settings" },
+        ].map(({ icon: Icon, label, note }) => (
+          <a
+            key={label}
+            href="#"
+            aria-current={label === active ? "page" : undefined}
+            className={cn(
+              "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem]",
+              label === active ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised/60 hover:text-ink",
+            )}
+          >
+            <Icon className="size-4" strokeWidth={1.75} />
+            {label}
+            {note && <span className="ml-auto text-[0.75rem] text-ink-3">{note}</span>}
+          </a>
+        ))}
       </div>
     </aside>
   );
@@ -268,7 +277,7 @@ function Graph() {
   );
 }
 
-function Inspector() {
+export function Inspector() {
   return (
     <aside className="hidden min-h-0 flex-col border-l border-line xl:flex">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
