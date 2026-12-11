@@ -174,6 +174,11 @@ def validate_plan(
                     {"id": change.commitment_id},
                 )
                 conn.execute(
+                    "MATCH (a:Commitment)-[:DEPENDS_ON]->(c:Commitment {id: $id}), "
+                    "(d:DroppedCommitment {id: $id}) CREATE (a)-[:DEPENDS_ON]->(d)",
+                    {"id": change.commitment_id},
+                )
+                conn.execute(
                     "MATCH (c:Commitment {id: $id}) DETACH DELETE c", {"id": change.commitment_id}
                 )
                 del items[change.commitment_id]

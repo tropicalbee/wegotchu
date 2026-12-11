@@ -150,7 +150,12 @@ async def record_approval(
 
 
 async def affected_people(household, plan_id: str) -> list[str]:
-    """Owners, new owners and required people of the plan's commitments, minus dependents."""
+    """Everyone the plan touches, minus dependents.
+
+    That is the owners, new owners and required people of the changed commitments, the
+    non-dependent people they are FOR, and the owners and required people of commitments
+    that DEPEND_ON a changed one (one hop).
+    """
     plan = await _load_plan(household, plan_id)
     ids = {c["commitment_id"] for c in plan.changes}
     candidates = set()
@@ -162,10 +167,19 @@ async def affected_people(household, plan_id: str) -> list[str]:
     rows = await household.read(
         "UNWIND $ids AS id MATCH (c:Commitment {id: id}) "
         "OPTIONAL MATCH (c)-[:REQUIRES]->(r:Person) "
-        "RETURN c.owner_id AS owner, r.id AS required",
+        "OPTIONAL MATCH (c)-[:FOR]->(f:Person) "
+        "RETURN c.owner_id AS owner, r.id AS required, f.id AS for_person",
         {"ids": sorted(ids)},
     )
     for row in rows:
+        candidates.update(v for v in (row["owner"], row["required"], row["for_person"]) if v)
+    reliant = await household.read(
+        "UNWIND $ids AS id MATCH (d:Commitment)-[:DEPENDS_ON]->(:Commitment {id: id}) "
+        "OPTIONAL MATCH (d)-[:REQUIRES]->(r:Person) "
+        "RETURN d.owner_id AS owner, r.id AS required",
+        {"ids": sorted(ids)},
+    )
+    for row in reliant:
         candidates.update(v for v in (row["owner"], row["required"]) if v)
     people = await household.read(
         "UNWIND $ids AS id MATCH (p:Person {id: id}) WHERE p.is_dependent = false RETURN p.id AS id",

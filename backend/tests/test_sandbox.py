@@ -176,6 +176,31 @@ def test_seed_plan_options(household_store):
     asyncio.run(run())
 
 
+RIDE_ID = "ellie-ride@wegotchu|2026-12-15"
+APPOINTMENT_ID = "ellie-appointment@wegotchu|2026-12-15"
+
+
+def test_dependency_order_rule(household_store):
+    async def run():
+        async with seed_graph(household_store) as (_, subgraph):
+            unchanged = await validate_plan_async(subgraph, [], {})
+            assert not any(v.rule == "dependency_order" for v in unchanged.violations)
+            demo = changes_ellie()
+            flex = {change.commitment_id: "movable" for change in demo}
+            demo_result = await validate_plan_async(subgraph, demo, flex)
+            assert not any(v.rule == "dependency_order" for v in demo_result.violations)
+            late_ride = PlanChange(
+                kind="move", commitment_id=RIDE_ID, new_start=stamp(17, 30), new_end=stamp(18, 15)
+            )
+            late = await validate_plan_async(subgraph, [late_ride], {RIDE_ID: "movable"})
+            assert has(late, "dependency_order", "must come before")
+            drop_ride = PlanChange(kind="drop", commitment_id=RIDE_ID)
+            dropped = await validate_plan_async(subgraph, [drop_ride], {RIDE_ID: "droppable"})
+            assert has(dropped, "dependency_order", "must come before")
+
+    asyncio.run(run())
+
+
 def test_sandbox_parallel_isolation(household_store):
     async def run():
         actor = await household_store()

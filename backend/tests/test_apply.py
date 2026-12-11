@@ -209,3 +209,72 @@ def test_memory_written_to_private_store_only(seed_demo):
             assert text in prompt
 
     asyncio.run(scenario())
+
+
+async def _single_change_plan(demo, plan_id: str, commitment_id: str, owner: str) -> None:
+    """Add a plan to the demo run that changes only one commitment."""
+    await demo.household.write(
+        "MATCH (r:Run)-[:PROPOSED]->(:Plan {id: $demo}) "
+        "CREATE (r)-[:PROPOSED]->(p:Plan {id: $id, valid: true, applied: false}) "
+        "CREATE (p)-[:HAS_CHANGE]->(:Change {id: $id + '-c', kind: 'move', "
+        "commitment_id: $cid, from_value: $original, to_value: $change, version: 1})",
+        {
+            "demo": demo.plan_id,
+            "id": plan_id,
+            "cid": commitment_id,
+            "original": json.dumps({"owner_id": owner}),
+            "change": json.dumps(
+                {
+                    "kind": "move",
+                    "commitment_id": commitment_id,
+                    "new_start": "2026-12-15T16:30:00-08:00",
+                }
+            ),
+        },
+    )
+
+
+def test_dependent_commitment_owner_is_affected_and_must_approve(seed_demo):
+    # ellie-appointment DEPENDS_ON ellie-ride (seed), so moving only the ride affects Ellie.
+    async def scenario():
+        async with seed_demo() as demo:
+            await _single_change_plan(demo, "ride-only", RIDE, "william")
+            people = await affected_people(demo.household, "ride-only")
+            assert people == ["ellie", "william"]
+            await record_approval(demo.household, "ride-only", "william", "approve")
+            with pytest.raises(NotApproved) as err:
+                await apply_plan(demo.household, "ride-only")
+            assert "missing approval from ellie" in str(err.value)
+
+    asyncio.run(scenario())
+
+
+def test_for_person_who_is_not_a_dependent_is_affected_but_dependents_are_not(seed_demo):
+    async def scenario():
+        async with seed_demo() as demo:
+            # sophie-pickup is FOR Sophie (a dependent): she never approves.
+            await _single_change_plan(demo, "pickup-only", PICKUP, "sarah")
+            assert await affected_people(demo.household, "pickup-only") == ["sarah"]
+            # A ride FOR Emma (an adult) makes Emma affected even though William owns it.
+            await demo.household.write(
+                "MATCH (c:Commitment {id: $id}), (p:Person {id: 'emma'}) CREATE (c)-[:FOR]->(p)",
+                {"id": RIDE},
+            )
+            await _single_change_plan(demo, "ride-for-emma", RIDE, "william")
+            people = await affected_people(demo.household, "ride-for-emma")
+            assert people == ["ellie", "emma", "william"]
+            assert "sophie" not in people
+
+    asyncio.run(scenario())
+
+
+def test_demo_plan_affected_set_is_unchanged(seed_demo):
+    async def scenario():
+        async with seed_demo() as demo:
+            assert await affected_people(demo.household, demo.plan_id) == [
+                "ellie",
+                "sarah",
+                "william",
+            ]
+
+    asyncio.run(scenario())
