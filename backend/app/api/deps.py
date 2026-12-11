@@ -58,6 +58,7 @@ class AppState:
     google: Any = None
     onboarding: Any = None
     budget: Any = None
+    sources: Any = None
     limiter: RateLimiter = field(default_factory=RateLimiter)
     viz_tickets: VizTickets = field(default_factory=VizTickets)
 

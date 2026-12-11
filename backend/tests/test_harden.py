@@ -178,9 +178,41 @@ def test_token_expiry_sliding_single_write_and_legacy(tmp_path):
             auth.auth.write = counted
             try:
                 await auth.authenticate(sliding)
-                clock[0] += timedelta(hours=5)
+                assert len(writes) == 1
+
+                async def token_times():
+                    return (
+                        await auth.auth.read(
+                            "MATCH (t:Token {token_hash: $hash}) "
+                            "RETURN t.expires_at AS expires_at, t.refreshed_at AS refreshed_at, "
+                            "t.last_used_at AS last_used_at",
+                            {"hash": hashlib.sha256(sliding.encode()).hexdigest()},
+                        )
+                    )[0]
+
+                expected_refresh = origin + timedelta(days=80)
+                expected_expiry = origin + timedelta(days=170)
+                assert await token_times() == {
+                    "expires_at": expected_expiry,
+                    "refreshed_at": expected_refresh,
+                    "last_used_at": expected_refresh,
+                }
+                clock[0] = expected_refresh + timedelta(minutes=30)
                 await auth.authenticate(sliding)
                 assert len(writes) == 1
+                assert await token_times() == {
+                    "expires_at": expected_expiry,
+                    "refreshed_at": expected_refresh,
+                    "last_used_at": expected_refresh,
+                }
+                clock[0] = expected_refresh + timedelta(hours=5)
+                await auth.authenticate(sliding)
+                assert len(writes) == 2
+                assert await token_times() == {
+                    "expires_at": expected_expiry,
+                    "refreshed_at": expected_refresh,
+                    "last_used_at": expected_refresh + timedelta(hours=5),
+                }
             finally:
                 auth.auth.write = original_write
             clock[0] = origin + timedelta(days=120)

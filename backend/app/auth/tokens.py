@@ -474,6 +474,44 @@ class AuthStore:
         )
         return code
 
+    async def save_calendar_link(self, person_id: str, sealed: str, host: str) -> None:
+        await self.auth.write(
+            "MERGE (l:CalendarLink {person_id: $person}) "
+            "SET l.url_sealed = $sealed, l.host = $host, l.connected_at = $now, "
+            "l.last_synced_at = $now, l.last_error = NULL, l.removed_at = NULL",
+            {"person": person_id, "sealed": sealed, "host": host, "now": self.now()},
+        )
+
+    async def calendar_link(self, person_id: str) -> dict | None:
+        rows = await self.auth.read(
+            "MATCH (l:CalendarLink {person_id: $person}) WHERE l.removed_at IS NULL "
+            "RETURN l.url_sealed AS url_sealed, l.host AS host, "
+            "l.last_synced_at AS last_synced_at, l.last_error AS last_error",
+            {"person": person_id},
+        )
+        return rows[0] if rows else None
+
+    async def record_calendar_sync(self, person_id: str, error: str | None) -> None:
+        await self.auth.write(
+            "MATCH (l:CalendarLink {person_id: $person}) WHERE l.removed_at IS NULL "
+            "SET l.last_error = $error " + (", l.last_synced_at = $now" if error is None else ""),
+            {"person": person_id, "error": error, "now": self.now()},
+        )
+
+    async def remove_calendar_link(self, person_id: str) -> None:
+        await self.auth.write(
+            "MATCH (l:CalendarLink {person_id: $person}) "
+            "SET l.removed_at = $now, l.url_sealed = NULL",
+            {"person": person_id, "now": self.now()},
+        )
+
+    async def calendar_link_people(self) -> list[str]:
+        rows = await self.auth.read(
+            "MATCH (l:CalendarLink) WHERE l.removed_at IS NULL "
+            "RETURN l.person_id AS person_id ORDER BY l.person_id"
+        )
+        return [row["person_id"] for row in rows]
+
     async def consume_setup_code(self, code: str) -> None:
         rows = await self.auth.read(
             "MATCH (s:SetupCode) WHERE s.used_at IS NULL AND s.replaced_at IS NULL "
@@ -512,10 +550,28 @@ class AuthStore:
         return Member(person_id, bool(rows[0]["admin"])), token
 
     async def joined_ids(self) -> set[str]:
+        """Everyone admitted to this household, signed in or not; a household reset forgets them."""
         rows = await self.auth.read(
-            "MATCH (t:Token) WHERE t.revoked_at IS NULL RETURN DISTINCT t.person_id AS person_id"
+            "MATCH (t:Token) WHERE coalesce(t.household_reset, false) = false "
+            "RETURN DISTINCT t.person_id AS person_id"
         )
         return {r["person_id"] for r in rows}
+
+    async def signed_in_ids(self) -> set[str]:
+        rows = await self.auth.read(
+            "MATCH (t:Token) WHERE t.revoked_at IS NULL "
+            "RETURN t.person_id AS person_id, t.created_at AS created_at, t.expires_at AS expires_at"
+        )
+        now = self.now()
+        return {
+            row["person_id"]
+            for row in rows
+            if (
+                _as_datetime(row["expires_at"])
+                or _as_datetime(row["created_at"]) + timedelta(days=TOKEN_LIFETIME_DAYS)
+            )
+            > now
+        }
 
     async def revoke_all(self) -> None:
         await self.auth.transaction(
@@ -524,6 +580,8 @@ class AuthStore:
                     "MATCH (t:Token) WHERE t.revoked_at IS NULL SET t.revoked_at = $now",
                     {"now": self.now()},
                 ),
+                # Old tokens stay for the record but no longer count as joined: slugs get reused.
+                ("MATCH (t:Token) SET t.household_reset = true", {}),
                 (
                     "MATCH (i:Invite) WHERE i.used_at IS NULL SET i.used_at = $now",
                     {"now": self.now()},
@@ -534,6 +592,10 @@ class AuthStore:
                 ),
                 # A recovery code names a person id; the next household may reuse the id.
                 ("MATCH (r:RecoveryCode) DELETE r", {}),
+                (
+                    "MATCH (l:CalendarLink) SET l.removed_at = $now, l.url_sealed = NULL",
+                    {"now": self.now()},
+                ),
             ]
         )
 
