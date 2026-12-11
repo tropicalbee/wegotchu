@@ -195,7 +195,7 @@ export function LiveRun({ beat }: { beat: number }) {
         </span>
       </div>
 
-      <div className="grid h-[40rem] grid-cols-1 md:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="grid grid-cols-1 sm:h-[40rem] md:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)_minmax(0,26rem)]">
         {/* Sidebar */}
         <aside className="hidden flex-col gap-5 border-r border-line p-3 md:flex">
           <nav className="flex flex-col gap-0.5">
@@ -268,11 +268,11 @@ export function LiveRun({ beat }: { beat: number }) {
               <div
                 key={line.t}
                 className={cn(
-                  "grid grid-cols-[3rem_6.25rem_minmax(0,1fr)] gap-x-2",
+                  "grid grid-cols-[5.75rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[3rem_6.25rem_minmax(0,1fr)]",
                   beat < line.at && "invisible",
                 )}
               >
-                <samp className="num text-ink-3">{line.t}</samp>
+                <samp className="num hidden text-ink-3 sm:block">{line.t}</samp>
                 <samp className={cn("flex items-center gap-1.5 self-start", line.fixed ? "text-fix-ink" : "text-ink-3")}>
                   <Persona who={line.who} className="size-4" />
                   {line.who}
@@ -328,7 +328,7 @@ function ApprovalRequest({ beat }: { beat: number }) {
   return (
     <div
       data-shown={fixed ? "true" : "false"}
-      className="float-in absolute right-4 bottom-6 left-4 sm:left-auto sm:w-[23.5rem] lg:right-[1.5rem]"
+      className="float-in relative mx-3 mt-12 mb-4 sm:absolute sm:right-4 sm:bottom-6 sm:left-auto sm:m-0 sm:w-[23.5rem] lg:right-[1.5rem]"
     >
       {/* Ellie's approval, stacked behind like a second notification */}
       <Card

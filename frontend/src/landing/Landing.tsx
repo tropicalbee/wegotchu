@@ -88,7 +88,7 @@ export function Landing() {
           <p className="mt-5 max-w-[34ch] text-[clamp(1.125rem,1.5vw,1.3125rem)] leading-snug text-ink-2">
             One late meeting shouldn't become someone else's bad day.
           </p>
-          <div ref={heroActions.ref} className="mt-9 flex flex-wrap items-center gap-3">
+          <div ref={heroActions.ref} className="mt-9 grid gap-3 sm:flex sm:flex-wrap sm:items-center">
             <Button asChild className="h-12 rounded-full px-6 text-base">
               <a href="/app">Open the household</a>
             </Button>
@@ -109,7 +109,7 @@ export function Landing() {
             All four checks pass and the plan waits for William's and Ellie's approval.
           </p>
 
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2 sm:justify-end">
             {(Object.keys(WHY) as (keyof typeof WHY)[]).map((who) => (
               <Button
                 key={who}
@@ -136,7 +136,7 @@ export function Landing() {
               {paused ? "Play run" : "Pause run"}
             </Button>
           </div>
-          <p aria-live="polite" className={cn("mb-3 text-right text-base text-ink", !why && "sr-only")}>
+          <p aria-live="polite" className={cn("mb-3 text-base text-ink sm:text-right", !why && "sr-only")}>
             {why ? WHY[why] : ""}
           </p>
 

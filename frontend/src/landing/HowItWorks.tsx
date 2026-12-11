@@ -109,10 +109,10 @@ function Notice({ step }: { step: number }) {
 /** Trace: the disruption spreads along the graph, one hop at a time. */
 function Trace({ step }: { step: number }) {
   const node =
-    "beat absolute w-[29%] rounded-xl border bg-pane px-4 py-3 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.9)]";
+    "beat absolute w-[64%] rounded-xl border bg-pane px-4 py-3 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.9)] sm:w-[29%]";
   return (
     <div className="absolute inset-0">
-      <svg viewBox="0 0 100 360" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+      <svg viewBox="0 0 100 360" preserveAspectRatio="none" className="absolute inset-0 hidden h-full w-full sm:block" aria-hidden>
         <path
           d="M 32 80 C 35 80, 34 172, 37 172"
           fill="none"
@@ -133,11 +133,14 @@ function Trace({ step }: { step: number }) {
           opacity={step >= 3 ? 1 : 0}
         />
       </svg>
-      <div data-shown={on(step, 1)} className={cn(node, "top-12 left-[3%] border-line-strong")}>
+      <div data-shown={on(step, 1)} className={cn(node, "top-8 left-[4%] border-line-strong sm:top-12 sm:left-[3%]")}>
         <p className="text-[0.875rem] text-ink">Weekly sync</p>
         <p className="num text-[0.8125rem] text-ink-3">Sarah, now ends 18:30</p>
       </div>
-      <div data-shown={on(step, 2)} className={cn(node, "top-[8.75rem] left-[37%] border-dashed border-ink-2")}>
+      <div
+        data-shown={on(step, 2)}
+        className={cn(node, "top-[7.5rem] left-[18%] border-dashed border-ink-2 sm:top-[8.75rem] sm:left-[37%]")}
+      >
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-[0.875rem] text-ink">Sophie's pickup</p>
           <Badge variant="outline" className="border-dashed border-ink-2 text-ink">
@@ -146,7 +149,7 @@ function Trace({ step }: { step: number }) {
         </div>
         <p className="num truncate text-[0.8125rem] text-ink-3">17:30, no driver</p>
       </div>
-      <div data-shown={on(step, 3)} className={cn(node, "top-[14.5rem] left-[71%] border-line")}>
+      <div data-shown={on(step, 3)} className={cn(node, "top-[13rem] left-[32%] border-line sm:top-[14.5rem] sm:left-[71%]")}>
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-[0.875rem] text-ink">Ellie's clinic</p>
           <Badge variant="outline" className="border-line-strong text-ink-2">
@@ -198,18 +201,18 @@ function Ask({ step }: { step: number }) {
 /** Fix: each plan runs in a throwaway copy of the graph; two fail, one passes every rule. */
 function Fix({ step }: { step: number }) {
   const copy =
-    "beat absolute top-10 w-[30%] rounded-xl border bg-pane p-4 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.95)]";
+    "beat absolute w-[80%] rounded-xl border bg-pane p-4 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.95)] sm:top-10 sm:w-[30%]";
   const rules = ["No double booking", "No child alone", "Fixed plans stay", "Every ride has a driver"];
   return (
     <div className="absolute inset-0">
-      <div data-shown={on(step, 1)} className={cn(copy, "left-[3%] border-line")}>
+      <div data-shown={on(step, 1)} className={cn(copy, "top-5 left-[4%] border-line sm:left-[3%]")}>
         <p className="text-[0.8125rem] text-ink-3">Sandbox copy 1</p>
         <p className="mt-1 text-[0.9375rem] text-ink-3">William takes the pickup</p>
         <p data-shown={on(step, 2)} className="beat mt-3 flex items-center gap-2 text-[0.8125rem] text-ink-2">
           <X className="size-4" strokeWidth={2} /> Ellie left without a ride
         </p>
       </div>
-      <div data-shown={on(step, 3)} className={cn(copy, "left-[35%] border-line")}>
+      <div data-shown={on(step, 3)} className={cn(copy, "top-[4.25rem] left-[10%] border-line sm:left-[35%]")}>
         <p className="text-[0.8125rem] text-ink-3">Sandbox copy 2</p>
         <p className="mt-1 text-[0.9375rem] text-ink-3">Emma takes the pickup</p>
         <p data-shown={on(step, 4)} className="beat mt-3 flex items-center gap-2 text-[0.8125rem] text-ink-2">
@@ -220,7 +223,7 @@ function Fix({ step }: { step: number }) {
         data-shown={on(step, 5)}
         className={cn(
           copy,
-          "top-6 left-[67%] bg-raised",
+          "top-[7.5rem] left-[16%] bg-raised sm:top-6 sm:left-[67%]",
           step >= 10 ? "border-[var(--fix-edge)]" : "border-line-strong",
         )}
       >
