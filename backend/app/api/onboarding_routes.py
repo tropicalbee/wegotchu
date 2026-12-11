@@ -251,6 +251,13 @@ async def places(request: Request):
     return await get_state(request).onboarding.places()
 
 
+@router.get("/household/admin")
+async def household_admin(request: Request):
+    if not request.state.member.admin:
+        raise HTTPException(status_code=403, detail="admin required")
+    return await get_state(request).onboarding.admin_view(request.state.member.person_id)
+
+
 @router.get("/household/places/suggestions")
 async def suggestions(request: Request):
     return await get_state(request).onboarding.place_suggestions()

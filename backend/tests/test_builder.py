@@ -12,6 +12,73 @@ async def use_member(app, client, person_id):
     client.headers["Authorization"] = f"Bearer {token}"
 
 
+def test_confirm_flexibility_stays_private_and_preserves_sealed_fields(tmp_path):
+    async def scenario():
+        from backend.tests.test_api import running
+
+        async with running(tmp_path) as (app, client):
+            state = app.state.wegotchu
+            own = await state.household.read(
+                "MATCH (c:Commitment {uid: 'sarah-meeting@wegotchu'}) RETURN c.id AS id"
+            )
+            commitment_id = own[0]["id"]
+            constraint_id = "sarah:sarah-meeting@wegotchu"
+            before = await state.private["sarah"]._actor.read(
+                "MATCH (c:Constraint {id: $id}) RETURN c.private_text AS text, c.alternatives_json AS alternatives",
+                {"id": constraint_id},
+            )
+            assert before
+            response = await client.post(
+                "/builder/confirm",
+                json={
+                    "person_id": "sarah",
+                    "proposal_ids": [],
+                    "flexibility": {commitment_id: "droppable"},
+                },
+            )
+            assert response.status_code == 200, response.text
+            after = await state.private["sarah"]._actor.read(
+                "MATCH (c:Constraint {id: $id}) RETURN c.private_text AS text, c.alternatives_json AS alternatives",
+                {"id": constraint_id},
+            )
+            assert after == before
+            private = await state.private["sarah"].read(
+                "MATCH (c:Constraint {id: $id}) RETURN c.flexibility AS flexibility",
+                {"id": constraint_id},
+            )
+            assert private == [{"flexibility": "droppable"}]
+            household = await state.household.read(
+                "MATCH (c:Commitment {id: $id}) RETURN c.flexibility AS flexibility",
+                {"id": commitment_id},
+            )
+            assert household == [{"flexibility": None}]
+            messages = await state.household.read("MATCH (m:Message) RETURN m.public_text AS text")
+            assert messages == []
+            foreign = await state.household.read(
+                "MATCH (c:Commitment {owner_id: 'ellie'}) RETURN c.id AS id LIMIT 1"
+            )
+            denied = await client.post(
+                "/builder/confirm",
+                json={
+                    "person_id": "sarah",
+                    "proposal_ids": [],
+                    "flexibility": {foreign[0]["id"]: "fixed"},
+                },
+            )
+            assert denied.status_code == 422
+            assert (
+                await state.private["sarah"].read(
+                    "MATCH (c:Constraint {id: $id}) RETURN c.flexibility AS flexibility",
+                    {"id": constraint_id},
+                )
+            ) == private
+            await state.household.flush()
+            snapshot = (tmp_path / "data/household/graph.json").read_text(encoding="utf-8")
+            assert "flexibility" not in snapshot and "droppable" not in snapshot
+
+    asyncio.run(scenario())
+
+
 def test_builder_import_and_privacy(tmp_path):
     async def scenario():
         app = create_app(
@@ -31,8 +98,8 @@ def test_builder_import_and_privacy(tmp_path):
                 await use_member(app, client, "emma")
                 calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
                 for expected in (
-                    {"imported": 2, "updated": 0, "unknown_locations": []},
-                    {"imported": 0, "updated": 2, "unknown_locations": []},
+                    {"imported": 2, "updated": 0, "unknown_locations": [], "removed": 0},
+                    {"imported": 0, "updated": 2, "unknown_locations": [], "removed": 0},
                 ):
                     response = await client.post(
                         "/household/import-ics",

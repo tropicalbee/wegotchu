@@ -26,7 +26,13 @@ class CommitmentRecord:
 
 
 def expand_calendar(
-    ics_bytes: bytes, owner_id: str, start: date, days: int = 7
+    ics_bytes: bytes,
+    owner_id: str,
+    start: date,
+    days: int = 7,
+    *,
+    default_tz: ZoneInfo | None = None,
+    skip_all_day: bool = False,
 ) -> list[CommitmentRecord]:
     if days <= 0:
         raise ValueError("days must be positive")
@@ -38,7 +44,14 @@ def expand_calendar(
         begin = event.decoded("DTSTART")
         end = event.decoded("DTEND")
         if not isinstance(begin, datetime) or not isinstance(end, datetime):
+            if skip_all_day and not isinstance(begin, datetime) and not isinstance(end, datetime):
+                continue
             raise TypeError("calendar events must have datetime start and end")
+        if default_tz is not None:
+            if begin.tzinfo is None or begin.utcoffset() is None:
+                begin = begin.replace(tzinfo=default_tz)
+            if end.tzinfo is None or end.utcoffset() is None:
+                end = end.replace(tzinfo=default_tz)
         if (
             begin.tzinfo is None
             or begin.utcoffset() is None

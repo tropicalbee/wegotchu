@@ -93,7 +93,7 @@ class Onboarding:
     async def _people(self):
         return await self.household.read(
             "MATCH (p:Person) RETURN p.id AS id, p.name AS name, p.role AS role, p.seq AS seq, "
-            "p.has_agent AS has_agent, p.is_dependent AS is_dependent, p.can_drive AS can_drive, p.guest AS guest"
+            "p.has_agent AS has_agent, p.is_dependent AS is_dependent, p.can_drive AS can_drive, p.guest AS guest, p.admin AS admin"
         )
 
     async def _person(self, person_id):
@@ -403,10 +403,57 @@ class Onboarding:
             ]
         }
 
-    async def checklist(self):
+    async def _joined_people(self):
         joined = await self.auth.joined_ids()
+        return [
+            {**person, "joined": person["id"] in joined if person["has_agent"] else None}
+            for person in await self._people()
+        ]
+
+    @staticmethod
+    def _places_without_travel(places):
+        travelled = {p[key] for p in places["travel"] for key in ("from_id", "to_id")}
+        return [
+            {"id": place["id"], "name": place["name"]}
+            for place in places["places"]
+            if place["id"] not in travelled
+        ]
+
+    async def admin_view(self, viewer_id):
+        people = await self._joined_people()
+        viewer = next((person for person in people if person["id"] == viewer_id), None)
+        if viewer is None or not viewer["admin"]:
+            raise OnboardingError(403, "admin required")
+        signed_in = await self.auth.signed_in_ids()
+        places = await self.places()
+        families = await self.household.read(
+            "MATCH (h:Household {id: 'household'}) RETURN h.name AS name"
+        )
+        return {
+            "household_name": families[0]["name"] if families else None,
+            "timezone": self.household_zone().key,
+            "people": [
+                {
+                    "id": person["id"],
+                    "name": person["name"],
+                    "role": person["role"],
+                    "is_dependent": person["is_dependent"],
+                    "has_agent": person["has_agent"],
+                    "can_drive": person["can_drive"],
+                    "joined": person["joined"],
+                    "signed_in": person["id"] in signed_in if person["has_agent"] else None,
+                    "admin": person["admin"],
+                    "you": person["id"] == viewer_id,
+                }
+                for person in people
+            ],
+            "places_count": len(places["places"]),
+            "places_without_travel": self._places_without_travel(places),
+        }
+
+    async def checklist(self):
         people = []
-        for person in await self._people():
+        for person in await self._joined_people():
             owned = await self.household.read(
                 "MATCH (c:Commitment {owner_id: $owner}) RETURN c.id AS id, c.source AS source",
                 {"owner": person["id"]},
@@ -426,20 +473,15 @@ class Onboarding:
                     "name": person["name"],
                     "has_agent": person["has_agent"],
                     "is_dependent": person["is_dependent"],
-                    "joined": person["id"] in joined if person["has_agent"] else None,
-                    "has_calendar": any(c["source"] == "ics" for c in owned),
+                    "joined": person["joined"],
+                    "has_calendar": any(c["source"] in ("ics", "manual") for c in owned),
                     "builder_confirmed": confirmed if person["has_agent"] else None,
                 }
             )
         places = await self.places()
-        travelled = {p[key] for p in places["travel"] for key in ("from_id", "to_id")}
         return {
             "people": people,
-            "places_without_travel": [
-                {"id": p["id"], "name": p["name"]}
-                for p in places["places"]
-                if p["id"] not in travelled
-            ],
+            "places_without_travel": self._places_without_travel(places),
         }
 
     async def guest(self, name, ip):

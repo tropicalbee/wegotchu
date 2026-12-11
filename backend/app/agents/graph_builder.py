@@ -158,15 +158,25 @@ async def propose(household: StoreActor, llm: LLM, person_id: str) -> list[Propo
 
 
 async def confirm(
-    household: StoreActor, private: PrivateStore | None, proposals: list[Proposal], person_id: str
+    household: StoreActor,
+    private: PrivateStore | None,
+    proposals: list[Proposal],
+    person_id: str,
+    *,
+    flexibility: dict[str, str] | None = None,
 ) -> dict[str, int]:
-    if private is None and any(p.kind == "flexibility" for p in proposals):
+    if private is None and (flexibility or any(p.kind == "flexibility" for p in proposals)):
         raise ValueError("person has no private agent for flexibility")
     context = await _context(household, person_id)
     if any(not _valid(p, context) for p in proposals):
         raise ValueError("proposal references an unknown or foreign commitment or target")
     household_statements, private_statements = [], []
     by_id = {c["id"]: c for c in context["commitments"]}
+    for commitment_id, value in (flexibility or {}).items():
+        if commitment_id not in by_id or by_id[commitment_id]["owner_id"] != person_id:
+            raise ValueError("flexibility references an unknown or foreign commitment")
+        if value not in ("fixed", "movable", "droppable"):
+            raise ValueError("invalid flexibility")
     for p in proposals:
         params = {"from_id": p.from_id, "to_id": p.to_id, "owner": person_id}
         if p.kind == "flexibility":
@@ -200,6 +210,24 @@ async def confirm(
                     f"(b:{target_label} {{id: $to_id}}) MERGE (a)-[:{relation}]->(b)"
                 ),
                 params,
+            )
+        )
+    for commitment_id, value in (flexibility or {}).items():
+        uid = by_id[commitment_id]["uid"] or commitment_id.split("|")[0]
+        private_statements.append(
+            (
+                (
+                    "MERGE (c:Constraint {id: $id}) "
+                    "ON CREATE SET c.commitment_uid = $uid, c.alternatives_json = $alternatives, c.private_text = $text "
+                    "SET c.flexibility = $flexibility"
+                ),
+                {
+                    "id": f"{person_id}:{uid}",
+                    "uid": uid,
+                    "alternatives": private.seal("[]"),
+                    "text": private.seal(""),
+                    "flexibility": value,
+                },
             )
         )
     if household_statements:
