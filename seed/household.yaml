@@ -1,5 +1,6 @@
 date: 2026-12-15
-timezone: Asia/Kolkata
+timezone: America/Los_Angeles
+busy_only: [emma-busy@wegotchu]
 people:
   - {id: sarah, name: Sarah, role: mom, has_agent: true, can_drive: true, is_dependent: false, admin: true}
   - {id: william, name: William, role: dad, has_agent: true, can_drive: true, is_dependent: false, admin: true}
