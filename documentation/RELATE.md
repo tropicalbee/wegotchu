@@ -111,7 +111,7 @@ WHERE c.date <= date($today)
 RETURN coalesce(sum(c.cost * 2.0 ^ (-duration.inDays(c.date, date($today)).days / $half_life)), 0.0) AS load
 ```
 
-The scorer multiplies that load by 1.5 and adds it to the plan's score. The Explore preset [`queries/explore/ledger.cypher`](../queries/explore/ledger.cypher) shows covers and decayed load per person.
+The scorer multiplies that load by 1.5 and adds it to the plan's score. The half-life and the weight are settings in `backend/app/config.py`, chosen for the seed household, not measured. The Explore preset [`queries/explore/ledger.cypher`](../queries/explore/ledger.cypher) shows covers and decayed load per person.
 
 ## Decision provenance
 

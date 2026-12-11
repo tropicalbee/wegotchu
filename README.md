@@ -27,7 +27,15 @@ When a family plan breaks, wegotchu finds what else breaks, asks each person's h
 
 ## The problem
 
-Families run on plans that depend on each other. One parent picks up a child. The other drives a grandparent to the clinic. An aunt fills in when both are stuck. Calendar apps can show that two things clash, but the family still has to sort it out. A quick guess often breaks something else, and the person who always says yes ends up covering again.
+Families run on plans that depend on each other. One parent picks up a child. The other drives a grandparent to the clinic. An aunt fills in when both are stuck. When one plan slips, someone starts a round of texts and calls to work out who can go, usually while they are still stuck in the thing that ran late. A quick guess often breaks something else. And the answer tends to be the person who always says yes, until nobody asks them any more and everyone just assumes.
+
+A calendar app can show that two things clash. It doesn't know that grandma can't drive, that the clinic offered her an earlier slot, or that the aunt has already given up three evenings this month. wegotchu keeps track of those things and uses them to find a fix that nobody has to feel bad about.
+
+It is for three people in particular:
+
+- The one who ends up coordinating. They say what went wrong in one sentence and get a checked plan back, without working out every knock-on effect in their head.
+- The one who ends up covering. Their past favours count when the next fix is chosen, so being reliable stops meaning being picked every time.
+- The ones who can't fix it themselves, like a child waiting at the school gate or a grandparent who can't drive. A plan that leaves a child with nobody, or takes away a ride someone needs by double-booking their driver, fails the checks and can't be applied.
 
 Here is the example household on Tuesday 15 December 2026. Every person in it is made up.
 
@@ -35,7 +43,7 @@ Here is the example household on Tuesday 15 December 2026. Every person in it is
 2. William is free, but he is driving his mother Ellie, who can't drive, to her 17:00 appointment. If he picks up Sophie, Ellie misses it.
 3. Emma could go, but she has already covered three of the last four times.
 
-The fix that works: the clinic had quietly offered Ellie a 16:30 slot. Ellie moves to it, William drives her, then goes from the clinic to the school (10 minutes) and picks up Sophie at 17:30.
+The fix that works: the clinic had quietly offered Ellie a 16:30 slot. Ellie moves to it, William drives her, then goes from the clinic to the school (10 minutes) and picks up Sophie at 17:30. Sophie is collected on time, Ellie keeps her appointment, and Emma isn't asked again.
 
 ## How it works
 
@@ -45,9 +53,11 @@ In short:
 
 1. You say what happened in plain words. It works out which plan you mean and follows the knock-on problems from person to person.
 2. Each person's helper, which knows only that person's private notes, says yes, no or "how about this instead". A separate helper speaks up for children.
-3. Every possible plan is tried on a throwaway copy of the day and checked against the rules. Plans are scored for small changes and for fairness: a record of who covered for whom, where older favours count for less.
+3. Every possible plan is tried on a throwaway copy of the day and checked against the rules. Plans are scored for small changes and for fairness: a record of who covered for whom, where older favours count for less. The numbers in that score are my own settings, not a measure of fairness tested with real families (see [How fairness is scored](#how-fairness-is-scored)).
 4. The people the plan touches approve it: whoever gains, loses or moves a plan, the people those plans are for, and the owners of plans that depend on a changed one (one step out). Then it is applied in one go or not at all, and each person can download an updated calendar.
 5. Every choice is saved, so you can ask "why not William?" and follow the answer.
+
+Which steps run, and in what order, is fixed in code by default (`COORDINATOR=guided`). The AI reads your message and writes each helper's reply, but the coordinating helper follows a set procedure: find the plan, trace what breaks, ask the people who could help, try the plans, score them. With `COORDINATOR=llm` the model chooses its own steps instead. Either way, the same rules check every plan.
 
 ![A fix after everyone approved it: the chosen plan, two plans that failed their checks, and the messages that led there](assets/screenshots/plan-applied.png)
 
@@ -232,6 +242,12 @@ The Explore page in the app runs the same kind of questions, read-only, and draw
 The "Who covered" page shows the record of who covered for whom. Older favours count for less, so one busy week does not follow someone around:
 
 ![The Who covered page: Emma has covered 3 of the last 4 times](assets/screenshots/fairness-ledger.png)
+
+### How fairness is scored
+
+A plan's score is the cost of its changes plus a fairness term. Taking over someone's plan costs 2, moving a plan that can move costs 3, and dropping one that can be dropped costs 4. Extra travel adds 0.1 a minute and each extra person involved adds 1. The fairness term is the covering person's past favours, each one halving in weight every 14 days, times 1.5. Anyone who has covered 3 or more times in the last 28 days is marked as overloaded.
+
+I picked these numbers so that the example family comes out the way a person would expect. They are not drawn from research, and nobody has checked them against how real families judge what is fair. A family that sees it differently can change them in [`backend/app/config.py`](backend/app/config.py). Every plan shows its score broken down term by term, so you can see what pushed a plan up or down.
 
 ## Bringing your own calendar
 

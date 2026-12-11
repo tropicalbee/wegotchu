@@ -97,7 +97,7 @@ The sandbox is closed after the call. The household store is untouched.
 - Fairness: for each absorber, the sum of `cost x 2^(-age_days / 14)` over their `COVERED_FOR` edges ([`queries/ledger.cypher`](../queries/ledger.cypher)), times 1.5.
 - A plan is labelled overloaded when an absorber has covered 3 or more times in the last 28 days.
 
-The score breakdown is stored on the plan and shown in the app. A plan rejected for fairness gets a `REJECTED_FOR {reason: 'fairness'}` edge to the person it would have overloaded.
+These constants are engineering choices, tuned so the seed household gives the expected result. They are not a validated measure of household fairness. The score breakdown is stored on the plan and shown in the app. A plan rejected for fairness gets a `REJECTED_FOR {reason: 'fairness'}` edge to the person it would have overloaded.
 
 ## Approval and apply
 
