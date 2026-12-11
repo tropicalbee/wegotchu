@@ -70,7 +70,9 @@ def test_ledger_counts_the_cover_the_last_run_applied(demo_data_dir):
                 {"run_id": run_id},
             )
             ledger = await actor.read((ROOT / "queries/explore/ledger.cypher").read_text("utf-8"))
-            drawn = await actor.read((ROOT / "queries/explore/graph/ledger.cypher").read_text("utf-8"))
+            drawn = await actor.read(
+                (ROOT / "queries/explore/graph/ledger.cypher").read_text("utf-8")
+            )
         finally:
             await actor.close()
         assert applied, "the demo run applied a plan, so someone covered"
