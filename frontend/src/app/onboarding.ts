@@ -1,0 +1,60 @@
+import api, { type Api, type Session } from "./api";
+import { navigate } from "./navigation";
+
+export type Route = `/app${string}`;
+export type Person = { person_id: string; name: string; has_agent: boolean; is_dependent: boolean; joined: boolean | null; has_calendar: boolean; builder_confirmed: boolean; role?: string; can_drive?: boolean };
+export type Checklist = { people: Person[]; places_without_travel: { id: string; name: string }[]; places_count?: number };
+export type SetupStatus = { state: string; household_name?: string | null };
+export type Place = { id: string; name: string; owner_id: string | null };
+export type PlacesData = { places: Place[]; travel: { from_id: string; to_id: string; minutes: number }[] };
+export type Me = { person_id: string; name: string; admin: boolean; can_drive?: boolean; role?: string };
+
+export function nextStep(session: Session, status: SetupStatus, checklist: Checklist): Route {
+  if (!session.token) return status.state === "empty" ? "/app/setup" : "/app/join";
+  if (session.admin && (checklist.places_count === 0 || checklist.people.length < 2)) return "/app/start";
+  if (session.admin && checklist.places_without_travel.length) return "/app/places";
+  if (session.admin && !session.invites_visited && checklist.people.some((p) => p.has_agent && p.person_id !== session.person_id && p.joined === false)) return "/app/invites";
+  const own = checklist.people.find((p) => p.person_id === session.person_id);
+  if (!own?.has_calendar) return "/app/calendar";
+  if (!own.builder_confirmed) return "/app/understood";
+  if (!session.notes_seen) return "/app/notes";
+  return "/app";
+}
+
+const memoryFlags = new Set<string>();
+export function seen(key: "invites_visited" | "notes_seen", value?: boolean): boolean {
+  const storageKey = key === "notes_seen" ? "wegotchu.notes_seen" : "wegotchu.invites_visited";
+  try {
+    if (value) { window.sessionStorage.setItem(storageKey, "true"); memoryFlags.add(key); }
+    return memoryFlags.has(key) || window.sessionStorage.getItem(storageKey) === "true";
+  } catch { if (value) memoryFlags.add(key); return memoryFlags.has(key); }
+}
+
+export async function chooseNext(client: Api = api): Promise<Route> {
+  const status = await client.get<SetupStatus>("/setup/status");
+  let session = client.session();
+  if (!session.token) return nextStep(session, status, { people: [], places_without_travel: [] });
+  if (!session.person_id) {
+    const me = await client.get<Me>("/me");
+    client.acceptSession({ token: client.token()!, person_id: me.person_id, admin: me.admin });
+    session = client.session();
+  }
+  const [checklist, places] = await Promise.all([client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places")]);
+  return nextStep({ ...session, invites_visited: seen("invites_visited"), notes_seen: seen("notes_seen") }, status, { ...checklist, places_count: places.places.length });
+}
+
+export async function moveNext(client: Api = api) { navigate(await chooseNext(client)); }
+
+let setupCode = "";
+let setupError = "";
+export function setupDraft(code?: string, error?: string) {
+  if (code !== undefined) setupCode = code;
+  if (error !== undefined) setupError = error;
+  return { code: setupCode, error: setupError };
+}
+
+export function extractSetup(value: string) {
+  const trimmed = value.trim();
+  try { return new URL(trimmed).hash ? new URLSearchParams(new URL(trimmed).hash.slice(1)).get("setup") ?? "" : trimmed; }
+  catch { return trimmed; }
+}

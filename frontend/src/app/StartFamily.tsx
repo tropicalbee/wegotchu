@@ -4,17 +4,14 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
+import api, { type Api } from "./api";
+import { navigate } from "./navigation";
+import { Sheet } from "./Sheet";
+import { FieldError, OnboardingState } from "./OnboardingState";
+import { usePeoplePlaces, type PersonSpec } from "./usePeoplePlaces";
+import { useSetup } from "./useSetup";
 
 // Design state: Sarah setting up her family, four people added, about to add one more.
-
-type Member = { name: string; about: string; you?: boolean; child?: boolean; invite?: boolean };
-
-const PEOPLE: Member[] = [
-  { name: "Sarah", about: "Drives", you: true, invite: true },
-  { name: "William", about: "Partner, drives", invite: true },
-  { name: "Sophie", about: "Daughter, 8", child: true },
-  { name: "Ellie", about: "William’s mother, doesn’t drive", invite: true },
-];
 
 const ROLES = ["Partner", "Child", "Grandparent", "Sibling", "Other"];
 
@@ -26,11 +23,12 @@ function Face({ name, className }: { name: string; className?: string }) {
   );
 }
 
-function Choice({ on, children }: { on?: boolean; children: React.ReactNode }) {
+function Choice({ on, children, onClick }: { on?: boolean; children: React.ReactNode; onClick?: () => void }) {
   return (
     <button
       type="button"
       aria-pressed={on}
+      onClick={onClick}
       className={cn(
         "h-9 rounded-full border px-3.5 text-[0.875rem] transition-colors active:bg-raised",
         on ? "border-ink bg-ink text-paper" : "border-line-strong text-ink-2 hover:text-ink",
@@ -41,16 +39,19 @@ function Choice({ on, children }: { on?: boolean; children: React.ReactNode }) {
   );
 }
 
-function Toggle({ on, label, hint }: { on?: boolean; label: string; hint: string }) {
+function Toggle({ on, label, hint, onChange }: { on?: boolean; label: string; hint: string; onChange: () => void }) {
   return (
     <label className="flex items-center gap-3 py-3">
       <span className="min-w-0 flex-1">
         <span className="block text-[0.9375rem] text-ink">{label}</span>
         <span className="block text-[0.8125rem] text-ink-3">{hint}</span>
       </span>
-      <span
+      <button
+        type="button"
         role="switch"
         aria-checked={on}
+        aria-label={label}
+        onClick={onChange}
         className={cn(
           "relative h-6 w-10 shrink-0 rounded-full border transition-colors",
           on ? "border-ink bg-ink" : "border-line-strong bg-raised",
@@ -62,26 +63,25 @@ function Toggle({ on, label, hint }: { on?: boolean; label: string; hint: string
             on ? "translate-x-[1.1875rem] bg-paper" : "translate-x-[0.1875rem] bg-ink-3",
           )}
         />
-      </span>
+      </button>
     </label>
   );
 }
 
 /** The add-a-person sheet: one name, who they are, two plain questions. */
-function AddPerson({ onClose }: { onClose: () => void }) {
+export function AddPerson({ onClose, adults = [], onSave, pending, error, initial }: { onClose: () => void; adults?: { id: string; name: string }[]; onSave: (spec: PersonSpec) => Promise<unknown>; pending?: boolean; error?: string; initial?: { name: string; role: string; can_drive: boolean } }) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [role, setRole] = useState(initial?.role ?? "Partner");
+  const [canDrive, setCanDrive] = useState(initial?.can_drive ?? false);
+  const [phone, setPhone] = useState(true);
+  const [carers, setCarers] = useState<string[]>([]);
+  const child = role === "Child";
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-paper/70" />
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-title"
-        className="relative w-full max-w-[30rem] rounded-t-3xl border-t border-line-strong bg-pane px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
-      >
+    <Sheet title={initial ? "Edit a person" : "Add a person"} onClose={onClose}>
         <span aria-hidden className="mx-auto block h-1 w-9 rounded-full bg-line-strong" />
         <header className="mt-4 flex items-center">
           <h2 id="add-title" className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-ink">
-            Add a person
+            {initial ? "Edit a person" : "Add a person"}
           </h2>
           <button
             type="button"
@@ -98,32 +98,45 @@ function AddPerson({ onClose }: { onClose: () => void }) {
         </label>
         <input
           id="person-name"
-          defaultValue="Emma"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-paper px-3.5 text-[1rem] text-ink"
         />
 
-        <p className="mt-4 text-[0.8125rem] text-ink-2">Who is Emma to you?</p>
+        <FieldError message={error} />
+        <p className="mt-4 text-[0.8125rem] text-ink-2">Who are they to you?</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          {ROLES.map((role) => (
-            <Choice key={role} on={role === "Sibling"}>
-              {role}
+          {ROLES.map((option) => (
+            <Choice key={option} on={role === option} onClick={() => setRole(option)}>
+              {option}
             </Choice>
           ))}
         </div>
 
-        <div className="mt-3 divide-y divide-line">
-          <Toggle on label="Can drive" hint="We can ask Emma to cover a ride" />
-          <Toggle on label="Has a phone" hint="Emma gets an invite and her own agent" />
-        </div>
+        {child && !initial ? <><p className="mt-4 text-[0.8125rem] text-ink-2">Who looks after them?</p><div className="mt-2 flex flex-wrap gap-2">{adults.map((adult) => <Choice key={adult.id} on={carers.includes(adult.id)} onClick={() => setCarers((old) => old.includes(adult.id) ? old.filter((id) => id !== adult.id) : [...old, adult.id])}>{adult.name}</Choice>)}</div></> : <div className="mt-3 divide-y divide-line">
+          <Toggle on={canDrive} onChange={() => setCanDrive(!canDrive)} label="Can drive" hint="We can ask them to cover a ride" />
+          {!initial && <Toggle on={phone} onChange={() => setPhone(!phone)} label="Has a phone" hint="They get an invite and their own agent" />}
+        </div>}
 
-        <Button className="mt-4 h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Add Emma</Button>
-      </section>
-    </div>
+        <Button disabled={pending || !name.trim()} onClick={async () => { const result = await onSave(initial ? { name: name.trim(), role, can_drive: canDrive } : child ? { name: name.trim(), role, is_dependent: true, cared_for_by: carers } : { name: name.trim(), role, can_drive: canDrive, has_agent: phone }); if (result) onClose(); }} className="mt-4 h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? initial ? "Saving..." : "Adding..." : initial ? "Save" : `Add ${name || "a person"}`}</Button>
+    </Sheet>
   );
 }
 
-export function StartFamily() {
+export function StartFamily({ client = api }: { client?: Api }) {
   const [sheet, setSheet] = useState(() => new URLSearchParams(window.location.search).has("sheet"));
+  const state = usePeoplePlaces(client);
+  const setup = useSetup(client);
+  const [family, setFamily] = useState("");
+  const [yourName] = useState("");
+  const people = (state.data?.checklist.people ?? []).map((p) => ({ ...p, you: p.person_id === state.data?.me?.person_id, about: p.role ?? (p.is_dependent ? "Child" : "Adult"), invite: p.has_agent, child: p.is_dependent }));
+  const displayed = [...people, ...state.draftPeople.map((p, index) => ({ ...p, person_id: `draft-${index}`, you: false, about: p.role, invite: p.has_agent, child: p.is_dependent }))];
+  const continueSetup = () => setup.action("continue", async () => {
+    let ownId = client.session().person_id;
+    if (!client.token()) { const reply = await setup.setup(family, yourName, Intl.DateTimeFormat().resolvedOptions().timeZone); if (!reply) return; ownId = reply.person_id; }
+    if (ownId) await state.saveDrafts(ownId);
+    navigate("/app/places");
+  });
 
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
@@ -131,6 +144,7 @@ export function StartFamily() {
         <button
           type="button"
           aria-label="Back"
+          onClick={() => navigate("/app/setup")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
@@ -144,18 +158,21 @@ export function StartFamily() {
         <p className="mt-2 text-[0.9375rem] text-ink-2">
           Add everyone who shares pickups, rides and appointments. Kids too.
         </p>
+        <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
 
         <label htmlFor="family" className="mt-7 block text-[0.8125rem] text-ink-2">
           Family name
         </label>
         <input
           id="family"
-          defaultValue="Our family"
+          value={family || state.data?.me && (state.data.me as typeof state.data.me & { household_name?: string }).household_name || ""}
+          onChange={(event) => setFamily(event.target.value)}
+          disabled={!!client.token()}
           className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-pane px-3.5 text-[1rem] text-ink"
         />
 
         <ul className="mt-7 divide-y divide-line border-y border-line">
-          {PEOPLE.map((p) => (
+          {displayed.map((p) => (
             <li key={p.name}>
               <button type="button" className="flex w-full items-center gap-3 py-3 text-left active:bg-pane">
                 <Face name={p.name} />
@@ -186,13 +203,14 @@ export function StartFamily() {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
-          Continue with 4 people
+        <FieldError message={setup.errors.name || setup.errors.continue} />
+        <Button disabled={setup.pending.continue || !client.token() && (!family.trim() || !yourName.trim())} onClick={() => void continueSetup()} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
+          {setup.pending.continue ? "Saving..." : `Continue with ${Math.max(1, displayed.length)} people`}
         </Button>
         <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">You can add people later.</p>
       </footer>
 
-      {sheet && <AddPerson onClose={() => setSheet(false)} />}
+      {sheet && <AddPerson onClose={() => setSheet(false)} adults={people.filter((p) => !p.child).map((p) => ({ id: p.person_id, name: p.name }))} onSave={state.addPerson} pending={state.pending.name} error={state.errors.name} />}
     </div>
   );
 }

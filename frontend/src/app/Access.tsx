@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, Copy, KeyRound, Laptop, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
+import { useState } from "react";
 
 // Four small access screens, all passwordless: setup code, recovery code, signed out, another device.
 
@@ -68,7 +69,8 @@ export function SetupCode() {
 }
 
 /** Shown once, right after setup: the admin's way back in without the server. */
-export function RecoveryCode() {
+export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: () => void }) {
+  const [copied, setCopied] = useState(false);
   return (
     <Shell>
       <main className="min-h-0 flex-1 overflow-y-auto px-5">
@@ -80,20 +82,22 @@ export function RecoveryCode() {
         </Title>
         <div className="mt-7 rounded-2xl border border-line-strong bg-pane p-4">
           <p className="num font-mono text-[1.0625rem] leading-relaxed tracking-[0.02em] break-all text-ink">
-            wgr_7Hq2-Lm9X-Pa4K-v8Ze-3TnB
+            {code}
           </p>
           <Button
+            disabled={!code}
+            onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => setCopied(false)); }}
             variant="outline"
             className="mt-3 h-9 rounded-full border-line-strong bg-transparent px-3.5 text-[0.875rem] active:bg-raised"
           >
             <Copy className="size-4" strokeWidth={1.75} />
-            Copy
+            {copied ? "Copied" : "Copy"}
           </Button>
         </div>
         <p className="mt-3 text-[0.8125rem] text-ink-3">Keep it in your password manager or somewhere only you can reach.</p>
       </main>
       <Footer>
-        <Button className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
+        <Button onClick={onSaved} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
           <Check className="size-4" strokeWidth={2.5} />
           I saved it
         </Button>

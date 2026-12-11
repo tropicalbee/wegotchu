@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
 import api, { ApiError, type Api } from "./api";
 import { navigate } from "./navigation";
+import { FieldError } from "./OnboardingState";
 
 // Design state: Ellie opening the invite link Sarah sent her.
 
@@ -18,6 +19,15 @@ export function Join({ client = api }: { client?: Api }) {
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [guest, setGuest] = useState(false);
+  const [name, setName] = useState("");
+  const guestJoin = async () => {
+    if (!name.trim() || joining.current) return;
+    joining.current = true; setPending(true); setError("");
+    try { const reply = await client.post<{ token: string; person_id: string; admin: boolean }>("/demo/guest", { name: name.trim() }); client.acceptSession(reply); navigate("/app"); }
+    catch (reason) { setError(reason instanceof ApiError ? reason.status === 404 ? "Guest access is off." : reason.detail : "Can't reach wegotchu. Check your connection."); }
+    finally { joining.current = false; setPending(false); }
+  };
   const started = useRef(false);
   const joining = useRef(false);
   const join = async (value: string) => {
@@ -26,7 +36,7 @@ export function Join({ client = api }: { client?: Api }) {
     setPending(true);
     setError("");
     try { await client.join(value.trim()); navigate("/app"); }
-    catch (reason) { setError(reason instanceof ApiError ? reason.detail : "Can’t reach wegotchu. Check your connection."); }
+    catch (reason) { setError(reason instanceof ApiError ? reason.detail : "Can't reach wegotchu. Check your connection."); }
     finally { joining.current = false; setPending(false); }
   };
   useEffect(() => {
@@ -74,6 +84,7 @@ export function Join({ client = api }: { client?: Api }) {
           <Button disabled={pending || !code.trim()} type="submit" className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? "Joining..." : "Join family"}</Button>
         </form>
         <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">Ask your family for your own invitation link.</p>
+        {import.meta.env.VITE_DEMO_GUESTS === "true" && <><button type="button" onClick={() => setGuest(true)} className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">Try as a new member</button>{guest && <><label htmlFor="guest-name" className="mt-4 block text-[0.8125rem] text-ink-2">Name</label><input id="guest-name" value={name} onChange={(event) => setName(event.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-pane px-3.5 text-[1rem] text-ink" /><Button disabled={pending || !name.trim()} onClick={() => void guestJoin()} className="mt-4 h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? "Joining..." : "Continue"}</Button><FieldError message={error} /></>}</>}
       </footer>
     </div>
   );

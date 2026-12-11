@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarArrowUp, CalendarPlus, ChevronDown, ChevronLeft, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
+import api, { type Api } from "./api";
+import { navigate } from "./navigation";
+import { useCalendar } from "./useCalendar";
+import { OnboardingState, FieldError } from "./OnboardingState";
 
 // Design state: Ellie on her phone right after joining, pasting her iPhone calendar link.
 
@@ -46,9 +50,9 @@ function Help() {
   );
 }
 
-function Other({ icon: Icon, label, hint }: { icon: typeof Link2; label: string; hint: string }) {
+function Other({ icon: Icon, label, hint, onClick }: { icon: typeof Link2; label: string; hint: string; onClick: () => void }) {
   return (
-    <button type="button" className="flex w-full items-center gap-3 py-3 text-left active:bg-pane">
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 py-3 text-left active:bg-pane">
       <span className="grid size-10 shrink-0 place-items-center rounded-full border border-line-strong">
         <Icon className="size-[1.125rem] text-ink-2" strokeWidth={1.75} />
       </span>
@@ -60,13 +64,17 @@ function Other({ icon: Icon, label, hint }: { icon: typeof Link2; label: string;
   );
 }
 
-export function Calendar() {
+export function Calendar({ client = api }: { client?: Api }) {
+  const state = useCalendar(client);
+  const [url, setUrl] = useState("");
+  const file = useRef<HTMLInputElement>(null);
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
         <button
           type="button"
           aria-label="Back"
+          onClick={() => navigate("/app/invites")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
@@ -80,6 +88,7 @@ export function Calendar() {
         <p className="mt-2 text-[0.9375rem] text-ink-2">
           Your agent needs to know when you’re busy. Nothing is shared until you say so.
         </p>
+        <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
 
         <label htmlFor="cal-link" className="mt-7 block text-[0.8125rem] text-ink-2">
           Paste your calendar link
@@ -89,10 +98,14 @@ export function Calendar() {
           <input
             id="cal-link"
             inputMode="url"
-            defaultValue="webcal://p42-caldav.icloud.com/published/2/MTk…"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            disabled={state.pending.link}
             className="h-11 w-full truncate rounded-xl border border-line-strong bg-pane pr-3.5 pl-10 text-[1rem] text-ink"
           />
         </div>
+        <FieldError message={state.errors.link} />
+        {state.summary && <p className="mt-1.5 text-[0.8125rem] text-ink-3">Added {state.summary.imported + state.summary.updated} plans{state.summary.unknown_locations.length ? `. ${state.summary.unknown_locations.length} places we don't know yet` : ""}</p>}
         <p className="mt-1.5 text-[0.8125rem] text-ink-3">We check it every hour, so changes show up on their own.</p>
 
         <p className="mt-6 text-[0.8125rem] text-ink-2">Where do I find it?</p>
@@ -102,14 +115,16 @@ export function Calendar() {
 
         <p className="mt-6 text-[0.8125rem] text-ink-2">Or</p>
         <div className="mt-1 divide-y divide-line">
-          <Other icon={CalendarPlus} label="Add plans by hand" hint="Pickups, appointments, the things others rely on" />
-          <Other icon={CalendarArrowUp} label="Choose a calendar file" hint="An .ics file from a computer, up to 1 MB" />
+          <Other icon={CalendarPlus} label="Add plans by hand" hint="Pickups, appointments, the things others rely on" onClick={() => navigate("/app/plans")} />
+          <Other icon={CalendarArrowUp} label="Choose a calendar file" hint="An .ics file from a computer, up to 1 MB" onClick={() => file.current?.click()} />
+          <input ref={file} type="file" accept=".ics,text/calendar" aria-label="Calendar file" className="hidden" disabled={state.pending.file} onChange={(event) => { const selected = event.target.files?.[0]; if (selected) void state.upload(selected); event.target.value = ""; }} />
+          <FieldError message={state.errors.file} />
         </div>
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Connect calendar</Button>
-        <button type="button" className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">
+        <Button disabled={state.pending.link || state.status === "loading" || !state.summary && !url.trim()} onClick={() => state.summary ? void state.skip() : void state.connect(url)} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{state.pending.link ? "Connecting..." : state.summary ? "Continue" : "Connect calendar"}</Button>
+        <button type="button" disabled={state.pending.skip} onClick={() => void state.skip()} className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">
           Skip for now
         </button>
       </footer>
