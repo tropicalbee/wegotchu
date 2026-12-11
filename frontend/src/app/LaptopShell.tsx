@@ -1,0 +1,165 @@
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { HeartHandshake, MessagesSquare, Route, Search, Settings, Users } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
+import { LogoMark } from "../landing/Logo";
+import api, { type Api } from "./api";
+import { navigate } from "./navigation";
+
+export type Member = { id: string; name: string; role: string | null; is_dependent: boolean };
+export type Family = { me: { person_id: string; name: string; admin: boolean; household_name?: string | null }; people: Member[] };
+type GraphNode = { data: { id: string; name?: string; role?: string | null; is_dependent?: boolean; type: string } };
+
+// One read per client, shared by the title bar and the sidebar; a failed read is dropped so the next mount retries.
+const families = new WeakMap<Api, Promise<Family>>();
+
+function loadFamily(client: Api): Promise<Family> {
+  let flight = families.get(client);
+  if (!flight) {
+    flight = Promise.all([
+      client.get<Family["me"]>("/me"),
+      client.get<{ nodes: GraphNode[] }>("/household/graph"),
+    ]).then(([me, graph]) => ({
+      me,
+      people: graph.nodes
+        .filter((node) => node.data.type === "Person")
+        .map(({ data }) => ({ id: data.id, name: data.name ?? data.id, role: data.role ?? null, is_dependent: Boolean(data.is_dependent) })),
+    }));
+    flight.catch(() => families.delete(client));
+    families.set(client, flight);
+  }
+  return flight;
+}
+
+export function useFamily(client: Api = api): Family | null {
+  const [family, setFamily] = useState<Family | null>(null);
+  useEffect(() => {
+    let active = true;
+    loadFamily(client).then((value) => { if (active) setFamily(value); }, () => undefined);
+    return () => { active = false; };
+  }, [client]);
+  return family;
+}
+
+export function Face({ name, fixed, className }: { name: string; fixed?: boolean; className?: string }) {
+  return (
+    <Avatar className={cn("size-7 border border-line-strong", className)}>
+      <AvatarFallback
+        className={cn("text-[0.75rem] font-medium", fixed ? "bg-fix-soft text-fix-ink" : "bg-raised text-ink-2")}
+      >
+        {name[0]}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** A real link (middle-click and keyboard work) that moves inside the app on a plain click. */
+function AppLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
+  const follow = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(to);
+  };
+  return (
+    <a
+      href={to}
+      onClick={follow}
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem]",
+        current ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised/60 hover:text-ink",
+      )}
+    >
+      {children}
+    </a>
+  );
+}
+
+const NAV = [
+  { icon: MessagesSquare, label: "Family thread", to: "/app" },
+  { icon: Route, label: "Fixes", to: "/app/fixes" },
+  { icon: HeartHandshake, label: "Who covered", to: "/app/covered" },
+  { icon: Search, label: "Explore", to: "/app/explore" },
+];
+
+export function Sidebar({ active = "Family thread", client = api }: { active?: string; client?: Api }) {
+  const family = useFamily(client);
+  return (
+    <aside className="hidden min-h-0 flex-col border-r border-line px-3 py-4 md:flex">
+      <nav className="flex flex-col gap-0.5" aria-label="Main">
+        {NAV.map(({ icon: Icon, label, to }) => (
+          <AppLink key={label} to={to} current={label === active}>
+            <Icon className="size-4" strokeWidth={1.75} />
+            {label}
+          </AppLink>
+        ))}
+      </nav>
+
+      <p id="people-heading" className="mt-7 px-2.5 text-[0.75rem] text-ink-3">People</p>
+      <ul aria-labelledby="people-heading" className="mt-1.5 flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+        {family?.people.map((p) => {
+          const you = p.id === family.me.person_id;
+          return (
+            <li key={p.id} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5">
+              <Face name={p.name} />
+              <span className="min-w-0">
+                <span className="block text-[0.875rem] text-ink">{p.name}</span>
+                {(p.role || you) && (
+                  <span className="block truncate text-[0.75rem] text-ink-3">
+                    {you ? (p.role ? `${p.role}, you` : "You") : p.role}
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
+        {family?.me.admin && (
+          <AppLink to="/app/family" current={active === "Family"}>
+            <Users className="size-4" strokeWidth={1.75} />
+            Family
+            <span className="ml-auto text-[0.75rem] text-ink-3">Admin</span>
+          </AppLink>
+        )}
+        <AppLink to="/app/settings" current={active === "Settings"}>
+          <Settings className="size-4" strokeWidth={1.75} />
+          Settings
+        </AppLink>
+      </div>
+    </aside>
+  );
+}
+
+/** The laptop window: title bar, sidebar and the current view. Below 768px the sidebar steps aside. */
+export function LaptopShell({
+  active,
+  client = api,
+  mainClassName,
+  children,
+}: {
+  active: string;
+  client?: Api;
+  mainClassName?: string;
+  children: ReactNode;
+}) {
+  const family = useFamily(client);
+  return (
+    <div className="flex h-dvh flex-col bg-paper text-ink">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 text-[0.875rem]">
+        <a href="/app" aria-label="Family thread" className="rounded-md">
+          <LogoMark className="size-[1.375rem] text-ink" />
+        </a>
+        <span className="truncate text-ink-3">{family?.me.household_name || "Our family"}</span>
+        <span className="text-ink-3">/</span>
+        <span className="text-ink">{active}</span>
+        {family && <Face name={family.me.name} className="ml-auto size-7" />}
+      </header>
+      <div className="grid min-h-0 flex-1 md:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
+        <Sidebar active={active} client={client} />
+        <main className={cn("min-h-0", mainClassName)}>{children}</main>
+      </div>
+    </div>
+  );
+}

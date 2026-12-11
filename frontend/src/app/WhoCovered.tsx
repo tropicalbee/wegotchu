@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, HeartHandshake } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LogoMark } from "../landing/Logo";
-import { Face, Sidebar } from "./Desktop";
-
-// Design state: reads GET /ledger (the preview serves the proposed shape from the real store). Nothing is hard-coded.
+import api, { type Api } from "./api";
+import { Face, LaptopShell } from "./LaptopShell";
+import { message } from "./useOnboarding";
 
 type Person = { person_id: string | null; name: string; load: number; covered: number; total: number; overloaded: boolean };
 type Cover = { date: string; by: string; for: string; reason: string | null };
@@ -60,34 +59,27 @@ function History({ covers }: { covers: Cover[] }) {
 }
 
 /** Fairness over time: who has been absorbing the family's broken plans, and who gets a break next. */
-export function WhoCovered() {
+export function WhoCovered({ client = api }: { client?: Api }) {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    fetch("/ledger")
-      .then((r) => r.json())
-      .then(setLedger)
-      .catch(() => setError("Can’t reach wegotchu. Check your connection."));
-  }, []);
+    let active = true;
+    client.get<Ledger>("/ledger").then(
+      (value) => { if (active) setLedger(value); },
+      (failure) => { if (active) setError(message(failure)); },
+    );
+    return () => { active = false; };
+  }, [client]);
   const resting = ledger?.people.filter((p) => p.overloaded) ?? [];
 
   return (
-    <div className="flex h-dvh flex-col bg-paper text-ink">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 text-[0.875rem]">
-        <LogoMark className="size-[1.375rem] text-ink" />
-        <span className="text-ink-3">Our family</span>
-        <span className="text-ink-3">/</span>
-        <span className="text-ink">Who covered</span>
-      </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
-        <Sidebar active="Who covered" />
-        <main className="min-h-0 overflow-y-auto">
+    <LaptopShell active="Who covered" client={client} mainClassName="overflow-y-auto">
           <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
             <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Who covered</h1>
             <p className="mt-1 max-w-[36rem] text-[0.875rem] leading-relaxed text-ink-3">
               {ledger
                 ? `The last ${ledger.window_days} days. Older covers count for less, half as much every ${ledger.half_life_days} days, so one busy week doesn’t follow anyone around.`
-                : "Loading the family’s covers..."}
+                : error ? "" : "Loading the family’s covers..."}
             </p>
 
             {resting.length > 0 && (
@@ -101,7 +93,7 @@ export function WhoCovered() {
               </p>
             )}
 
-            {error && <p className="mt-6 text-[0.875rem] text-ink-2">{error}</p>}
+            {error && <p role="alert" className="mt-6 text-[0.875rem] text-ink-2">{error}</p>}
             {ledger && <Loads people={ledger.people} />}
 
             {ledger && ledger.history.length > 0 && (
@@ -119,8 +111,6 @@ export function WhoCovered() {
               <ArrowRight className="size-3.5" strokeWidth={2} />
             </a>
           </div>
-        </main>
-      </div>
-    </div>
+    </LaptopShell>
   );
 }

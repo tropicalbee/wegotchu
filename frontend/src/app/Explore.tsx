@@ -2,35 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Bot, Check, Copy, Lock, Play, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { LogoMark } from "../landing/Logo";
-import { Face, Sidebar } from "./Desktop";
+import api, { type Api } from "./api";
+import { LaptopShell } from "./LaptopShell";
+import { message } from "./useOnboarding";
 
-// Design state only. The preset texts are the repo's real queries/explore files; the wired view gets names and Cypher
-// from the backend (GET /query/presets) and every result from POST /query, so nothing here ships as data.
-import dependents from "../../../queries/explore/dependents.cypher?raw";
-import familyGraph from "../../../queries/explore/household_graph.cypher?raw";
-import lastRun from "../../../queries/explore/last_run_cascade.cypher?raw";
-import ledger from "../../../queries/explore/ledger.cypher?raw";
-import messages from "../../../queries/explore/run_messages.cypher?raw";
-import schema from "../../../queries/explore/schema.cypher?raw";
-import whyRejected from "../../../queries/explore/why_rejected.cypher?raw";
-import dependentsGraph from "../../../queries/explore/graph/dependents.cypher?raw";
-import lastRunGraph from "../../../queries/explore/graph/last_run_cascade.cypher?raw";
-import ledgerGraph from "../../../queries/explore/graph/ledger.cypher?raw";
-import messagesGraph from "../../../queries/explore/graph/run_messages.cypher?raw";
-import schemaGraph from "../../../queries/explore/graph/schema.cypher?raw";
-import whyRejectedGraph from "../../../queries/explore/graph/why_rejected.cypher?raw";
-
-// Each preset pairs its table query with the subgraph behind the answer, so every preset can be drawn.
-const PRESETS = [
-  { name: "Who absorbed the most", file: "ledger.cypher", cypher: ledger, graph: ledgerGraph },
-  { name: "Last fix, hop by hop", file: "last_run_cascade.cypher", cypher: lastRun, graph: lastRunGraph },
-  { name: "Why a plan was turned down", file: "why_rejected.cypher", cypher: whyRejected, graph: whyRejectedGraph },
-  { name: "Who depends on whom", file: "dependents.cypher", cypher: dependents, graph: dependentsGraph },
-  { name: "What the agents said", file: "run_messages.cypher", cypher: messages, graph: messagesGraph },
-  { name: "What is in the graph", file: "schema.cypher", cypher: schema, graph: schemaGraph },
-  { name: "The family as a graph", file: "household_graph.cypher", cypher: familyGraph, graph: familyGraph },
-];
+// Presets are the repo's queries/explore files, served by GET /query/presets. Each pairs its table query with the
+// subgraph behind the answer (`graph`), so a preset can be drawn even when its table is values only.
+type Preset = { name: string; file: string; cypher: string; graph: string | null };
 
 const MCP = `relate serve --mcp stdio \\
   --database relate-data/household \\
@@ -150,7 +128,7 @@ function cell(value: unknown) {
 }
 
 /** One read-only query against the household graph: the same request shape the backend's POST /query takes. */
-function useQuery() {
+function useQuery(client: Api) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
@@ -162,41 +140,67 @@ function useQuery() {
     setRunning(true);
     setError("");
     try {
-      const response = await fetch("/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cypher }),
-      });
-      const body = await response.json();
+      const body = await client.post<Answer>("/query", { cypher });
       if (id !== latest.current) return;
       setRan(cypher);
-      if (body.detail) {
-        setAnswer(null);
-        setError(body.detail);
-      } else setAnswer(body);
-    } catch {
-      if (id === latest.current) setError("Can’t reach wegotchu. Check your connection.");
+      setAnswer(body);
+    } catch (failure) {
+      if (id !== latest.current) return;
+      setRan(cypher);
+      setAnswer(null);
+      setError(message(failure));
     } finally {
       if (id === latest.current) setRunning(false);
     }
-  }, []);
+  }, [client]);
   return { answer, error, running, run, ran };
 }
 
-export function Explore() {
-  const [active, setActive] = useState(PRESETS[0].file);
-  const [text, setText] = useState(PRESETS[0].cypher.trim());
-  const query = useQuery();
+/** A drawing page lives on the backend origin behind a one-use ticket, so each drawing asks for a fresh one. */
+function useDrawing(client: Api, cypher: string | null) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setUrl("");
+    setError("");
+    if (!cypher) return;
+    let active = true;
+    client.post<{ url: string }>("/query/viz-ticket", { cypher }).then(
+      (ticket) => { if (active) setUrl(ticket.url); },
+      (failure) => { if (active) setError(message(failure)); },
+    );
+    return () => { active = false; };
+  }, [client, cypher]);
+  return { url, error };
+}
+
+export function Explore({ client = api }: { client?: Api }) {
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const [active, setActive] = useState("");
+  const [text, setText] = useState("");
+  const query = useQuery(client);
   const { run } = query;
   useEffect(() => {
-    const start = new URLSearchParams(window.location.search).get("preset");
-    const preset = PRESETS.find((q) => q.file === start) ?? PRESETS[0];
-    setActive(preset.file);
-    setText(preset.cypher.trim());
-    void run(preset.cypher);
-  }, [run]);
+    let live = true;
+    client.get<Preset[]>("/query/presets").then(
+      (list) => {
+        if (!live) return;
+        setPresets(list);
+        const start = new URLSearchParams(window.location.search).get("preset");
+        const first = list.find((q) => q.file === start) ?? list[0];
+        if (!first) return;
+        setActive(first.file);
+        setText(first.cypher.trim());
+        void run(first.cypher);
+      },
+      (failure) => { if (live) setLoadError(message(failure)); },
+    );
+    return () => { live = false; };
+  }, [client, run]);
   const choose = (file: string) => {
-    const preset = PRESETS.find((q) => q.file === file)!;
+    const preset = presets.find((q) => q.file === file);
+    if (!preset) return;
     setActive(file);
     setText(preset.cypher.trim());
     void run(preset.cypher);
@@ -205,11 +209,12 @@ export function Explore() {
   const [view, setView] = useState<"Table" | "Graph">(() =>
     new URLSearchParams(window.location.search).has("graph") ? "Graph" : "Table",
   );
-  const preset = PRESETS.find((q) => q.file === active)!;
+  const preset = presets.find((q) => q.file === active);
   // Untouched preset: draw its companion subgraph. Edited query: draw it only when it returns nodes.
-  const edited = query.ran.trim() !== preset.cypher.trim();
-  const drawQuery = edited ? query.ran : preset.graph;
-  const drawable = !edited || Boolean(query.answer?.drawable);
+  const edited = !preset || query.ran.trim() !== preset.cypher.trim();
+  const companion = edited ? null : preset.graph;
+  const drawQuery = companion ?? query.ran;
+  const drawable = Boolean(companion) || Boolean(query.answer?.drawable);
   const [drawing, setDrawing] = useState(true);
   useEffect(() => setDrawing(true), [drawQuery, view]);
   // An answer made of nodes opens as a drawing; an answer of values opens as a table. Either can be switched.
@@ -217,6 +222,7 @@ export function Explore() {
     if (query.answer) setView(query.answer.drawable ? "Graph" : "Table");
   }, [query.answer]);
   const graph = view === "Graph" && drawable;
+  const frame = useDrawing(client, graph ? drawQuery : null);
   const toggle = (
     <div role="tablist" aria-label="Show result as" className="ml-auto flex rounded-full border border-line p-0.5">
       {(["Table", "Graph"] as const).map((v) => {
@@ -242,20 +248,8 @@ export function Explore() {
     </div>
   );
   return (
-    <div className="flex h-dvh flex-col bg-paper text-ink">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 text-[0.875rem]">
-        <LogoMark className="size-[1.375rem] text-ink" />
-        <span className="text-ink-3">Our family</span>
-        <span className="text-ink-3">/</span>
-        <span className="text-ink">Explore</span>
-        <span className="ml-auto flex items-center gap-3">
-          <span className="rounded-md border border-line px-2 py-0.5 font-mono text-[0.75rem] text-ink-3">mock</span>
-          <Face name="Sarah" className="size-7" />
-        </span>
-      </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
-        <Sidebar active="Explore" />
-        <main className={cn("min-h-0", graph ? "overflow-hidden" : "overflow-y-auto")}>
+    <>
+      <LaptopShell active="Explore" client={client} mainClassName={graph ? "overflow-hidden" : "overflow-y-auto"}>
           <div
             className={cn(
               "mx-auto w-full px-8",
@@ -264,7 +258,7 @@ export function Explore() {
           >
             {graph ? (
               <div className="flex items-center gap-3">
-                <span className="text-[0.875rem] text-ink">{PRESETS.find((q) => q.file === active)?.name}</span>
+                <span className="text-[0.875rem] text-ink">{edited ? "Your query" : preset?.name}</span>
                 <button
                   type="button"
                   onClick={() => setView("Table")}
@@ -283,7 +277,7 @@ export function Explore() {
             </p>
 
             <div className="mt-6 flex flex-wrap gap-1.5">
-              {PRESETS.map((q) => (
+              {presets.map((q) => (
                 <button
                   key={q.file}
                   type="button"
@@ -298,6 +292,12 @@ export function Explore() {
                 </button>
               ))}
             </div>
+
+            {loadError && (
+              <p role="alert" className="mt-3 text-[0.875rem] text-ink-2">
+                {loadError}
+              </p>
+            )}
 
             <div className="mt-5 overflow-hidden rounded-xl border border-line-strong">
               <label htmlFor="cypher" className="sr-only">
@@ -358,20 +358,22 @@ export function Explore() {
               >
                 <div className="relative min-h-0 flex-1">
                   {/* relate.viz needs allow-same-origin, so the drawing must come from the backend's origin, never the app's. */}
-                  <iframe
-                    key={drawQuery}
-                    title="Query result drawn by Relate"
-                    src={`/vizq?cypher=${encodeURIComponent(drawQuery)}`}
-                    sandbox="allow-scripts allow-same-origin"
-                    onLoad={() => setDrawing(false)}
-                    className="size-full rounded-xl border border-line bg-pane"
-                  />
-                  {drawing && (
+                  {frame.url && (
+                    <iframe
+                      key={frame.url}
+                      title="Query result drawn by Relate"
+                      src={frame.url}
+                      sandbox="allow-scripts allow-same-origin"
+                      onLoad={() => setDrawing(false)}
+                      className="size-full rounded-xl border border-line bg-pane"
+                    />
+                  )}
+                  {(drawing || !frame.url) && (
                     <div
-                      role="status"
+                      role={frame.error ? "alert" : "status"}
                       className="absolute inset-0 grid place-items-center rounded-xl border border-line bg-pane text-[0.8125rem] text-ink-3"
                     >
-                      Drawing with Relate...
+                      {frame.error || "Drawing with Relate..."}
                     </div>
                   )}
                 </div>
@@ -449,9 +451,8 @@ export function Explore() {
             </button>
             )}
           </div>
-        </main>
-      </div>
+      </LaptopShell>
       {mcp && <OwnClaude onClose={() => setMcp(false)} />}
-    </div>
+    </>
   );
 }

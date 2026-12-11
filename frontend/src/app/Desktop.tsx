@@ -1,20 +1,12 @@
-import { ArrowUp, Check, HeartHandshake, MessagesSquare, Route, Search, Settings, ShieldCheck, Users, X } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { ArrowUp, Check, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
+import { Face, Sidebar } from "./LaptopShell";
 import { Persona } from "../landing/Persona";
 
 // Design state: Sarah (admin) on her office laptop at 16:41. The fix is out; Ellie approved, William has not yet.
-
-const PEOPLE = [
-  { id: "sarah", name: "Sarah", note: "Mom, you" },
-  { id: "william", name: "William", note: "Asked to cover", fixed: true },
-  { id: "ellie", name: "Ellie", note: "Clinic moved to 16:30", fixed: true },
-  { id: "emma", name: "Emma", note: "Not asked again" },
-  { id: "sophie", name: "Sophie", note: "Pickup 17:30", fixed: true },
-];
 
 const ROUTE = [
   { time: "16:15", text: "William leaves home with Ellie" },
@@ -36,81 +28,7 @@ const PLANS = [
   { title: "William takes the pickup", verdict: "Ellie left without a ride" },
 ];
 
-export function Face({ name, fixed, className }: { name: string; fixed?: boolean; className?: string }) {
-  return (
-    <Avatar className={cn("size-7 border border-line-strong", className)}>
-      <AvatarFallback
-        className={cn("text-[0.75rem] font-medium", fixed ? "bg-fix-soft text-fix-ink" : "bg-raised text-ink-2")}
-      >
-        {name[0]}
-      </AvatarFallback>
-    </Avatar>
-  );
-}
-
-export function Sidebar({ active = "Family thread" }: { active?: string }) {
-  const nav = [
-    { icon: MessagesSquare, label: "Family thread" },
-    { icon: Route, label: "Fixes", count: "1" },
-    { icon: HeartHandshake, label: "Who covered" },
-    { icon: Search, label: "Explore" },
-  ];
-  return (
-    <aside className="flex min-h-0 flex-col border-r border-line px-3 py-4">
-      <nav className="flex flex-col gap-0.5" aria-label="Main">
-        {nav.map(({ icon: Icon, label, count }) => (
-          <a
-            key={label}
-            href="#"
-            aria-current={label === active ? "page" : undefined}
-            className={cn(
-              "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem]",
-              label === active ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised/60 hover:text-ink",
-            )}
-          >
-            <Icon className="size-4" strokeWidth={1.75} />
-            {label}
-            {count && <span className="num ml-auto text-[0.75rem] text-ink-3">{count}</span>}
-          </a>
-        ))}
-      </nav>
-
-      <p className="mt-7 px-2.5 text-[0.75rem] text-ink-3">People</p>
-      <ul className="mt-1.5 flex flex-col gap-0.5">
-        {PEOPLE.map((p) => (
-          <li key={p.id} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5">
-            <Face name={p.name} fixed={p.fixed} />
-            <span className="min-w-0">
-              <span className="block text-[0.875rem] text-ink">{p.name}</span>
-              <span className="block truncate text-[0.75rem] text-ink-3">{p.note}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
-        {[
-          { icon: Users, label: "Family", note: "Admin" },
-          { icon: Settings, label: "Settings" },
-        ].map(({ icon: Icon, label, note }) => (
-          <a
-            key={label}
-            href="#"
-            aria-current={label === active ? "page" : undefined}
-            className={cn(
-              "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem]",
-              label === active ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised/60 hover:text-ink",
-            )}
-          >
-            <Icon className="size-4" strokeWidth={1.75} />
-            {label}
-            {note && <span className="ml-auto text-[0.75rem] text-ink-3">{note}</span>}
-          </a>
-        ))}
-      </div>
-    </aside>
-  );
-}
+export { Face, Sidebar };
 
 function Bubble({ mine, children }: { mine?: boolean; children: React.ReactNode }) {
   return (
