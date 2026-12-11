@@ -16,6 +16,15 @@ WHY_REJECTED_QUERY = (
 )
 
 
+async def link_comparison(household, graph_id: str, baseline_id: str) -> None:
+    """Persist the relationship between a graph run and its flat-calendar comparison."""
+    await household.write(
+        "MATCH (graph:Run {id: $graph}), (baseline:Run {id: $baseline}) "
+        "MERGE (graph)-[:COMPARED_WITH]->(baseline)",
+        {"graph": graph_id, "baseline": baseline_id},
+    )
+
+
 def _id():
     return uuid4().hex
 

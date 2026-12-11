@@ -237,12 +237,26 @@ class PersonAgent:
 
         public_strings = tuple(strings(reply.model_dump(mode="json")))
         secrets, times = _private_texts(constraints, preferences, limits, memories)
-        if any(
-            secret and (secret in text or _discloses(secret, text))
-            for secret in secrets
-            for text in public_strings
-        ):
-            return reply.model_copy(update={"public_text": NEUTRAL_TEXT[reply.decision]})
+
+        def leaks(values):
+            values = tuple(values)
+            return any(
+                secret and (secret in text or _discloses(secret, text))
+                for secret in secrets
+                for text in values
+            )
+
+        if leaks(public_strings):
+            return reply.model_copy(
+                update={
+                    "public_text": NEUTRAL_TEXT[reply.decision],
+                    "counter_changes": [
+                        change
+                        for change in reply.counter_changes
+                        if not leaks(strings(change.model_dump(mode="json")))
+                    ],
+                }
+            )
         # An alternative time may be named when the agent counters (that is the offer) or when
         # the request already carried it; anywhere else it reveals a private alternative.
         if reply.decision != "COUNTER":

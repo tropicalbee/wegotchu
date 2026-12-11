@@ -203,6 +203,7 @@ async def checkpoint(directory: Path) -> None:
 
 async def demo_data(out: Path, *, embedder: str = "mock") -> str:
     """Build fresh fictional stores, negotiate a mock plan, approve it and apply it."""
+    from ..agents.baseline import run_baseline
     from ..agents.coordinator import RunContext, run_graph_mode
     from ..config import Settings
     from ..embed.embedder import get_embedder
@@ -213,6 +214,7 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
     from ..llm.client import CallLog
     from ..llm.mock import MockLLM
     from ..planning.apply import affected_people, apply_plan, record_approval
+    from ..planning.provenance import link_comparison
 
     out = Path(out)
     _require_new(out)
@@ -258,10 +260,10 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
             settings=settings,
             log=log,
         )
-        # The offline hashed embedder matches tokens, so use the actual calendar
-        # title. Local semantic embeddings also support the paraphrase.
-        text = DEMO_TEXT_MOCK if embedder == "mock" else DEMO_TEXT_LOCAL
+        text = DEMO_TEXT_MOCK
         result = await run_graph_mode(ctx, text, day=seed.household.date)
+        baseline = await run_baseline(ctx, text, day=seed.household.date)
+        await link_comparison(household, result.run_id, baseline.run_id)
         if not result.plans:
             raise RuntimeError("mock run produced no plans")
         plan = result.plans[0]

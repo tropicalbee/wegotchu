@@ -39,7 +39,8 @@ MATCH (c:Commitment)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 WHERE $owner IS NULL OR c.owner_id = $owner
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
-       c.start AS start, c.end AS end, p.name AS person, l.name AS location
+       c.start AS start, c.end AS end, p.name AS person, l.name AS location,
+       c.visibility AS visibility, c.title_sealed AS title_sealed
 """
 LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)\S*", re.IGNORECASE)
 STOPWORDS = frozenset(
@@ -104,6 +105,39 @@ def _datetime(value: datetime | str) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
+async def check_hash_match(household, embedder, text, *, day, reporter=None):
+    """Reject an ungrounded hash match before a run is started."""
+    if embedder.semantic:
+        return
+    text = clean_text(text)
+    terms = _terms(text)
+    people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    owner = next(
+        (
+            person["id"]
+            for person in people
+            if re.search(r"(?<!\w)" + re.escape(person["name"]) + r"(?!\w)", text, re.IGNORECASE)
+        ),
+        None,
+    )
+    if owner is None:
+        owner = reporter if reporter is not None else reported_by.get()
+    if owner is None:
+        return
+    rows = await household.read(DAY_TITLES, {"owner": owner})
+    candidates = [r for r in rows if _datetime(r["start"]).date() == day]
+    if candidates and not any(terms & _terms(r["title"]) for r in candidates):
+        visible = sorted(
+            (r for r in candidates if r["visibility"] != "busy_only" and not r["title_sealed"]),
+            key=lambda r: (_datetime(r["start"]), r["id"]),
+        )
+        titles = [r["title"] for r in visible[:5]]
+        question = (
+            "Which plan changed: " + ", ".join(titles) + "?" if titles else "Which plan changed?"
+        )
+        raise NoMatch(question)
+
+
 async def match_disruption(
     household: StoreActor,
     embedder: Embedder,
@@ -133,6 +167,7 @@ async def match_disruption(
     )
     if owner is None:
         owner = reporter if reporter is not None else reported_by.get()
+    await check_hash_match(household, embedder, text, day=day, reporter=reporter)
     params = {"q": embedder.embed([text])[0]}
     if owner is not None:
         params["owner"] = owner

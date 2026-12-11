@@ -170,3 +170,20 @@ def test_mcp_config():
     config = json.loads((ROOT / ".mcp.json").read_text("utf-8"))
     args = config["mcpServers"]["wegotchu-household"]["args"]
     assert "--read-only=live" in args and "relate-data/household" in args
+
+
+def test_demo_data_links_graph_to_baseline(demo_data_dir):
+    directory, run_id = demo_data_dir
+
+    async def scenario():
+        actor = StoreActor(directory / "household", read_only=True)
+        try:
+            return await actor.read(
+                "MATCH (g:Run {id: $id})-[:COMPARED_WITH]->(b:Run) "
+                "RETURN g.mode AS graph_mode, b.mode AS baseline_mode",
+                {"id": run_id},
+            )
+        finally:
+            await actor.close()
+
+    assert asyncio.run(scenario()) == [{"graph_mode": "graph", "baseline_mode": "baseline"}]

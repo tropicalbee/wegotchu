@@ -1,5 +1,5 @@
 MATCH (r:Run)
-WHERE $run_id IS NULL OR r.id = $run_id
+WHERE ($run_id IS NULL AND r.mode = 'graph') OR r.id = $run_id
 WITH r ORDER BY r.started_at DESC LIMIT 1
 MATCH (r)-[:PROPOSED]->(p:Plan)
 OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->(person:Person)

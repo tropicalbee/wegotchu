@@ -3,10 +3,10 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..llm.client import load_prompt
-from ..planning.models import PlanChange, RankedPlan, RunResult
+from ..planning.models import PlanChange, RankedPlan, RunResult, SandboxResult, Violation
 from ..planning.provenance import write_run
 from ..planning.sandbox import snapshot_subgraph, validate_plan_async
 from ..planning.score import cover_counts, ledger_load, score_plan
@@ -23,8 +23,15 @@ DAY_ROWS = (
 class BaselinePlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    covered_by: str
+    changes: list[PlanChange] = Field(min_length=1, max_length=3)
     explanation: str
+
+    @field_validator("changes")
+    @classmethod
+    def no_extend(cls, changes):
+        if any(change.kind == "extend" for change in changes):
+            raise ValueError("baseline changes must be reassign, move or drop")
+        return changes
 
 
 def _dt(value) -> datetime:
@@ -50,9 +57,11 @@ def flat_calendar_text(rows: list[dict], *, person_order: dict[str, int] | None 
     ):
         span = f"{_dt(row['start']):%H:%M}-{_dt(row['end']):%H:%M}"
         if row.get("visibility") == "busy_only":
-            lines.append(f"{span}  {row['person']}  Busy")
+            lines.append(f"{span}  {row['person']}  Busy  [id={row.get('id', '')}]")
         else:
-            lines.append(f"{span}  {row['person']}  {row['title']}  @{row['location']}")
+            lines.append(
+                f"{span}  {row['person']}  {row['title']}  @{row['location']}  [id={row.get('id', '')}]"
+            )
     return "\n".join(lines)
 
 
@@ -107,7 +116,13 @@ def person_id(chosen: str, names: dict[str, str]) -> str:
     raise ValueError(f"baseline chose unknown person {chosen!r}")
 
 
-async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)) -> RunResult:
+async def run_baseline(
+    ctx: RunContext,
+    text: str,
+    *,
+    day: date = date(2026, 12, 15),
+    flexibility: dict[str, str] | None = None,
+) -> RunResult:
     run_id = uuid4().hex
     rows = await load_day_rows(ctx.household, day)
     ordered = await ctx.household.read(
@@ -126,10 +141,15 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
     broken = _broken_commitment(rows, match)
     people = await ctx.household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     names = {p["id"]: p["name"] for p in people}
-    roster = ", ".join(f"{pid}={name}" for pid, name in names.items())
+    roster = ", ".join(
+        f"{pid}={names[pid]}"
+        for pid in sorted(names, key=lambda pid: (person_order.get(pid, len(person_order)), pid))
+    )
     user = (
         f"DISRUPTION: {text}\n"
         f"BROKEN: {broken['title']}\n"
+        f"BROKEN_ID: {broken['id']}\n"
+        f"BROKEN_TIME: {_dt(broken['start']):%H:%M}-{_dt(broken['end']):%H:%M}\n"
         f"BROKEN_OWNER: {broken['person']}\n"
         f"PEOPLE: {roster}\n"
         f"CALENDAR:\n{flat}"
@@ -141,8 +161,8 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
         schema=BaselinePlan,
         agent="baseline",
     )
-    covered_by = person_id(answer.covered_by, names)
-    changes = [PlanChange(kind="reassign", commitment_id=broken["id"], to_person_id=covered_by)]
+    changes = answer.changes
+    flexibility = flexibility or {}
     subgraph = await snapshot_subgraph(ctx.household, day, list(names))
     disrupted = subgraph.model_copy(deep=True)
     for row in disrupted.commitments:
@@ -151,16 +171,68 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
                 row["start"] = trigger.new_start.isoformat()
             if trigger.new_end:
                 row["end"] = trigger.new_end.isoformat()
-    sandbox = await validate_plan_async(disrupted, changes, {})
-    absorber = covered_by
+    if trigger.kind == "drop":
+        disrupted.commitments = [
+            r for r in disrupted.commitments if r["id"] != trigger.commitment_id
+        ]
+        disrupted.edges = [
+            e for e in disrupted.edges if trigger.commitment_id not in (e["from_id"], e["to_id"])
+        ]
+    ids = {row["id"] for row in disrupted.commitments}
+    unknown = [c.commitment_id for c in changes if c.commitment_id not in ids]
+    unknown_people = [
+        c.to_person_id for c in changes if c.to_person_id and c.to_person_id not in names
+    ]
+    if unknown or unknown_people:
+        sandbox = SandboxResult(
+            valid=False,
+            violations=[
+                Violation(rule="unknown_id", message=f"Unknown commitment or person id: {value}")
+                for value in [*unknown, *unknown_people]
+            ],
+        )
+    else:
+        sandbox = await validate_plan_async(disrupted, changes, flexibility)
+        by_id = {row["id"]: row for row in disrupted.commitments}
+        unknown_flex = [
+            c for c in changes if c.kind in {"move", "drop"} and c.commitment_id not in flexibility
+        ]
+        if unknown_flex:
+            titles = {by_id[c.commitment_id]["title"] for c in unknown_flex}
+            violations = [
+                v
+                for v in sandbox.violations
+                if not (
+                    v.rule == "fixed_moved"
+                    and any(v.message.startswith(title + " ") for title in titles)
+                )
+            ]
+            violations.extend(
+                Violation(
+                    rule="fixed_moved",
+                    message=f"{by_id[c.commitment_id]['title']}: flexibility unknown to a flat calendar",
+                )
+                for c in unknown_flex
+            )
+            sandbox = SandboxResult(valid=False, violations=violations)
+    absorbers = sorted({c.to_person_id for c in changes if c.to_person_id in names})
+    originals = {r["id"]: r for r in subgraph.commitments}
+    original_owner = originals.get(
+        next((c.commitment_id for c in changes if c.kind == "reassign"), ""), {}
+    ).get("owner_id")
+    other_owners = (
+        {originals[c.commitment_id]["owner_id"] for c in changes if c.commitment_id in originals}
+        - set(absorbers)
+        - {original_owner}
+    )
     score = score_plan(
         changes,
-        {},
-        _extra_travel(subgraph, changes[0]),
-        0,
-        {absorber: await ledger_load(ctx.household, absorber, day)},
-        [absorber],
-        {absorber: await cover_counts(ctx.household, absorber, day)},
+        flexibility,
+        sum(_extra_travel(subgraph, c) for c in changes if c.kind == "reassign"),
+        len(other_owners),
+        {p: await ledger_load(ctx.household, p, day) for p in absorbers},
+        absorbers,
+        {p: await cover_counts(ctx.household, p, day) for p in absorbers},
         names,
     )
     plan = RankedPlan(
@@ -168,7 +240,11 @@ async def run_baseline(ctx: RunContext, text: str, *, day: date = date(2026, 12,
         changes=changes,
         sandbox=sandbox,
         score=score,
-        rejected_for=None if sandbox.valid and score.valid else "invalid",
+        rejected_for=(
+            "invalid"
+            if not sandbox.valid or not score.valid
+            else ("fairness" if score.fairness_label else None)
+        ),
     )
     result = RunResult(run_id=run_id, mode="baseline", match=match, breaks=[], plans=[plan])
     await write_run(

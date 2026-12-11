@@ -23,6 +23,9 @@ class EmbedderUnavailable(RuntimeError):
 class Embedder(Protocol):
     dims: int
 
+    @property
+    def semantic(self) -> bool: ...
+
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
@@ -39,6 +42,10 @@ class HashEmbedder:
 
     dims = DIMS
 
+    @property
+    def semantic(self) -> bool:
+        return False
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         result = []
         for text in texts:
@@ -52,6 +59,10 @@ class HashEmbedder:
 
 class LocalEmbedder:
     dims = DIMS
+
+    @property
+    def semantic(self) -> bool:
+        return True
 
     def __init__(self) -> None:
         self._model = None

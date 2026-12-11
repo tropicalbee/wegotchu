@@ -15,20 +15,15 @@ TIMES = "MATCH (c:Commitment) WHERE c.owner_id IN ['william', 'ellie'] RETURN c.
 
 
 def test_mock_baseline_ties_follow_calendar_appearance():
-    prefix = "DISRUPTION: late\nBROKEN: pickup\nBROKEN_OWNER: Owner\nPEOPLE: z9=Zoe, a1=Alice\nCALENDAR:\n"
-    zoe_first = prefix + "09:00  Zoe  Meeting\n10:00  Alice  Meeting"
-    alice_first = prefix + "09:00  Alice  Meeting\n10:00  Zoe  Meeting"
+    prefix = "DISRUPTION: late\nBROKEN: pickup\nBROKEN_TIME: 12:00-13:00\nBROKEN_OWNER: Owner\nPEOPLE: z9=Zoe, a1=Alice\nCALENDAR:\n"
+    zoe_first = prefix + "09:00-10:00  Zoe  Meeting\n10:00-11:00  Alice  Meeting"
+    alice_first = prefix + "09:00-10:00  Alice  Meeting\n10:00-11:00  Zoe  Meeting"
     assert baseline_choice(zoe_first) == "z9"
     assert baseline_choice(alice_first) == "a1"
-
-
-def expected_person(flat: str, names: dict[str, str], owner: str) -> str:
-    counts: dict[str, int] = {}
-    for line in flat.splitlines():
-        person = line.split("  ")[1]
-        counts[person] = counts.get(person, 0) + 1
-    candidates = [n for n in counts if n != owner]
-    return min(candidates, key=lambda n: counts[n])
+    more_zoe = zoe_first + "\n14:00-15:00  Zoe  Meeting"
+    assert baseline_choice(more_zoe) == "a1"
+    alice_owner = more_zoe.replace("BROKEN_OWNER: Owner", "BROKEN_OWNER: Alice")
+    assert baseline_choice(alice_owner) == "z9"
 
 
 def test_flat_text_has_lines_and_no_relationships(seed_demo):
@@ -61,7 +56,7 @@ def test_flat_text_has_lines_and_no_relationships(seed_demo):
                     }
                 ]
             )
-            assert busy == "10:00-11:00  William  Busy"
+            assert busy.startswith("10:00-11:00  William  Busy") and "Secret" not in busy
 
     asyncio.run(scenario())
 
@@ -77,20 +72,14 @@ def test_baseline_run_breaks_and_graph_run_does_not(seed_demo, seed_dir):
             flat = flat_calendar_text(rows, person_order=order)
             result = await run_baseline(demo.ctx, DEMO)
             assert await demo.household.read(TIMES) == before
-            names = {
-                r["id"]: r["name"]
-                for r in await demo.household.read(
-                    "MATCH (p:Person) RETURN p.id AS id, p.name AS name"
-                )
-            }
-            ids = {v: k for k, v in names.items()}
-            expected = ids[expected_person(flat, ids, "Sarah")]
             plan = result.plans[0]
             assert result.mode == "baseline" and len(result.plans) == 1
-            assert plan.changes[0].to_person_id == expected == "william"
+            assert len(plan.changes) == 1 and plan.changes[0].kind == "reassign"
+            assert plan.changes[0].to_person_id == "william"
             assert not plan.sandbox.valid and plan.rejected_for == "invalid"
             violations = {(v.rule, v.message) for v in plan.sandbox.violations}
             assert any(rule == "double_booking" and "Ellie" in msg for rule, msg in violations)
+            assert any(rule == "unattended_dependent" for rule, _ in violations)
             runs = await demo.household.read(
                 "MATCH (r:Run {id: $id, mode: 'baseline', llm_provider: 'mock'})-[:PROPOSED]->"
                 "(p:Plan {valid: false})-[:VIOLATES]->(v:Violation) RETURN v.rule AS rule",
@@ -129,7 +118,7 @@ def test_baseline_never_hard_codes_failure(seed_demo, monkeypatch):
         async def complete_json(self, **kwargs):
             response = await self.inner.complete_json(**kwargs)
             if kwargs["purpose"] == "baseline_plan":
-                response.covered_by = "sarah"
+                response.changes[0].to_person_id = "sarah"
             return response
 
     async def scenario():
@@ -188,3 +177,84 @@ def test_baseline_accepts_a_name_or_an_id_but_not_a_stranger():
     assert person_id(" william ", names) == "william"
     with pytest.raises(ValueError, match="unknown person"):
         person_id("Grandpa", names)
+
+
+def test_baseline_accepts_move_and_validates_in_sandbox(seed_demo, monkeypatch):
+    from backend.app.planning.models import PlanChange
+
+    class MoveLLM:
+        def __init__(self, delegate):
+            self.delegate = delegate
+            self.provider, self.model = delegate.provider, delegate.model
+
+        async def complete_json(self, **kwargs):
+            if kwargs["purpose"] == "baseline_plan":
+                return kwargs["schema"].model_validate(
+                    {
+                        "changes": [
+                            {
+                                "kind": "move",
+                                "commitment_id": self.commitment_id,
+                                "new_start": "2026-12-15T16:30:00-08:00",
+                                "new_end": "2026-12-15T17:30:00-08:00",
+                            }
+                        ],
+                        "explanation": "Move it.",
+                    }
+                )
+            return await self.delegate.complete_json(**kwargs)
+
+    async def scenario():
+        async with seed_demo() as demo:
+            llm = MoveLLM(demo.ctx.llm)
+            rows = await load_day_rows(demo.household, DAY)
+            llm.commitment_id = next(r["id"] for r in rows if r["title"] == "Clinic appointment")
+            demo.ctx.llm = llm
+            real = baseline_module.validate_plan_async
+            seen = []
+
+            async def spy(subgraph, changes, flexibility, **kwargs):
+                seen.extend(changes)
+                return await real(subgraph, changes, flexibility, **kwargs)
+
+            monkeypatch.setattr(baseline_module, "validate_plan_async", spy)
+            plan = (await run_baseline(demo.ctx, DEMO)).plans[0]
+            assert isinstance(seen[0], PlanChange) and seen[0].kind == "move"
+            assert plan.changes[0].commitment_id == llm.commitment_id
+            assert any(
+                "flexibility unknown to a flat calendar" in v.message
+                for v in plan.sandbox.violations
+            )
+            informed = (
+                await run_baseline(demo.ctx, DEMO, flexibility={llm.commitment_id: "movable"})
+            ).plans[0]
+            assert informed.score.valid
+            assert all("flexibility unknown" not in v.message for v in informed.sandbox.violations)
+
+    asyncio.run(scenario())
+
+
+def test_baseline_unknown_commitment_is_invalid(seed_demo):
+    class UnknownLLM:
+        def __init__(self, delegate):
+            self.delegate = delegate
+            self.provider, self.model = delegate.provider, delegate.model
+
+        async def complete_json(self, **kwargs):
+            if kwargs["purpose"] == "baseline_plan":
+                return kwargs["schema"].model_validate(
+                    {
+                        "changes": [{"kind": "drop", "commitment_id": "missing-id"}],
+                        "explanation": "Drop it.",
+                    }
+                )
+            return await self.delegate.complete_json(**kwargs)
+
+    async def scenario():
+        async with seed_demo() as demo:
+            demo.ctx.llm = UnknownLLM(demo.ctx.llm)
+            plan = (await run_baseline(demo.ctx, DEMO)).plans[0]
+            assert not plan.sandbox.valid and plan.rejected_for == "invalid"
+            assert any("missing-id" in v.message for v in plan.sandbox.violations)
+
+    asyncio.run(scenario())

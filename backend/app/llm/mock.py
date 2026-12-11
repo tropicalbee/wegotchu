@@ -156,8 +156,15 @@ def baseline_choice(user: str) -> str:
 
 def _baseline_plan(user):
     person_id = baseline_choice(user)
+    commitment_id = next(
+        line.partition(":")[2].strip()
+        for line in user.splitlines()
+        if line.startswith("BROKEN_ID:")
+    )
     return {
-        "covered_by": person_id,
+        "changes": [
+            {"kind": "reassign", "commitment_id": commitment_id, "to_person_id": person_id}
+        ],
         "explanation": f"{person_id} has the fewest items on the calendar today.",
     }
 

@@ -248,3 +248,21 @@ def test_chat_reports_a_provider_failure_instead_of_crashing(tmp_path, monkeypat
             assert "410" in response.json()["detail"]
 
     asyncio.run(scenario())
+
+
+def test_vague_change_returns_question_without_graph_run(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            await use_member(app, client, "sarah")
+            response = await client.post("/chat", json={"text": "My meeting is running till 18:30"})
+            assert response.status_code == 200
+            assert response.json()["kind"] == "answer"
+            assert (
+                response.json()["text"] == "Which plan changed: Weekly sync, Sophie school pickup?"
+            )
+            rows = await app.state.wegotchu.household.read(
+                "MATCH (r:Run {mode: 'graph'}) RETURN r.id AS id"
+            )
+            assert rows == []
+
+    asyncio.run(scenario())

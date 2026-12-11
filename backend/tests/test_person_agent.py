@@ -271,3 +271,41 @@ def test_confirmation_round_settles_to_yes_or_no(household_store, seed_dir, tmp_
             await household.close()
 
     asyncio.run(run())
+
+
+def test_person_drops_only_counter_changes_that_leak(household_store, seed_dir, tmp_path):
+    async def run():
+        secret = load_seed(seed_dir).private["ellie"].constraints[0].private_text
+        clean = {
+            "kind": "move",
+            "commitment_id": "ellie-appointment@wegotchu|2026-12-15",
+            "new_start": "2026-12-15T16:30:00-08:00",
+            "new_end": "2026-12-15T17:15:00-08:00",
+        }
+        llm = ScriptedLLM(
+            {
+                "decision": "COUNTER",
+                "public_text": "Here is an alternative.",
+                "counter_changes": [clean, {"kind": "drop", "commitment_id": secret}],
+            }
+        )
+        agent, private, household = await make_agent(household_store, seed_dir, tmp_path, llm)
+        try:
+            reply = await agent.handle(request())
+            assert reply.decision == "COUNTER"
+            assert reply.public_text == NEUTRAL_TEXT["COUNTER"]
+            assert secret not in reply.model_dump_json()
+            assert reply.counter_changes == [PlanChange.model_validate(clean)]
+            llm.result = {
+                "decision": "COUNTER",
+                "public_text": "I can move to 16:30.",
+                "counter_changes": [clean],
+            }
+            clean_reply = await agent.handle(request())
+            assert clean_reply.public_text == "I can move to 16:30."
+            assert clean_reply.counter_changes == [PlanChange.model_validate(clean)]
+        finally:
+            await private.close()
+            await household.close()
+
+    asyncio.run(run())

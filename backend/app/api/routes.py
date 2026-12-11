@@ -19,7 +19,7 @@ from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from ..agents.chat import answer_question, sort_message
 from ..agents.coordinator import RunContext, run_graph
-from ..agents.disruption import has_words
+from ..agents.disruption import NoMatch, check_hash_match, has_words
 from ..agents.graph_builder import confirm, propose
 from ..auth.tokens import InvalidInvite, Unauthenticated
 from ..config import (
@@ -58,9 +58,9 @@ from ..planning.apply import (
     record_approval,
 )
 from ..planning.overrule import OverruleError, load_target, record_overrule
+from ..planning.provenance import link_comparison, why_not
 from ..planning.provenance import reported_by as reporter_context
 from ..planning.provenance import retry_of as retry_context
-from ..planning.provenance import why_not
 from ..planning.score import cover_counts, ledger_load
 from ..ratelimit import RateLimited, client_key
 from ..thread import plan_card, post_message, timeline
@@ -825,11 +825,7 @@ async def _execute(
         await _finish_thread_run(state, record, "done" if status == "ok" else "error")
         if baseline.get("status") == "ok" and mode != "baseline":
             try:
-                await state.household.write(
-                    "MATCH (graph:Run {id: $graph}), (baseline:Run {id: $baseline}) "
-                    "MERGE (graph)-[:COMPARED_WITH]->(baseline)",
-                    {"graph": record.run_id, "baseline": baseline["run_id"]},
-                )
+                await link_comparison(state.household, record.run_id, baseline["run_id"])
             except Exception:
                 log.exception("comparison link failed")
         await record.publish(
@@ -874,6 +870,16 @@ async def start_run(body: RunBody, request: Request):
             status_code=422,
             detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
         )
+    try:
+        await check_hash_match(
+            state.household,
+            state.embedder,
+            body.text,
+            day=state.onboarding.household_day(),
+            reporter=request.state.member.person_id,
+        )
+    except NoMatch as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     record = RunRecord(run_id=uuid4().hex)
     _thread_metadata(record, body.text, request.state.member.person_id, body.mode)
     state.runs[record.run_id] = record
@@ -903,7 +909,12 @@ async def chat(body: ChatBody, request: Request):
     try:
         kind = await sort_message(body.text, llm)
         if kind == "change":
-            result = await start_run(RunBody(text=body.text), request)
+            try:
+                result = await start_run(RunBody(text=body.text), request)
+            except HTTPException as exc:
+                if exc.status_code != 422 or not has_words(body.text):
+                    raise
+                return {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
             return {"kind": "change", **result}
         if kind == "question":
             answer = await answer_question(

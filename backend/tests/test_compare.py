@@ -7,7 +7,7 @@ def test_comparison_survives_application_reopen(tmp_path):
     async def scenario():
         async with running(tmp_path) as (_, client):
             response = await client.post(
-                "/runs", json={"text": "Sarah's meeting is running till 18:30", "mode": "both"}
+                "/runs", json={"text": "Sarah's weekly sync is running till 18:30", "mode": "both"}
             )
             assert response.status_code == 202
             run_id = response.json()["run_id"]

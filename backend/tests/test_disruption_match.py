@@ -48,7 +48,7 @@ def test_owner_filter_and_unnamed(household_store):
             )
             assert unnamed.title == "Weekly sync"
             named = await match_disruption(
-                actor, HashEmbedder(), FakeLLM(), "Emma's weekly sync is cancelled", day=DAY
+                actor, HashEmbedder(), FakeLLM(), "Emma's gym is cancelled", day=DAY
             )
             assert named.owner_id == "emma"
         finally:
@@ -76,7 +76,7 @@ def test_first_person_text_matches_the_reporter(household_store):
                 actor,
                 HashEmbedder(),
                 FakeLLM(),
-                "Emma's weekly sync is cancelled",
+                "Emma's gym is cancelled",
                 day=DAY,
                 reporter="sarah",
             )
@@ -174,6 +174,7 @@ def test_keyword_rank_breaks_a_weak_vector_rank(household_store):
         """Every text gets the same vector, so only the keyword rank can choose."""
 
         dims = 384
+        semantic = True
 
         def embed(self, texts):
             return [[1.0] + [0.0] * 383 for _ in texts]
@@ -208,6 +209,66 @@ def test_original_phrase_with_local_model(tmp_path, seed_dir):
             )
             assert result.title == "Weekly sync" and result.owner_id == "sarah"
             assert result.change.new_end == datetime(2026, 12, 15, 18, 30, tzinfo=PST)
+        finally:
+            await actor.close()
+
+    asyncio.run(exercise())
+
+
+def test_vague_hash_match_asks_with_only_shared_titles(household_store):
+    async def exercise():
+        actor = await household_store()
+        try:
+            await actor.write(
+                "MATCH (c:Commitment {title: 'Sophie school pickup'}) SET c.visibility = 'busy_only'"
+            )
+            with pytest.raises(NoMatch) as exc:
+                await match_disruption(
+                    actor,
+                    HashEmbedder(),
+                    FakeLLM(),
+                    "My meeting is running till 18:30",
+                    day=DAY,
+                    reporter="sarah",
+                )
+            assert "Weekly sync" in str(exc.value)
+            assert "Sophie school pickup" not in str(exc.value)
+        finally:
+            await actor.close()
+
+    asyncio.run(exercise())
+
+
+def test_vague_hash_question_and_semantic_vector(household_store):
+    class SemanticEmbedder:
+        semantic = True
+        dims = 384
+
+        def embed(self, texts):
+            return HashEmbedder().embed(["Weekly sync"] * len(texts))
+
+    async def exercise():
+        actor = await household_store()
+        try:
+            with pytest.raises(NoMatch) as exc:
+                await match_disruption(
+                    actor,
+                    HashEmbedder(),
+                    FakeLLM(),
+                    "My meeting is running till 18:30",
+                    day=DAY,
+                    reporter="sarah",
+                )
+            assert str(exc.value) == "Which plan changed: Weekly sync, Sophie school pickup?"
+            result = await match_disruption(
+                actor,
+                SemanticEmbedder(),
+                FakeLLM(),
+                "My meeting is running till 18:30",
+                day=DAY,
+                reporter="sarah",
+            )
+            assert result.title == "Weekly sync"
         finally:
             await actor.close()
 
