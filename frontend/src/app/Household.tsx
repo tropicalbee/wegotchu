@@ -42,28 +42,39 @@ function Heading({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-7 px-1 text-[0.8125rem] text-ink-3">{children}</h2>;
 }
 
-type Row = { icon: typeof Link2; label: string; hint?: string; value?: string; action?: string };
+type Row = { icon: typeof Link2; label: string; hint?: string; value?: string; action?: string; fixed?: boolean };
 
 function Rows({ rows }: { rows: Row[] }) {
   return (
     <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-pane">
-      {rows.map(({ icon: Icon, label, hint, value, action }) => (
-        <li key={label}>
-          <button type="button" className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left active:bg-raised">
+      {rows.map(({ icon: Icon, label, hint, value, action, fixed }) => {
+        const body = (
+          <>
             <Icon className="size-[1.125rem] shrink-0 text-ink-2" strokeWidth={1.75} />
             <span className="min-w-0 flex-1">
               <span className="block text-[0.9375rem] text-ink">{label}</span>
               {hint && <span className="block text-[0.8125rem] text-ink-3">{hint}</span>}
             </span>
             {value && <span className="num shrink-0 text-[0.8125rem] text-ink-3">{value}</span>}
-            {action ? (
+            {fixed ? null : action ? (
               <span className="shrink-0 text-[0.875rem] text-ink">{action}</span>
             ) : (
               <ChevronRight className="size-4 shrink-0 text-ink-3" strokeWidth={2} />
             )}
-          </button>
-        </li>
-      ))}
+          </>
+        );
+        return (
+          <li key={label}>
+            {fixed ? (
+              <div className="flex min-h-14 items-center gap-3 px-4 py-3">{body}</div>
+            ) : (
+              <button type="button" className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left active:bg-raised">
+                {body}
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -217,8 +228,8 @@ export function Household() {
         <Heading>Places</Heading>
         <Rows
           rows={[
-            { icon: MapPin, label: "Places and travel times", hint: "2 travel times not set yet", value: "7 places" },
-            { icon: Globe, label: "Time zone", value: "Kolkata" },
+            { icon: MapPin, label: "Places and travel times", hint: "2 places have no travel times yet", value: "7 places" },
+            { icon: Globe, label: "Time zone", value: "Los Angeles (PST)", fixed: true },
           ]}
         />
 
