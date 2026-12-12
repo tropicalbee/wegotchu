@@ -25,6 +25,8 @@ One late meeting shouldn't become someone else's bad day.
 
 When a family plan breaks, wegotchu finds what else breaks, asks each person's helper what they can do, and changes the calendars only after everyone affected says yes. It is built on [Relate](https://relatedb.ai) and runs with no API key; see [Quickstart](#quickstart).
 
+Try it live at [wegotchu-frontend.onrender.com](https://wegotchu-frontend.onrender.com/): choose "No invitation? Try as a new member" to join the example family. The hosted version uses the built-in practice model, not a live AI provider, so it needs no key and gives the same result every run. To try a live model, run it locally with your own key (see [Using a real AI model](#using-a-real-ai-model)). It runs on Render's free plan, so the first load can take up to a minute, and a restart resets the family.
+
 ## The problem
 
 Families run on plans that depend on each other. One parent picks up a child. The other drives a grandparent to the clinic. An aunt fills in when both are stuck. When one plan slips, someone starts a round of texts and calls to work out who can go, usually while they are still stuck in the thing that ran late. A quick guess often breaks something else. And the answer tends to be the person who always says yes, until nobody asks them any more and everyone just assumes.
