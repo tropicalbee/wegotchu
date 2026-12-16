@@ -33,6 +33,7 @@ describe("onboarding screen behavior", () => {
     const api = client();
     render(<Understood client={api} />);
     await screen.findByText("Violin practice");
+    expect(screen.getByText("Tue 15 Dec, 09:00 to 10:00")).toBeTruthy();
     for (const name of ["Sarah", "William", "Ellie", "Emma", "Sophie"]) expect(screen.queryByText(new RegExp(name))).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     fireEvent.click(screen.getByRole("button", { name: "Can skip" }));

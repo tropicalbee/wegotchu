@@ -1,6 +1,7 @@
 import api, { type Api } from "./api";
 import { navigate } from "./navigation";
 import { useUnderstood } from "./useUnderstood";
+import { clock } from "./runModel";
 import { OnboardingState, FieldError } from "./OnboardingState";
 import { Check, ChevronLeft, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,9 +35,12 @@ function YesNo({ answer, onAnswer }: { answer?: "yes" | "no"; onAnswer: (answer:
   );
 }
 
+// The household's own wall-clock day, read from the ISO date so the viewer's zone can't shift it.
+const dayOf = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
 export function Understood({ client = api }: { client?: Api }) {
   const state = useUnderstood(client);
-  const plans = (state.data?.commitments ?? []).map((c) => ({ ...c, when: `${c.start} to ${c.end}`, guesses: (state.data?.proposals ?? []).filter((p) => p.from_id === c.id && p.kind !== "flexibility"), flex: state.flexibility[c.id] }));
+  const plans = (state.data?.commitments ?? []).map((c) => ({ ...c, when: `${dayOf(c.start)}, ${clock(c.start)} to ${clock(c.end)}`, guesses: (state.data?.proposals ?? []).filter((p) => p.from_id === c.id && p.kind !== "flexibility"), flex: state.flexibility[c.id] }));
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
