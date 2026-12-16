@@ -22,6 +22,43 @@ def reassign(person):
     return PlanChange(kind="reassign", commitment_id="pickup", to_person_id=person)
 
 
+@pytest.mark.parametrize(
+    "changes, flexibility, expected",
+    [
+        ([move("appointment")], {"appointment": "movable"}, 3.0),
+        ([reassign("william")], {}, 2.0),
+        ([reassign("william"), move("appointment")], {"appointment": "movable"}, 5.0),
+        ([PlanChange(kind="drop", commitment_id="gym")], {"gym": "droppable"}, 4.0),
+    ],
+)
+def test_change_costs_do_not_expose_flexibility(changes, flexibility, expected):
+    result = score_plan(changes, flexibility, 0, 0, {}, [], {}, {})
+    assert result.valid
+    assert set(result.terms) == {"changes", "travel", "extra_people", "fairness"}
+    assert result.terms["changes"] == expected
+    assert result.total == expected
+
+
+def test_run_breakdown_hides_change_kind(tmp_path):
+    import json
+
+    from backend.tests.test_api import running
+    from backend.tests.test_e2e import run_to_done
+
+    async def scenario():
+        async with running(tmp_path) as (_app, client):
+            run_id, _ = await run_to_done(client)
+            run = (await client.get(f"/runs/{run_id}")).json()
+            assert run["plans"]
+            for plan in run["plans"]:
+                breakdown = plan["score_breakdown"]
+                if isinstance(breakdown, str):
+                    breakdown = json.loads(breakdown)
+                assert set(breakdown["terms"]) == {"changes", "travel", "extra_people", "fairness"}
+
+    asyncio.run(scenario())
+
+
 def expected_load(seed_dir, person):
     seed = yaml.safe_load((seed_dir / "household.yaml").read_text(encoding="utf-8"))
     return sum(
@@ -155,10 +192,10 @@ def test_fixed_and_movable_changes():
     fixed = score_plan([change], {"appointment": "fixed"}, 0, 0, {}, [], {}, {})
     missing = score_plan([change], {}, 0, 0, {}, [], {}, {})
     movable = score_plan([change], {"appointment": "movable"}, 0, 0, {}, [], {}, {})
-    assert not fixed.valid and not missing.valid and fixed.terms["move"] == 0
-    assert movable.valid and movable.terms["move"] == 3.0 and movable.total == 3.0
+    assert not fixed.valid and not missing.valid and fixed.terms["changes"] == 0
+    assert movable.valid and movable.terms["changes"] == 3.0 and movable.total == 3.0
     dropped = score_plan([PlanChange(kind="drop", commitment_id="x")], {}, 0, 0, {}, [], {}, {})
-    assert not dropped.valid and dropped.terms["drop"] == 0.0
+    assert not dropped.valid and dropped.terms["changes"] == 0.0
 
 
 def test_first_label_and_negative_costs():
@@ -167,9 +204,7 @@ def test_first_label_and_negative_costs():
     )
     assert result.fairness_label == "overloaded: A covered 3 of last 5"
     assert result.terms == {
-        "reassign": 0,
-        "move": 0,
-        "drop": 0,
+        "changes": 0,
         "travel": 0.1,
         "extra_people": 2,
         "fairness": 4.5,

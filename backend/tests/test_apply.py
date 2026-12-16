@@ -40,6 +40,21 @@ async def approve_all(demo):
     return people
 
 
+def test_changed_travel_blocks_apply_without_writes(seed_demo):
+    async def scenario():
+        async with seed_demo() as demo:
+            await approve_all(demo)
+            await demo.household.write(
+                "MATCH (:Location {id: 'clinic'})-[t:TRAVEL]->(:Location {id: 'school'}) SET t.minutes=60"
+            )
+            before = await dump(demo.household)
+            with pytest.raises(HouseholdChanged, match="household changed, re-run"):
+                await apply_plan(demo.household, demo.plan_id)
+            assert await dump(demo.household) == before
+
+    asyncio.run(scenario())
+
+
 def test_affected_people_excludes_dependent(seed_demo):
     async def scenario():
         async with seed_demo() as demo:

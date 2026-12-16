@@ -16,6 +16,30 @@ def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
+def apply_trigger(
+    subgraph: Subgraph,
+    commitment_id: str,
+    *,
+    kind: str,
+    new_start: datetime | None = None,
+    new_end: datetime | None = None,
+) -> Subgraph:
+    """Copy the graph with the disruption applied before judging plan flexibility."""
+    baseline = subgraph.model_copy(deep=True)
+    for row in baseline.commitments:
+        if row["id"] == commitment_id:
+            if new_start:
+                row["start"] = new_start.isoformat()
+            if new_end:
+                row["end"] = new_end.isoformat()
+    if kind in ("drop", "cancel"):
+        baseline.commitments = [c for c in baseline.commitments if c["id"] != commitment_id]
+        baseline.edges = [
+            e for e in baseline.edges if commitment_id not in (e["from_id"], e["to_id"])
+        ]
+    return baseline
+
+
 async def snapshot_subgraph(household, day: date, person_ids: list[str]) -> Subgraph:
     people = await household.read(
         "MATCH (p:Person) RETURN p.id AS id, p.name AS name, p.role AS role, "

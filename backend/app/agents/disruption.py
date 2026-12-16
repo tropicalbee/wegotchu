@@ -96,6 +96,17 @@ def has_words(text: str) -> bool:
     return bool(_terms(clean_text(text)))
 
 
+def has_clock_time(text: str) -> bool:
+    """Recognise a clock time after removing links and control characters."""
+    return bool(
+        re.search(
+            r"(?<!\d)([01]?\d|2[0-3]):[0-5]\d(?!\d)|(?<!\d)(1[0-2]|0?[1-9])\s?(am|pm)\b",
+            clean_text(text),
+            re.IGNORECASE,
+        )
+    )
+
+
 def _terms(text: str) -> set[str]:
     words = re.findall(r"[a-z]+", text.lower())
     return {w.removesuffix("s") for w in words if len(w) >= 3 and w not in STOPWORDS}
@@ -127,15 +138,24 @@ async def check_hash_match(household, embedder, text, *, day, reporter=None):
     rows = await household.read(DAY_TITLES, {"owner": owner})
     candidates = [r for r in rows if _datetime(r["start"]).date() == day]
     if candidates and not any(terms & _terms(r["title"]) for r in candidates):
-        visible = sorted(
-            (r for r in candidates if r["visibility"] != "busy_only" and not r["title_sealed"]),
-            key=lambda r: (_datetime(r["start"]), r["id"]),
-        )
-        titles = [r["title"] for r in visible[:5]]
-        question = (
-            "Which plan changed: " + ", ".join(titles) + "?" if titles else "Which plan changed?"
-        )
-        raise NoMatch(question)
+        raise NoMatch(await which_plan_question(household, owner, day=day))
+
+
+async def which_plan_question(household, owner: str, *, day: date) -> str:
+    """List only this person's visible plans for the requested day."""
+    rows = await household.read(DAY_TITLES, {"owner": owner})
+    visible = sorted(
+        (
+            r
+            for r in rows
+            if _datetime(r["start"]).date() == day
+            and r["visibility"] != "busy_only"
+            and not r["title_sealed"]
+        ),
+        key=lambda r: (_datetime(r["start"]), r["id"]),
+    )
+    titles = [r["title"] for r in visible[:5]]
+    return "Which plan changed: " + ", ".join(titles) + "?" if titles else "Which plan changed?"
 
 
 async def match_disruption(

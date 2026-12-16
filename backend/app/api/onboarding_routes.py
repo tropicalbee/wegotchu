@@ -117,7 +117,8 @@ def register_errors(app: FastAPI):
 
 @public_router.get("/setup/status")
 async def status(request: Request):
-    return await get_state(request).onboarding.status()
+    result = await get_state(request).onboarding.status()
+    return {key: value for key, value in result.items() if key != "household_name"}
 
 
 @public_router.post("/setup")
@@ -220,23 +221,37 @@ async def add_person(body: PersonBody, request: Request):
 
 @router.patch("/household/people/{person_id}")
 async def update_person(person_id: str, body: PersonPatch, request: Request):
+    from .routes import _plan_decision_lock, _running
+
     patch = body.model_dump(exclude_unset=True)
     if any(v is None for v in patch.values()):
         raise HTTPException(status_code=422, detail="person properties cannot be null")
-    return await get_state(request).onboarding.update_person(request.state.member, person_id, patch)
+    state = get_state(request)
+    await state.onboarding.person_for_edit(request.state.member, person_id)
+    async with _plan_decision_lock(request):
+        if _running(state):
+            raise HTTPException(status_code=409, detail="a run is already in progress")
+        return await state.onboarding.update_person(request.state.member, person_id, patch)
 
 
 @router.post("/household/places", status_code=201)
 async def add_place(body: PlaceBody, request: Request):
-    return await get_state(request).onboarding.add_place(
-        request.state.member, body.name, body.owner_id
-    )
+    from .routes import _deny_guest, _plan_decision_lock, _running
+
+    _deny_guest(request, "edit places")
+    state = get_state(request)
+    await state.onboarding.check_place_owner(request.state.member, body.owner_id)
+    async with _plan_decision_lock(request):
+        if _running(state):
+            raise HTTPException(status_code=409, detail="a run is already in progress")
+        return await state.onboarding.add_place(request.state.member, body.name, body.owner_id)
 
 
 @router.post("/household/places/from-import")
 async def place_from_import(body: ImportedPlaceBody, request: Request):
-    from .routes import _plan_decision_lock, _running
+    from .routes import _deny_guest, _plan_decision_lock, _running
 
+    _deny_guest(request, "edit places")
     state = get_state(request)
     async with _plan_decision_lock(request):
         if _running(state):
@@ -265,14 +280,28 @@ async def suggestions(request: Request):
 
 @router.patch("/household/places/{place_id}")
 async def rename(place_id: str, body: PlacePatch, request: Request):
-    return await get_state(request).onboarding.rename_place(
-        request.state.member, place_id, body.name
-    )
+    from .routes import _deny_guest, _plan_decision_lock, _running
+
+    _deny_guest(request, "edit places")
+    state = get_state(request)
+    await state.onboarding.place_for_edit(request.state.member, place_id)
+    async with _plan_decision_lock(request):
+        if _running(state):
+            raise HTTPException(status_code=409, detail="a run is already in progress")
+        return await state.onboarding.rename_place(request.state.member, place_id, body.name)
 
 
 @router.put("/household/travel")
 async def travel(body: TravelBody, request: Request):
-    return await get_state(request).onboarding.set_travel(body.from_id, body.to_id, body.minutes)
+    from .routes import _plan_decision_lock, _running
+
+    state = get_state(request)
+    if not request.state.member.admin:
+        raise HTTPException(status_code=403, detail="admin required")
+    async with _plan_decision_lock(request):
+        if _running(state):
+            raise HTTPException(status_code=409, detail="a run is already in progress")
+        return await state.onboarding.set_travel(body.from_id, body.to_id, body.minutes)
 
 
 @router.post("/me/notes", status_code=201)

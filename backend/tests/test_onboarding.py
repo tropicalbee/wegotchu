@@ -18,6 +18,35 @@ from icalendar import Calendar, Event
 ZONE = "America/Los_Angeles"
 
 
+def test_person_patch_scope_precedes_lookup(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            admin_headers = dict(client.headers)
+            await use_member(app, client, "emma")
+            assert (
+                await client.patch("/household/people/ghost", json={"role": "aunt"})
+            ).status_code == 403
+            own = await client.patch("/household/people/emma", json={"role": "aunt"})
+            assert own.status_code == 200 and own.json()["role"] == "aunt"
+            client.headers.update(admin_headers)
+            assert (
+                await client.patch("/household/people/ghost", json={"role": "aunt"})
+            ).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_public_setup_status_omits_household_name(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (_app, client):
+            client.headers.pop("Authorization")
+            response = await client.get("/setup/status")
+            assert response.status_code == 200
+            assert "household_name" not in response.json()
+
+    asyncio.run(scenario())
+
+
 @asynccontextmanager
 async def empty_app(tmp_path, **kwargs):
     settings = Settings(
@@ -119,7 +148,7 @@ def test_setup_single_use_hash_and_status(tmp_path):
     async def scenario():
         async with empty_app(tmp_path) as (app, client):
             before = (await client.get("/setup/status")).json()
-            assert before == {"state": "empty", "household_name": None}
+            assert before == {"state": "empty"}
             code = await app.state.wegotchu.onboarding.issue_setup_code()
             body = {
                 "setup_code": "wrong",
@@ -132,7 +161,10 @@ def test_setup_single_use_hash_and_status(tmp_path):
             response = await client.post("/setup", json=body)
             assert response.status_code == 200 and response.json()["admin"] is True
             after = (await client.get("/setup/status")).json()
-            assert after == {"state": "ready", "household_name": "First family"}
+            assert after == {"state": "ready"}
+            assert (await app.state.wegotchu.onboarding.status())[
+                "household_name"
+            ] == "First family"
             client.headers["Authorization"] = "Bearer " + response.json()["token"]
             checklist = (await client.get("/household/checklist")).json()
             (tmp_path / "setup-evidence.json").write_text(

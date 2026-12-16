@@ -11,6 +11,37 @@ from backend.app.config import Settings
 from backend.app.main import create_app
 
 
+def test_admin_cannot_reinvite_live_member(tmp_path):
+    from backend.tests.test_api import running as api_running
+    from backend.tests.test_api import use_member
+
+    async def scenario():
+        async with api_running(tmp_path) as (app, client):
+            admin_headers = dict(client.headers)
+            await use_member(app, client, "william")
+            assert (await client.post("/me/device-link")).status_code == 200
+            client.headers.update(admin_headers)
+            auth = app.state.wegotchu.auth.auth
+            query = "MATCH (i:Invite {person_id: 'william'}) RETURN i.id AS id ORDER BY i.id"
+            before = await auth.read(query)
+            response = await client.post("/household/invites", json={"person_id": "william"})
+            assert response.status_code == 409
+            assert (
+                response.json()["detail"]
+                == "already joined; use a device link or the recovery code"
+            )
+            assert await auth.read(query) == before
+            new = await client.post("/household/invites", json={"person_id": "emma"})
+            assert new.status_code == 200 and new.json()["code"].startswith("wgi_")
+            revoked = await client.post("/household/people/william/revoke-tokens")
+            assert revoked.status_code == 200
+            assert (
+                await client.post("/household/invites", json={"person_id": "william"})
+            ).status_code == 200
+
+    asyncio.run(scenario())
+
+
 def settings(tmp_path, **extra):
     return Settings(
         data_dir=tmp_path / "data",

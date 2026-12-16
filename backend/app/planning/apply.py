@@ -11,6 +11,8 @@ from pydantic import BaseModel
 
 from ..config import COST_REASSIGN
 from ..graph.actor import GuardFailed
+from .models import PlanChange
+from .sandbox import apply_trigger, snapshot_subgraph, validate_plan_async
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ class PlanNotFound(KeyError):
 
 
 class _Plan(BaseModel):
+    plan_id: str
     run_id: str
     applied: bool
     valid: bool
@@ -94,6 +97,7 @@ async def _load_plan(household, plan_id: str) -> _Plan:
         {"run": plans[0]["run_id"]},
     )
     return _Plan(
+        plan_id=plan_id,
         run_id=plans[0]["run_id"],
         applied=bool(plans[0]["applied"]),
         valid=plans[0]["valid"] is not False,
@@ -119,9 +123,9 @@ async def record_approval(
     if decision not in ("approve", "decline"):
         raise ValueError("decision must be 'approve' or 'decline'")
     plan = await _load_plan(household, plan_id)
+    if plan.applied:
+        raise AlreadyApplied(plan_id)
     if decision == "approve":
-        if plan.applied:
-            raise AlreadyApplied(plan_id)
         _ensure_applicable(plan)
     await household.transaction(
         [
@@ -271,6 +275,64 @@ def _describe(item: dict, titles: dict[str, str], names: dict[str, str]) -> dict
     return lines
 
 
+async def _revalidate(household, plan: _Plan) -> None:
+    """Check the approved changes against current shared commitments and travel."""
+    try:
+        changes = [PlanChange.model_validate(item["change"]) for item in plan.changes]
+        flexibility = {
+            change.commitment_id: "movable" if change.kind == "move" else "droppable"
+            for change in changes
+            if change.kind in ("move", "drop")
+        }
+        people = set(await affected_people(household, plan.plan_id))
+        for item in plan.changes:
+            people.update(
+                value
+                for value in (item["original"].get("owner_id"), item["change"].get("to_person_id"))
+                if value
+            )
+        day = next(
+            (
+                datetime.fromisoformat(str(item["original"]["start"])).date()
+                for item in plan.changes
+                if item["original"].get("start")
+            ),
+            None,
+        )
+        if plan.disruption is not None:
+            disruption = plan.disruption
+            rows = await household.read(
+                "MATCH (c:Commitment {id: $id}) RETURN c.start AS start, c.owner_id AS owner",
+                {"id": disruption["commitment_id"]},
+            )
+            if not rows:
+                raise KeyError(disruption["commitment_id"])
+            people.add(rows[0]["owner"])
+            if day is None:
+                day = datetime.fromisoformat(str(rows[0]["start"])).date()
+        if day is None:
+            raise ValueError("plan has no household day")
+        subgraph = await snapshot_subgraph(household, day, sorted(people))
+        if plan.disruption is not None:
+            disruption = plan.disruption
+            subgraph = apply_trigger(
+                subgraph,
+                disruption["commitment_id"],
+                kind="drop" if disruption["kind"] == "cancel" else disruption["kind"],
+                new_start=datetime.fromisoformat(str(disruption["new_start"]))
+                if disruption["new_start"]
+                else None,
+                new_end=datetime.fromisoformat(str(disruption["new_end"]))
+                if disruption["new_end"]
+                else None,
+            )
+        result = await validate_plan_async(subgraph, changes, flexibility)
+    except (KeyError, ValueError):
+        raise HouseholdChanged(HOUSEHOLD_CHANGED) from None
+    if not result.valid:
+        raise HouseholdChanged(HOUSEHOLD_CHANGED)
+
+
 async def apply_plan(
     household, plan_id: str, *, private: Mapping[str, object] | None = None
 ) -> str:
@@ -280,6 +342,7 @@ async def apply_plan(
         raise AlreadyApplied(plan_id)
     _ensure_applicable(plan)
     await _check_approvals(household, plan_id)
+    await _revalidate(household, plan)
 
     items = []
     if plan.disruption is not None:

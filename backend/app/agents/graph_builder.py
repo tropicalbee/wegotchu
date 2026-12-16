@@ -4,7 +4,7 @@ import json
 import time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..graph.actor import StoreActor
 from ..graph.private import PrivateStore
@@ -20,6 +20,16 @@ class Proposal(BaseModel):
     props: dict[str, str] = Field(default_factory=dict)
     confidence: float = Field(ge=0, le=1)
     reason: str
+
+    @field_validator("props", mode="before")
+    @classmethod
+    def parse_props(cls, value):
+        if isinstance(value, str):
+            value = json.loads(value)
+            if not isinstance(value, dict):
+                # Pydantic converts ValueError to validation errors for the repair retry.
+                raise ValueError("props must be an object")  # noqa: TRY004
+        return value
 
     @model_validator(mode="after")
     def check_properties(self):
@@ -96,6 +106,13 @@ class PendingStore:
             for person, proposals in self._people.items()
         }
 
+    def for_person(self, person_id: str) -> list[dict]:
+        self._prune()
+        return [
+            {"id": key, **value.model_dump()}
+            for key, value in self._people.get(person_id, {}).items()
+        ]
+
 
 async def _context(household: StoreActor, person_id: str) -> dict:
     people = await household.read(
@@ -119,6 +136,20 @@ async def _context(household: StoreActor, person_id: str) -> dict:
         "locations": locations,
         "cares_for": cares_for,
     }
+
+
+class ForeignTarget(Exception):
+    pass
+
+
+def _check_targets(proposals, context):
+    people = {context["person_id"]} | {p["id"] for p in context["people"] if p["is_dependent"]}
+    commitments = {c["id"] for c in context["commitments"] if c["owner_id"] in people}
+    for proposal in proposals:
+        if proposal.kind == "FOR" and proposal.to_id not in people:
+            raise ForeignTarget("person scope denied")
+        if proposal.kind == "DEPENDS_ON" and proposal.to_id not in people | commitments:
+            raise ForeignTarget("person scope denied")
 
 
 def _valid(proposal: Proposal, context: dict) -> bool:
@@ -170,6 +201,7 @@ async def confirm(
     context = await _context(household, person_id)
     if any(not _valid(p, context) for p in proposals):
         raise ValueError("proposal references an unknown or foreign commitment or target")
+    _check_targets(proposals, context)
     household_statements, private_statements = [], []
     by_id = {c["id"]: c for c in context["commitments"]}
     for commitment_id, value in (flexibility or {}).items():

@@ -14,6 +14,7 @@ def own_counter(run):
 def test_overrule_declines_old_plans_and_links_retry(tmp_path):
     async def scenario():
         async with running(tmp_path) as (app, client):
+            admin_headers = dict(client.headers)
             old_id, _ = await run_to_done(client)
             old_run = (await client.get(f"/runs/{old_id}")).json()
             message = own_counter(old_run)
@@ -28,6 +29,7 @@ def test_overrule_declines_old_plans_and_links_retry(tmp_path):
                 assert event == {"kind": "run_started", "run_id": new_id, "plan_id": None}
                 stream = await client.get(f"/runs/{new_id}/stream")
                 assert '"status":"ok"' in stream.text or '"status": "ok"' in stream.text
+            client.headers.update(admin_headers)
             for plan in old_run["plans"]:
                 assert (await client.post(f"/plans/{plan['plan_id']}/apply")).status_code == 409
             household = app.state.wegotchu.household

@@ -19,7 +19,7 @@ from backend.app.llm.budget import DailyBudget, DailyBudgetSpent
 from backend.app.llm.client import CallBudgetExceeded, CallLog, get_llm
 from backend.app.llm.mock import MockLLM
 from backend.tests.test_api import running, use_member
-from backend.tests.test_e2e import run_to_done
+from backend.tests.test_e2e import DISRUPTION, run_to_done
 from backend.tests.test_onboarding import ZONE, add_adult, empty_app, join_invite, setup_family
 
 BASE = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
@@ -425,12 +425,12 @@ def test_budget_blocks_runs_and_chat_with_429_and_survives_a_restart(tmp_path, m
 
     async def scenario():
         async with running(tmp_path, llm_daily_calls=3) as (_app, client):
-            started = await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
+            started = await client.post("/runs", json={"text": DISRUPTION})
             assert started.status_code == 202
             stream = await client.get(f"/runs/{started.json()['run_id']}/stream")
             assert SPENT in stream.text
             assert (await usage(client))["used"] == 3
-            blocked = await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
+            blocked = await client.post("/runs", json={"text": DISRUPTION})
             assert blocked.status_code == 429 and blocked.json() == {"detail": SPENT}
             chat = await client.post("/chat", json={"text": "Who is picking up Sophie today?"})
             assert chat.status_code == 429 and chat.json() == {"detail": SPENT}
@@ -441,7 +441,7 @@ def test_budget_blocks_runs_and_chat_with_429_and_survives_a_restart(tmp_path, m
     async def restarted():
         async with running(tmp_path, llm_daily_calls=3) as (_app, client):
             assert (await usage(client))["used"] == 3
-            blocked = await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
+            blocked = await client.post("/runs", json={"text": DISRUPTION})
             assert blocked.status_code == 429
 
     asyncio.run(restarted())
@@ -477,12 +477,10 @@ def test_budget_resets_at_the_household_midnight_not_utc(tmp_path, monkeypatch):
             assert datetime.fromisoformat(status["resets_at"]) == datetime(
                 2026, 12, 15, 8, 0, tzinfo=UTC
             )
-            assert (
-                await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
-            ).status_code == 429
+            assert (await client.post("/runs", json={"text": DISRUPTION})).status_code == 429
             clock.at = datetime(2026, 12, 15, 8, 30, tzinfo=UTC)
             assert (await usage(client))["used"] == 0
-            started = await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
+            started = await client.post("/runs", json={"text": DISRUPTION})
             assert started.status_code == 202
             await client.get(f"/runs/{started.json()['run_id']}/stream")
 
@@ -498,9 +496,7 @@ def test_budget_zero_never_blocks_a_run(tmp_path, monkeypatch):
             assert events[-1][1]["status"] == "ok", events[-1]
             status = await usage(client)
             assert status["limit"] == 0 and status["used"] > 3
-            assert (
-                await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
-            ).status_code in (202, 409)
+            assert (await client.post("/runs", json={"text": DISRUPTION})).status_code in (202, 409)
 
     asyncio.run(scenario())
 
@@ -511,7 +507,7 @@ def test_mock_provider_never_counts_a_full_run(tmp_path):
             _run_id, events = await run_to_done(client)
             assert events[-1][1]["status"] == "ok", events[-1]
             assert (await usage(client))["used"] == 0
-            blocked = await client.post("/runs", json={"text": "Sarah's meeting runs till 18:30"})
+            blocked = await client.post("/runs", json={"text": DISRUPTION})
             assert blocked.status_code == 202
             await client.get(f"/runs/{blocked.json()['run_id']}/stream")
 

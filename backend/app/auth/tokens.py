@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 from ..config import (
     DEVICE_LINK_TTL_MINUTES,
+    GUEST_TTL_HOURS,
     TOKEN_LAST_USED_WRITE_HOURS,
     TOKEN_LIFETIME_DAYS,
     TOKEN_REFRESH_AFTER_HOURS,
@@ -54,6 +55,7 @@ class UnknownDevice(AuthError):
 class Member:
     person_id: str
     admin: bool
+    guest: bool = False
 
 
 def _digest(value: str) -> str:
@@ -100,6 +102,13 @@ class AuthStore:
     async def create_invite(self, person_id: str, *, ttl: timedelta = timedelta(hours=24)) -> str:
         code, _ = await self._issue_invite(person_id, ttl)
         return code
+
+    async def has_live_token(self, person_id: str) -> bool:
+        rows = await self.auth.read(
+            "MATCH (t:Token {person_id: $person}) WHERE t.revoked_at IS NULL AND t.expires_at > $now RETURN count(t) AS n",
+            {"person": person_id, "now": self.now()},
+        )
+        return bool(rows[0]["n"])
 
     async def create_device_link(self, person_id: str) -> tuple[str, datetime]:
         """A short-lived ordinary invite for the same person; joining adds a device."""
@@ -165,12 +174,14 @@ class AuthStore:
         if not rows:
             raise InvalidInvite("invalid invite")
         people = await self.household.read(
-            "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent",
+            "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest",
             {"person_id": rows[0]["person_id"]},
         )
         if not people or not people[0].get("has_agent", False):
             raise InvalidInvite("invalid invite")
-        return Member(rows[0]["person_id"], bool(people[0].get("admin", False))), token
+        return Member(
+            rows[0]["person_id"], bool(people[0].get("admin", False)), bool(people[0]["guest"])
+        ), token
 
     async def authenticate(self, token: str) -> Member:
         if not isinstance(token, str) or not token.startswith("wgt_"):
@@ -199,10 +210,17 @@ class AuthStore:
             if expires <= now:
                 raise Unauthenticated("unauthenticated")
             people = await self.household.read(
-                "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent",
+                "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest, p.guest_since AS guest_since",
                 {"person_id": row["person_id"]},
             )
             if not people or not people[0].get("has_agent", False):
+                raise Unauthenticated("unauthenticated")
+            person = people[0]
+            if (
+                person["guest"]
+                and person["guest_since"]
+                and now - _as_datetime(person["guest_since"]) > timedelta(hours=GUEST_TTL_HOURS)
+            ):
                 raise Unauthenticated("unauthenticated")
             last_used = _as_datetime(row["last_used_at"]) or refreshed
             refresh_due = now - refreshed > timedelta(hours=TOKEN_REFRESH_AFTER_HOURS)
@@ -220,7 +238,7 @@ class AuthStore:
                         "now": now,
                     },
                 )
-            return Member(row["person_id"], bool(people[0].get("admin", False)))
+            return Member(row["person_id"], bool(person.get("admin", False)), bool(person["guest"]))
 
     async def revoke(self, token: str) -> None:
         await self.authenticate(token)
@@ -277,13 +295,14 @@ class AuthStore:
         except GuardFailed:
             raise UnknownDevice("unknown device") from None
 
-    async def _require_live_admin(self, person_id: str) -> None:
+    async def _require_live_admin(self, person_id: str) -> dict:
         people = await self.household.read(
-            "MATCH (p:Person {id: $id}) RETURN p.admin AS admin, p.has_agent AS has_agent",
+            "MATCH (p:Person {id: $id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest",
             {"id": person_id},
         )
         if not people or not people[0].get("has_agent", False) or not people[0].get("admin", False):
             raise Forbidden("admin required")
+        return people[0]
 
     async def issue_recovery_code(self, person_id: str) -> str:
         """Replace the admin's one recovery code; the new code is shown once, stored hashed."""
@@ -311,7 +330,7 @@ class AuthStore:
         if owner is None:
             raise InvalidRecovery("invalid recovery code")
         try:
-            await self._require_live_admin(owner)
+            person = await self._require_live_admin(owner)
         except Forbidden:
             raise InvalidRecovery("invalid recovery code") from None
         token = "wgt_" + secrets.token_urlsafe(32)
@@ -339,7 +358,7 @@ class AuthStore:
             )
         except GuardFailed:
             raise InvalidRecovery("invalid recovery code") from None
-        return Member(owner, True), token, replacement
+        return Member(owner, True, bool(person["guest"])), token, replacement
 
     async def create_feed(self, person_id: str) -> str:
         people = await self.household.read(
@@ -540,14 +559,14 @@ class AuthStore:
 
     async def mint_token(self, person_id: str) -> tuple[Member, str]:
         rows = await self.household.read(
-            "MATCH (p:Person {id: $id}) RETURN p.has_agent AS has_agent, p.admin AS admin",
+            "MATCH (p:Person {id: $id}) RETURN p.has_agent AS has_agent, p.admin AS admin, p.guest AS guest",
             {"id": person_id},
         )
         if not rows or not rows[0]["has_agent"]:
             raise Unauthenticated("unauthenticated")
         token = "wgt_" + secrets.token_urlsafe(32)
         await self.auth.write(*_new_token_statement(person_id, token, self.now()))
-        return Member(person_id, bool(rows[0]["admin"])), token
+        return Member(person_id, bool(rows[0]["admin"]), bool(rows[0]["guest"])), token
 
     async def joined_ids(self) -> set[str]:
         """Everyone admitted to this household, signed in or not; a household reset forgets them."""

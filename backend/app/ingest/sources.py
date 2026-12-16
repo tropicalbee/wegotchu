@@ -20,6 +20,7 @@ from ..config import (
     CALENDAR_SYNC_MINUTES,
     CALENDAR_SYNC_WINDOW_S,
     MAX_IMPORT_OCCURRENCES,
+    MAX_IMPORTS_DIR_BYTES,
     MAX_MANUAL_COMMITMENTS,
 )
 from ..graph.visibility import conceal, reveal
@@ -28,6 +29,10 @@ from ..ratelimit import RateLimiter
 from .ics import expand_calendar
 
 log = logging.getLogger(__name__)
+
+
+def _imports_size(directory: Path) -> int:
+    return sum(path.stat().st_size for path in directory.glob("*.ics") if path.is_file())
 
 
 class SourceError(Exception):
@@ -77,6 +82,31 @@ class CalendarSources:
             raise SourceError(409, "a run is already in progress")
 
     async def ingest(self, person_id, data: bytes, *, replace: bool, keep_copy: bool) -> dict:
+        if replace:
+            self._idle()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", person_id):
+            raise SourceError(422, "person id cannot be used as an import filename")
+        if len(data) > CALENDAR_FETCH_MAX_BYTES:
+            raise SourceError(413, "calendar exceeds 1 MB")
+        try:
+            calendar = Calendar.from_ical(data)
+            if calendar.name != "VCALENDAR":
+                raise ValueError
+            records = await asyncio.to_thread(
+                expand_calendar,
+                data,
+                person_id,
+                self.onboarding.household_day(),
+                days=7,
+                default_tz=self.onboarding.household_zone(),
+                skip_all_day=True,
+            )
+        except Exception:  # noqa: BLE001 - parser errors must not expose private calendar text.
+            raise SourceError(422, "invalid calendar") from None
+        if len(records) > MAX_IMPORT_OCCURRENCES:
+            raise SourceError(
+                422, f"calendar expands to more than {MAX_IMPORT_OCCURRENCES} events in the window"
+            )
         async with self.lock:
             if replace:
                 self._idle()
@@ -85,30 +115,6 @@ class CalendarSources:
             )
             if not known:
                 raise SourceError(404, "unknown person")
-            if not re.fullmatch(r"[A-Za-z0-9_-]+", person_id):
-                raise SourceError(422, "person id cannot be used as an import filename")
-            if len(data) > CALENDAR_FETCH_MAX_BYTES:
-                raise SourceError(413, "calendar exceeds 1 MB")
-            try:
-                calendar = Calendar.from_ical(data)
-                if calendar.name != "VCALENDAR":
-                    raise ValueError
-                records = await asyncio.to_thread(
-                    expand_calendar,
-                    data,
-                    person_id,
-                    self.onboarding.household_day(),
-                    days=7,
-                    default_tz=self.onboarding.household_zone(),
-                    skip_all_day=True,
-                )
-            except Exception:  # noqa: BLE001 - calendar parsers have varied exceptions containing private input.
-                raise SourceError(422, "invalid calendar") from None
-            if len(records) > MAX_IMPORT_OCCURRENCES:
-                raise SourceError(
-                    422,
-                    f"calendar expands to more than {MAX_IMPORT_OCCURRENCES} events in the window",
-                )
             existing = await self.household.read(
                 "MATCH (c:Commitment) WHERE c.id IN $ids "
                 "OPTIONAL MATCH (c)-[:AT]->(l:Location) "
@@ -164,7 +170,7 @@ class CalendarSources:
                     and _datetime(old["end"]) == record.end
                     and old["location_id"] == row["location_id"]
                 )
-                if replace and unchanged:
+                if unchanged:
                     continue
                 row.update(
                     start=record.start.isoformat(), end=record.end.isoformat(), embedding=vector
@@ -185,6 +191,9 @@ class CalendarSources:
                     },
                 )
             if keep_copy:
+                size = await asyncio.to_thread(_imports_size, self.imports_dir)
+                if size + len(data) > MAX_IMPORTS_DIR_BYTES:
+                    raise SourceError(413, "import storage is full")
                 self.imports_dir.mkdir(parents=True, exist_ok=True)
                 filename = self.imports_dir / f"{person_id}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.ics"
                 try:

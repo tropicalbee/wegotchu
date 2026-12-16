@@ -4,6 +4,117 @@ import httpx
 import pytest
 from backend.app.config import Settings
 from backend.app.main import create_app
+from pydantic import ValidationError
+
+
+def test_pending_only_returns_callers_proposals(tmp_path):
+    from backend.tests.test_api import running
+    from backend.tests.test_api import use_member as api_member
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            await api_member(app, client, "ellie")
+            response = await client.post("/builder/propose/ellie")
+            assert response.status_code == 200
+            proposals = response.json()["proposals"]
+            assert proposals
+            await api_member(app, client, "emma")
+            foreign = (await client.get("/builder/pending")).json()
+            assert foreign == {"emma": []}
+            assert "ellie" not in foreign
+            await api_member(app, client, "ellie")
+            assert (await client.get("/builder/pending")).json() == {"ellie": proposals}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("props", ["{}", {}])
+def test_proposal_accepts_object_props(props):
+    from backend.app.agents.graph_builder import Proposal
+
+    proposal = Proposal(
+        kind="FOR",
+        from_id="pickup",
+        to_id="sophie",
+        props=props,
+        confidence=0.9,
+        reason="dependent",
+    )
+    assert proposal.props == {}
+
+
+def test_proposal_accepts_json_flexibility():
+    from backend.app.agents.graph_builder import Proposal
+
+    proposal = Proposal(
+        kind="flexibility",
+        from_id="appointment",
+        props='{"flexibility":"movable"}',
+        confidence=0.9,
+        reason="offered",
+    )
+    assert proposal.props == {"flexibility": "movable"}
+
+
+@pytest.mark.parametrize("props", ["[1]", "not json", "null", '"text"'])
+def test_proposal_rejects_non_object_props(props):
+    from backend.app.agents.graph_builder import Proposal
+
+    with pytest.raises(ValidationError):
+        Proposal(
+            kind="FOR",
+            from_id="pickup",
+            to_id="sophie",
+            props=props,
+            confidence=0.9,
+            reason="dependent",
+        )
+
+
+@pytest.mark.parametrize(
+    "kind,target,expected",
+    [
+        ("DEPENDS_ON", "sarah-meeting@wegotchu|2026-12-15", 403),
+        ("FOR", "emma", 403),
+        ("FOR", "sophie", 200),
+        ("FOR", "ellie", 200),
+        ("AT", "home", 200),
+        ("REQUIRES", "william", 200),
+    ],
+)
+def test_builder_targets_are_scoped(tmp_path, kind, target, expected):
+    from backend.app.agents.graph_builder import Proposal
+    from backend.tests.test_api import running
+    from backend.tests.test_api import use_member as api_member
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            await api_member(app, client, "ellie")
+            state = app.state.wegotchu
+            source = "ellie-appointment@wegotchu|2026-12-15"
+            proposal = Proposal(
+                kind=kind,
+                from_id=source,
+                to_id=target,
+                props={"capability": "driver"} if kind == "REQUIRES" else {},
+                confidence=1,
+                reason="link",
+            )
+            state.pending.set("ellie", [proposal])
+            query = f"MATCH (a:Commitment {{id: $source}})-[r:{kind}]->(b {{id: $target}}) RETURN count(r) AS n"
+            params = {"source": source, "target": target}
+            before = await state.household.read(query, params)
+            response = await client.post(
+                "/builder/confirm", json={"person_id": "ellie", "proposal_ids": ["p0"]}
+            )
+            assert response.status_code == expected, response.text
+            after = await state.household.read(query, params)
+            if expected == 403:
+                assert after == before
+            else:
+                assert after == [{"n": 1}]
+
+    asyncio.run(scenario())
 
 
 async def use_member(app, client, person_id):
@@ -99,7 +210,7 @@ def test_builder_import_and_privacy(tmp_path):
                 calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
                 for expected in (
                     {"imported": 2, "updated": 0, "unknown_locations": [], "removed": 0},
-                    {"imported": 0, "updated": 2, "unknown_locations": [], "removed": 0},
+                    {"imported": 0, "updated": 0, "unknown_locations": [], "removed": 0},
                 ):
                     response = await client.post(
                         "/household/import-ics",
@@ -112,7 +223,7 @@ def test_builder_import_and_privacy(tmp_path):
                 rows = await state.household.read(
                     "MATCH (p:Person {id:'emma'})-[:ATTENDS]->(c:Commitment) WHERE c.uid STARTS WITH 'import-' RETURN c.version AS version"
                 )
-                assert rows == [{"version": 2}, {"version": 2}]
+                assert rows == [{"version": 1}, {"version": 1}]
                 for person, content, status in [
                     ("nobody", calendar, 403),
                     ("emma", b"bad", 422),

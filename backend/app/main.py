@@ -15,7 +15,8 @@ from .api import calendar_routes, onboarding_routes
 from .api.deps import AppState
 from .api.routes import public_router, register_errors, router
 from .auth.tokens import AuthStore
-from .config import Settings
+from .bodylimit import BodyLimit
+from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, Settings
 from .embed.embedder import get_embedder
 from .gcal import GoogleCalendar
 from .graph.actor import StoreActor
@@ -199,13 +200,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await actor.close()
             app.state.wegotchu = None
 
-    app = FastAPI(title="wegotchu", lifespan=lifespan)
+    app = FastAPI(
+        title="wegotchu",
+        lifespan=lifespan,
+        docs_url="/docs" if settings.enable_docs else None,
+        redoc_url="/redoc" if settings.enable_docs else None,
+        openapi_url="/openapi.json" if settings.enable_docs else None,
+    )
     app.add_middleware(SecurityHeaders)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+    )
+    app.add_middleware(
+        BodyLimit,
+        default=MAX_JSON_BODY_BYTES,
+        overrides={"/household/import-ics": MAX_UPLOAD_BODY_BYTES},
     )
 
     @app.get("/healthz")

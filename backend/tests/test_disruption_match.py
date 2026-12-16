@@ -16,6 +16,53 @@ DAY = date(2026, 12, 15)
 PST = timezone(timedelta(hours=-8))
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("till 18:30", True),
+        ("at 6pm", True),
+        ("6:30 PM", True),
+        ("version 3", False),
+        ("room 1830", False),
+        ("24:00", False),
+        ("18:60", False),
+        ("https://example.test/18:30", False),
+    ],
+)
+def test_clock_time(text, expected):
+    from backend.app.agents.disruption import has_clock_time
+
+    assert has_clock_time(text) is expected
+
+
+def test_which_plan_question_filters_and_orders(household_store):
+    from backend.app.agents.disruption import which_plan_question
+
+    async def scenario():
+        actor = await household_store()
+        try:
+            assert (
+                await which_plan_question(actor, "sarah", day=DAY)
+                == "Which plan changed: Weekly sync, Sophie school pickup?"
+            )
+            await actor.write(
+                "MATCH (c:Commitment {title: 'Sophie school pickup'}) SET c.visibility='busy_only'"
+            )
+            assert (
+                await which_plan_question(actor, "sarah", day=DAY)
+                == "Which plan changed: Weekly sync?"
+            )
+            await actor.write(
+                "MATCH (c:Commitment {title: 'Weekly sync'}) SET c.title_sealed='hidden'"
+            )
+            assert await which_plan_question(actor, "sarah", day=DAY) == "Which plan changed?"
+            assert await which_plan_question(actor, "unknown", day=DAY) == "Which plan changed?"
+        finally:
+            await actor.close()
+
+    asyncio.run(scenario())
+
+
 class FakeLLM:
     async def complete_json(self, *, purpose, system, user, schema, agent):
         assert purpose == "parse_disruption" and agent == "disruption"

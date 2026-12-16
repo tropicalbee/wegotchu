@@ -67,6 +67,22 @@ def has(result, rule, text):
     return any(item.rule == rule and text in item.message for item in result.violations)
 
 
+def test_apply_trigger_copies_extend_and_cancel():
+    from backend.app.planning.sandbox import apply_trigger
+
+    original = graph()
+    before = original.model_dump()
+    extended = apply_trigger(original, "work", kind="extend", new_end=stamp(18))
+    assert (
+        next(c for c in extended.commitments if c["id"] == "work")["end"] == stamp(18).isoformat()
+    )
+    for kind in ("drop", "cancel"):
+        cancelled = apply_trigger(original, "pickup", kind=kind)
+        assert [c["id"] for c in cancelled.commitments] == ["work"]
+        assert all("pickup" not in (e["from_id"], e["to_id"]) for e in cancelled.edges)
+    assert original.model_dump() == before
+
+
 def test_rule_double_booking_includes_travel():
     result = validate_plan(graph(), [], {})
     assert has(result, "double_booking", "School pickup")

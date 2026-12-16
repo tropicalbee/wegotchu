@@ -19,14 +19,26 @@ from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from ..agents.chat import answer_question, sort_message
 from ..agents.coordinator import RunContext, run_graph
-from ..agents.disruption import NoMatch, check_hash_match, has_words
-from ..agents.graph_builder import confirm, propose
+from ..agents.disruption import (
+    NoMatch,
+    check_hash_match,
+    clean_text,
+    has_clock_time,
+    has_words,
+    which_plan_question,
+)
+from ..agents.graph_builder import ForeignTarget, confirm, propose
 from ..auth.tokens import InvalidInvite, Unauthenticated
 from ..config import (
+    CALENDAR_FETCH_MAX_BYTES,
     CHAT_CALLS_PER_MINUTE,
     CHAT_WINDOW_S,
     FEED_CALLS_PER_MINUTE,
     FEED_WINDOW_S,
+    GUEST_RUN_WINDOW_S,
+    GUEST_RUNS_PER_HOUR,
+    IMPORT_CALLS_PER_HOUR,
+    IMPORT_WINDOW_S,
     JOIN_CALLS_PER_WINDOW,
     JOIN_WINDOW_S,
     LEDGER_HALF_LIFE_DAYS,
@@ -188,6 +200,25 @@ async def _persist_budget(state: AppState) -> None:
         await state.budget.persist()
     except Exception:  # saving usage must never fail the operation it follows
         log.exception("saving today's AI usage failed")
+
+
+def _deny_guest(request: Request, what: str) -> None:
+    if request.state.member.guest:
+        raise HTTPException(status_code=403, detail=f"guests cannot {what}")
+
+
+def _guest_run_quota(request: Request) -> None:
+    if getattr(request.state.member, "guest", False) and not getattr(
+        request.state, "guest_run_charged", False
+    ):
+        get_state(request).limiter.hit(
+            "guest-run",
+            request.state.member.person_id,
+            limit=GUEST_RUNS_PER_HOUR,
+            window_s=GUEST_RUN_WINDOW_S,
+        )
+        # /chat calls start_run with this same request, so one request spends one hit.
+        request.state.guest_run_charged = True
 
 
 def _require_self(request: Request, person_id: str) -> None:
@@ -359,6 +390,10 @@ async def auth_logout(request: Request):
 async def create_invite(body: InviteBody, request: Request):
     if not request.state.member.admin:
         raise HTTPException(status_code=403, detail="admin required")
+    if await get_state(request).auth.has_live_token(body.person_id):
+        raise HTTPException(
+            status_code=409, detail="already joined; use a device link or the recovery code"
+        )
     try:
         code = await get_state(request).auth.create_invite(body.person_id)
     except ValueError as exc:
@@ -408,13 +443,16 @@ async def reset(request: Request, empty: int = 0):
 @router.post("/household/import-ics")
 async def import_ics(request: Request):
     state = get_state(request)
-    async with request.form() as form:
+    async with request.form(max_files=1, max_fields=4) as form:
         person_id, file = form.get("person_id"), form.get("file")
         if not isinstance(person_id, str) or not hasattr(file, "read"):
             raise HTTPException(status_code=422, detail="person_id and calendar file are required")
         _require_self(request, person_id)
-        data = await file.read(1024 * 1024 + 1)
-    if len(data) > 1024 * 1024:
+        state.limiter.hit(
+            "import", person_id, limit=IMPORT_CALLS_PER_HOUR, window_s=IMPORT_WINDOW_S
+        )
+        data = await file.read(CALENDAR_FETCH_MAX_BYTES + 1)
+    if len(data) > CALENDAR_FETCH_MAX_BYTES:
         raise HTTPException(status_code=413, detail="calendar exceeds 1 MB")
     return await state.sources.ingest(person_id, data, replace=False, keep_copy=True)
 
@@ -504,12 +542,13 @@ async def builder_propose(person_id: str, request: Request):
     finally:
         await _persist_budget(state)
     state.pending.set(person_id, proposals)
-    return {"person_id": person_id, "proposals": state.pending.as_dict()[person_id]}
+    return {"person_id": person_id, "proposals": state.pending.for_person(person_id)}
 
 
 @router.get("/builder/pending")
 async def builder_pending(request: Request):
-    return get_state(request).pending.as_dict()
+    person_id = request.state.member.person_id
+    return {person_id: get_state(request).pending.for_person(person_id)}
 
 
 @router.post("/builder/confirm")
@@ -530,6 +569,8 @@ async def builder_confirm(body: BuilderConfirmBody, request: Request):
             body.person_id,
             flexibility=body.flexibility,
         )
+    except ForeignTarget:
+        raise HTTPException(status_code=403, detail="person scope denied") from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if body.proposal_ids:
@@ -692,7 +733,9 @@ def _provider_error(exc: Exception) -> str:
 
 
 def _error_text(exc: Exception) -> str:
-    return f"{type(exc).__name__}: {str(exc)[:300]}"
+    if isinstance(exc, DailyBudgetSpent):
+        return str(exc)
+    return "The run failed. An admin can check the server log."
 
 
 async def _run_baseline(state: AppState, record: RunRecord, text: str, llm_factory) -> dict:
@@ -720,7 +763,7 @@ async def _run_baseline(state: AppState, record: RunRecord, text: str, llm_facto
             "violations": [v.model_dump() for v in plan.sandbox.violations] if plan else [],
         }
     except Exception as exc:  # noqa: BLE001 - baseline must never fail the graph run
-        log.warning("baseline run failed: %s", _error_text(exc))
+        log.warning("baseline run failed: %s", exc)
         return {"status": "error", "message": _error_text(exc)}
 
 
@@ -818,8 +861,9 @@ async def _execute(
                     log.exception("approval notification failed")
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - reported as an SSE error event
+            except Exception as exc:
                 status = "error"
+                log.exception("graph run failed")
                 await record.publish("error", {"message": _error_text(exc)})
         baseline = await baseline_task if baseline_task else {"status": "skipped"}
         await _finish_thread_run(state, record, "done" if status == "ok" else "error")
@@ -853,6 +897,7 @@ async def start_run(body: RunBody, request: Request):
     state = get_state(request)
     settings = state.settings
     _require_budget(state)
+    _guest_run_quota(request)
     if _running(state):
         raise HTTPException(status_code=409, detail="a run is already in progress")
 
@@ -866,6 +911,15 @@ async def start_run(body: RunBody, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     if not has_words(body.text):
+        if has_clock_time(body.text) and request.state.member.person_id:
+            raise HTTPException(
+                status_code=422,
+                detail=await which_plan_question(
+                    state.household,
+                    request.state.member.person_id,
+                    day=state.onboarding.household_day(),
+                ),
+            )
         raise HTTPException(
             status_code=422,
             detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
@@ -901,18 +955,29 @@ async def start_run(body: RunBody, request: Request):
 async def chat(body: ChatBody, request: Request):
     state = get_state(request)
     person = request.state.member.person_id
+    _guest_run_quota(request)
     state.limiter.hit("chat", person, limit=CHAT_CALLS_PER_MINUTE, window_s=CHAT_WINDOW_S)
     try:
         llm = get_llm(state.settings, _call_log(state))
     except (MissingApiKey, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     try:
-        kind = await sort_message(body.text, llm)
+        if not has_words(body.text) and has_clock_time(body.text):
+            kind = "change"
+        elif not has_words(body.text) and not any(ch.isalpha() for ch in clean_text(body.text)):
+            raise HTTPException(
+                status_code=422,
+                detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
+            )
+        else:
+            kind = await sort_message(body.text, llm)
         if kind == "change":
             try:
                 result = await start_run(RunBody(text=body.text), request)
             except HTTPException as exc:
-                if exc.status_code != 422 or not has_words(body.text):
+                if exc.status_code != 422 or not (
+                    has_words(body.text) or has_clock_time(body.text)
+                ):
                     raise
                 return {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
             return {"kind": "change", **result}
@@ -966,6 +1031,7 @@ async def card(plan_id: str, request: Request):
 async def overrule(run_id: str, body: OverruleBody, request: Request):
     state = get_state(request)
     _require_budget(state)
+    _guest_run_quota(request)
     try:
         target = await load_target(
             state.household, run_id, body.message_id, request.state.member.person_id
@@ -1160,13 +1226,17 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
     affected = await affected_people(household, plan_id)
     if body.person_id not in affected:
         raise HTTPException(status_code=422, detail="person is not affected by this plan")
-    await record_approval(household, plan_id, body.person_id, body.decision)
+    async with _plan_decision_lock(request):
+        await record_approval(household, plan_id, body.person_id, body.decision)
     return {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
 
 
 @router.post("/plans/{plan_id}/apply")
 async def apply(plan_id: str, request: Request):
     state = get_state(request)
+    affected = await affected_people(state.household, plan_id)
+    if not request.state.member.admin and request.state.member.person_id not in affected:
+        raise HTTPException(status_code=403, detail="person scope denied")
     async with _plan_decision_lock(request):
         bookmark = await apply_plan(state.household, plan_id, private=state.private)
     try:

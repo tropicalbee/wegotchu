@@ -1,7 +1,9 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from backend.app.agents.chat import REFUSAL, answer_question, sort_message
 from backend.app.auth.tokens import Member
 from backend.app.ingest.seed import load_seed
@@ -10,6 +12,99 @@ from backend.app.llm.mock import MockLLM
 from backend.app.planning.provenance import why_not
 from backend.tests.test_api import running, use_member
 from backend.tests.test_e2e import DISRUPTION, run_to_done
+
+
+@pytest.mark.parametrize("text", ["I'm running late, till 18:30", "18:30"])
+def test_time_only_chat_asks_without_run(tmp_path, text):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            response = await client.post("/chat", json={"text": text})
+            assert response.status_code == 200
+            assert response.json()["kind"] == "answer"
+            assert (
+                response.json()["text"] == "Which plan changed: Weekly sync, Sophie school pickup?"
+            )
+            assert "Gym" not in response.json()["text"]
+            assert "appointment" not in response.json()["text"]
+            assert (
+                await app.state.wegotchu.household.read(
+                    "MATCH (r:Run {mode: 'graph'}) RETURN r.id AS id"
+                )
+                == []
+            )
+
+    asyncio.run(scenario())
+
+
+def test_wordless_chat_without_time_rejected(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (_app, client):
+            assert (await client.post("/chat", json={"text": "..."})).status_code == 422
+
+    asyncio.run(scenario())
+
+
+def test_non_latin_greeting_reaches_sorter(tmp_path, monkeypatch):
+    from backend.app.api import routes
+
+    original = routes.sort_message
+    seen = []
+
+    async def observe(text, llm):
+        seen.append(text)
+        return await original(text, llm)
+
+    monkeypatch.setattr(routes, "sort_message", observe)
+
+    async def scenario():
+        async with running(tmp_path) as (_app, client):
+            response = await client.post("/chat", json={"text": "नमस्ते"})
+            assert response.status_code == 200
+            assert response.json()["kind"] == "message"
+            assert seen == ["नमस्ते"]
+
+    asyncio.run(scenario())
+
+
+def test_time_only_run_without_reporter_rejected(tmp_path):
+    from backend.app.api.routes import RunBody, start_run
+    from fastapi import HTTPException
+
+    async def scenario():
+        async with running(tmp_path) as (app, _client):
+            request = SimpleNamespace(
+                app=app, state=SimpleNamespace(member=SimpleNamespace(person_id=None))
+            )
+            with pytest.raises(HTTPException) as exc:
+                await start_run(RunBody(text="18:30"), request)
+            assert exc.value.status_code == 422
+            assert exc.value.detail.startswith("describe the change in words")
+
+    asyncio.run(scenario())
+
+
+def test_worded_change_still_sorted(tmp_path, monkeypatch):
+    from backend.app.api import routes
+
+    original = routes.sort_message
+    seen = []
+
+    async def observe(text, llm):
+        seen.append(text)
+        return await original(text, llm)
+
+    monkeypatch.setattr(routes, "sort_message", observe)
+
+    async def scenario():
+        async with running(tmp_path) as (_app, client):
+            text = "My weekly sync is running till 18:30"
+            response = await client.post("/chat", json={"text": text})
+            assert response.status_code == 200
+            assert response.json()["kind"] == "change"
+            await client.get(f"/runs/{response.json()['run_id']}/stream")
+            assert seen == [text]
+
+    asyncio.run(scenario())
 
 
 def test_mock_message_sorting():

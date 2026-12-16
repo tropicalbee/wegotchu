@@ -17,6 +17,7 @@ backend/.venv/
 .cache/
 relate-data/auth/
 relate-data/keys/
+relate-data-old/
 node_modules/
 frontend/dist/
 *.tsbuildinfo

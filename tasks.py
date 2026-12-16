@@ -270,11 +270,13 @@ async def demo_links(directory: Path) -> list[str]:
         auth = AuthStore(auth_actor, household)
         links = []
         people = await household.read(
-            "MATCH (p:Person {has_agent: true}) RETURN p.id AS id ORDER BY p.id"
+            "MATCH (p:Person {has_agent: true}) RETURN p.id AS id, p.name AS name ORDER BY p.seq"
         )
         for person in people:
             code = await auth.create_invite(person["id"])
-            links.append(f"http://localhost:5173/app/join#code={code}")
+            links.append(
+                f"{person['name']}: http://localhost:5173/app/join#code={code}"
+            )
     finally:
         await auth_actor.close()
         await household.close()

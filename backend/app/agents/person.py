@@ -2,12 +2,20 @@
 
 import json
 import re
+import unicodedata
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..config import MAX_LIMITS, MAX_MEMORIES, MAX_PREFERENCES, RELEVANT_WINDOW_MINUTES
+from ..config import (
+    MAX_LIMITS,
+    MAX_MEMORIES,
+    MAX_PREFERENCES,
+    MIN_SECRET_CHARS,
+    RELEVANT_WINDOW_MINUTES,
+    TITLE_PROMPT_CHARS,
+)
 from ..llm.client import LLMOutputError, load_prompt
 from ..planning.models import PlanChange
 
@@ -25,15 +33,32 @@ NEUTRAL_TEXT = {
 
 
 def _words(text: str) -> set[str]:
-    return {word for word in re.split(r"[^a-z]+", text.lower()) if len(word) >= 4}
+    return {word for word in _norm(text).split() if len(word) >= 4}
+
+
+def _norm(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in normalized).split())
 
 
 def _discloses(private_text: str, public_text: str) -> bool:
-    """True when a public string repeats most of a private text's content words."""
-    private_words = _words(private_text)
-    if len(private_words) < 3:
+    """Match private phrases and content words despite case or punctuation changes."""
+    private = _norm(private_text)
+    public = _norm(public_text)
+    if len(private) < MIN_SECRET_CHARS:
         return False
-    return len(private_words & _words(public_text)) >= 0.6 * len(private_words)
+    if f" {private} " in f" {public} ":
+        return True
+    private_words = _words(private_text)
+    public_words = _words(public_text)
+    if len(private_words) >= 3:
+        return len(private_words & public_words) >= 0.6 * len(private_words)
+    return bool(private_words) and private_words <= public_words
+
+
+def _prompt_title(title: object) -> str:
+    plain = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in str(title))
+    return " ".join(plain.split())[:TITLE_PROMPT_CHARS] or "Untitled"
 
 
 def _private_texts(constraints, preferences, limits, memories) -> tuple[list[str], list[str]]:
@@ -192,6 +217,7 @@ class PersonAgent:
         for row in memories:
             row["ts"] = row["ts"].isoformat() if hasattr(row["ts"], "isoformat") else str(row["ts"])
         for row in commitments:
+            row["title"] = _prompt_title(row["title"])
             for field in ("start", "end"):
                 value = row[field]
                 row[field] = value.isoformat() if hasattr(value, "isoformat") else str(value)
@@ -240,11 +266,7 @@ class PersonAgent:
 
         def leaks(values):
             values = tuple(values)
-            return any(
-                secret and (secret in text or _discloses(secret, text))
-                for secret in secrets
-                for text in values
-            )
+            return any(_discloses(secret, text) for secret in secrets for text in values)
 
         if leaks(public_strings):
             return reply.model_copy(

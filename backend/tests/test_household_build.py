@@ -133,7 +133,7 @@ def test_reset_refuses_existing_store_without_changes(tmp_path):
     assert json.loads((destination / "household" / "graph.json").read_text(encoding="utf-8"))
 
 
-def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path):
+def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path, capsys):
     from backend.app.ingest.ics import export_calendar
     from icalendar import Calendar
     from tasks import demo_links
@@ -164,7 +164,12 @@ def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path):
         links = await demo_links(clone)
         assert len(links) == 4
         # The frontend's join route reads the code from the hash (App.tsx, Join.tsx).
-        assert all(link.startswith("http://localhost:5173/app/join#code=wgi_") for link in links)
+        assert [link.split(": ", 1)[0] for link in links] == ["Sarah", "William", "Ellie", "Emma"]
+        assert all(
+            link.split(": ", 1)[1].startswith("http://localhost:5173/app/join#code=wgi_")
+            for link in links
+        )
+        assert capsys.readouterr().out.splitlines() == links
         restored_keys = KeyRing(clone / "keys")
         assert (clone / "keys/emma.key").read_bytes() != (original / "keys/emma.key").read_bytes()
         household = StoreActor(clone / "household")

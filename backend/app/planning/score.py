@@ -65,9 +65,7 @@ def score_plan(
     if extra_travel_min < 0 or extra_people < 0:
         raise ValueError("extra travel and extra people must be nonnegative")
     terms = {
-        "reassign": 0.0,
-        "move": 0.0,
-        "drop": 0.0,
+        "changes": 0.0,
         "travel": COST_PER_TRAVEL_MIN * extra_travel_min,
         "extra_people": COST_PER_EXTRA_PERSON * extra_people,
         "fairness": FAIRNESS_WEIGHT * sum(ledger_by_absorber.get(a, 0.0) for a in absorbers),
@@ -75,15 +73,15 @@ def score_plan(
     valid = True
     for change in changes:
         if change.kind == "reassign":
-            terms["reassign"] += COST_REASSIGN
+            terms["changes"] += COST_REASSIGN
         elif change.kind == "move":
             if flexibility.get(change.commitment_id) == "movable":
-                terms["move"] += COST_MOVE_MOVABLE
+                terms["changes"] += COST_MOVE_MOVABLE
             else:
                 valid = False
         elif change.kind == "drop":
             if flexibility.get(change.commitment_id) == "droppable":
-                terms["drop"] += COST_DROP_DROPPABLE
+                terms["changes"] += COST_DROP_DROPPABLE
             else:
                 valid = False
     label = None

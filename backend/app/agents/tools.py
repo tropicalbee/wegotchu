@@ -14,7 +14,7 @@ from ..graph.redact import strip_vectors
 from ..planning.candidates import find_candidates
 from ..planning.cascade import find_cascade
 from ..planning.models import PlanChange, RankedPlan
-from ..planning.sandbox import snapshot_subgraph, validate_plan_async
+from ..planning.sandbox import apply_trigger, snapshot_subgraph, validate_plan_async
 from ..planning.score import cover_counts, ledger_load, score_plan
 from .person import AgentRequest
 
@@ -247,25 +247,24 @@ class CoordinatorTools:
         if self.trigger is None:
             raise ValueError("match_disruption must run first")
         changes = [PlanChange.model_validate(c) for c in changes]
+        targets = sorted({change.to_person_id for change in changes if change.kind == "reassign"})
+        if targets:
+            guests = await self.household.read(
+                "MATCH (p:Person) WHERE p.id IN $ids AND coalesce(p.guest, false) RETURN p.id AS id",
+                {"ids": targets},
+            )
+            if guests:
+                raise ValueError("guests cannot be assigned work")
         plan_id = uuid4().hex
         people = await self.household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
         subgraph = await snapshot_subgraph(self.household, self.day, [p["id"] for p in people])
-        baseline = subgraph.model_copy(deep=True)
-        for row in baseline.commitments:
-            if row["id"] == self.trigger.commitment_id:
-                if self.trigger.new_start:
-                    row["start"] = self.trigger.new_start.isoformat()
-                if self.trigger.new_end:
-                    row["end"] = self.trigger.new_end.isoformat()
-        if self.trigger.kind == "drop":
-            baseline.commitments = [
-                c for c in baseline.commitments if c["id"] != self.trigger.commitment_id
-            ]
-            baseline.edges = [
-                e
-                for e in baseline.edges
-                if self.trigger.commitment_id not in (e["from_id"], e["to_id"])
-            ]
+        baseline = apply_trigger(
+            subgraph,
+            self.trigger.commitment_id,
+            kind=self.trigger.kind,
+            new_start=self.trigger.new_start,
+            new_end=self.trigger.new_end,
+        )
         breaks = await find_cascade(self.household, [self.trigger, *changes], self.day)
         sandbox = await validate_plan_async(baseline, changes, self.flexibility)
         absorbers = sorted({c.to_person_id for c in changes if c.kind == "reassign"})

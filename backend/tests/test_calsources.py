@@ -447,13 +447,14 @@ def test_link_replacement_preserves_privacy_edges_versions_and_other_sources(tmp
                 data={"person_id": "sarah"},
                 files={"file": ("cal.ics", feed[0], "text/calendar")},
             )
-            assert upload.status_code == 200 and upload.json()["updated"] == 3
+            # The upload repeats the feed already applied by the preceding sync.
+            assert upload.status_code == 200 and upload.json()["updated"] == 0
             assert set(upload.json()) == {"imported", "updated", "unknown_locations", "removed"}
             after_upload = await state.household.read(
                 "MATCH (c:Commitment {id: $id}) RETURN c.version AS version",
                 {"id": f"steady@test|{day}"},
             )
-            assert after_upload[0]["version"] == versions[f"steady@test|{day}"] + 1
+            assert after_upload[0]["version"] == versions[f"steady@test|{day}"]
             manual_uid = manual_id.split("|")[0]
             feed[0] = calendar_bytes(
                 day, [(manual_uid, "Must not overwrite", "07:00", "08:00", "Home")]

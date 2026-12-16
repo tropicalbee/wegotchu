@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import recurring_ical_events
 from icalendar import Calendar, Event, Timezone, vDuration
 
+from ..config import DEFAULT_EVENT_MINUTES, MAX_CALENDAR_EVENTS, MAX_RRULE_COUNT, MAX_RRULE_STEPS
 from ..graph.visibility import reveal
 
 
@@ -25,6 +26,51 @@ class CommitmentRecord:
     kind: str = "event"
 
 
+def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
+    events = calendar.walk("VEVENT")
+    if len(events) > MAX_CALENDAR_EVENTS:
+        raise ValueError("calendar is too large to expand")
+    total_steps = 0
+    periods = {"DAILY": 1, "WEEKLY": 7, "MONTHLY": 28, "YEARLY": 365}
+    for event in events:
+        rules = event.get("RRULE", [])
+        if not isinstance(rules, list):
+            rules = [rules]
+        for rule in rules:
+            if (
+                any(
+                    str(freq).upper() in {"SECONDLY", "MINUTELY", "HOURLY"}
+                    for freq in rule.get("FREQ", [])
+                )
+                or "BYSECOND" in rule
+                or "BYMINUTE" in rule
+                or any(int(count) > MAX_RRULE_COUNT for count in rule.get("COUNT", []))
+            ):
+                raise ValueError("calendar is too large to expand")
+            frequency = str(rule.get("FREQ", [""])[0]).upper()
+            interval = int(rule.get("INTERVAL", [1])[0]) or 1
+            if frequency not in periods or interval < 1:
+                raise ValueError("calendar is too large to expand")
+            begin = event.decoded("DTSTART")
+            begin_date = begin.date() if isinstance(begin, datetime) else begin
+            span_days = max(0, (window_end - begin_date).days)
+            steps = span_days // (periods[frequency] * interval) + 1
+            for field in ("BYDAY", "BYMONTHDAY", "BYMONTH", "BYYEARDAY", "BYWEEKNO", "BYHOUR"):
+                steps *= max(1, len(rule.get(field, [])))
+            if "COUNT" in rule:
+                count = int(rule["COUNT"][0])
+                if count < 1:
+                    raise ValueError("calendar is too large to expand")
+                steps = min(steps, count)
+            total_steps += steps
+        rdates = event.get("RDATE", [])
+        if not isinstance(rdates, list):
+            rdates = [rdates]
+        total_steps += sum(len(value.dts) for value in rdates)
+        if total_steps > MAX_RRULE_STEPS:
+            raise ValueError("calendar is too large to expand")
+
+
 def expand_calendar(
     ics_bytes: bytes,
     owner_id: str,
@@ -38,11 +84,14 @@ def expand_calendar(
         raise ValueError("days must be positive")
     calendar = Calendar.from_ical(ics_bytes)
     end_date = start + timedelta(days=days)
+    _check_expansion_bounds(calendar, end_date)
     events = recurring_ical_events.of(calendar).between(start, end_date)
     records = []
     for event in events:
         begin = event.decoded("DTSTART")
-        end = event.decoded("DTEND")
+        end = event.end
+        if isinstance(begin, datetime) and end == begin and not event.get("DURATION"):
+            end = begin + timedelta(minutes=DEFAULT_EVENT_MINUTES)
         if not isinstance(begin, datetime) or not isinstance(end, datetime):
             if skip_all_day and not isinstance(begin, datetime) and not isinstance(end, datetime):
                 continue
@@ -70,7 +119,7 @@ def expand_calendar(
             CommitmentRecord(
                 id=f"{uid}|{begin.date().isoformat()}",
                 uid=uid,
-                title=str(event["SUMMARY"]),
+                title=str(event.get("SUMMARY", "Untitled event")),
                 start=begin,
                 end=end,
                 location_name=str(event.get("LOCATION", "")),

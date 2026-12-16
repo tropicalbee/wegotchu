@@ -2,12 +2,13 @@
 
 import asyncio
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .auth.tokens import Unauthenticated, utc_now
+from .config import GUEST_TTL_HOURS
 
 
 class OnboardingError(ValueError):
@@ -93,7 +94,7 @@ class Onboarding:
     async def _people(self):
         return await self.household.read(
             "MATCH (p:Person) RETURN p.id AS id, p.name AS name, p.role AS role, p.seq AS seq, "
-            "p.has_agent AS has_agent, p.is_dependent AS is_dependent, p.can_drive AS can_drive, p.guest AS guest, p.admin AS admin"
+            "p.has_agent AS has_agent, p.is_dependent AS is_dependent, p.can_drive AS can_drive, p.guest AS guest, p.guest_since AS guest_since, p.admin AS admin"
         )
 
     async def _person(self, person_id):
@@ -127,7 +128,14 @@ class Onboarding:
         return candidate
 
     async def _create_person(
-        self, body, *, admin=False, household_name=None, timezone=None, guest=False
+        self,
+        body,
+        *,
+        admin=False,
+        household_name=None,
+        timezone=None,
+        guest=False,
+        guest_since=None,
     ):
         people = await self._people()
         if len(people) >= 30:
@@ -156,6 +164,8 @@ class Onboarding:
             "guest": guest,
             "seq": max((p["seq"] or 0 for p in people), default=-1) + 1,
         }
+        if guest:
+            person["guest_since"] = guest_since
         statements = [("CREATE (p:Person) SET p = $person", {"person": person})]
         if household_name is not None:
             statements.append(
@@ -200,10 +210,13 @@ class Onboarding:
         async with self._lock:
             return await self._create_person(body)
 
-    async def update_person(self, member, person_id, patch):
-        await self._person(person_id)
+    async def person_for_edit(self, member, person_id):
         if not member.admin and member.person_id != person_id:
             raise OnboardingError(403, "person scope denied")
+        return await self._person(person_id)
+
+    async def update_person(self, member, person_id, patch):
+        await self.person_for_edit(member, person_id)
         if set(patch) - {"name", "role", "can_drive"}:
             raise OnboardingError(422, "person properties are fixed at creation")
         await self.household.write(
@@ -224,11 +237,14 @@ class Onboarding:
             await self.household.transaction(statements)
             return place
 
-    async def _place_statements(self, member, name, owner_id=None):
+    async def check_place_owner(self, member, owner_id):
         if owner_id is not None:
             await self._person(owner_id)
             if owner_id != member.person_id and not member.admin:
                 raise OnboardingError(403, "place scope denied")
+
+    async def _place_statements(self, member, name, owner_id=None):
+        await self.check_place_owner(member, owner_id)
         existing = (await self.places())["places"]
         if owner_id is None and any(
             p["owner_id"] is None
@@ -244,13 +260,18 @@ class Onboarding:
         async with self._lock:
             return await self._rename_place(member, place_id, name)
 
-    async def _rename_place(self, member, place_id, name):
+    async def place_for_edit(self, member, place_id):
         places = {p["id"]: p for p in (await self.places())["places"]}
         if place_id not in places:
             raise OnboardingError(404, "unknown place")
         place = places[place_id]
         if not member.admin and place["owner_id"] != member.person_id:
             raise OnboardingError(403, "place scope denied")
+        return place
+
+    async def _rename_place(self, member, place_id, name):
+        place = await self.place_for_edit(member, place_id)
+        places = {p["id"]: p for p in (await self.places())["places"]}
         if place["owner_id"] is None and any(
             p["id"] != place_id
             and p["owner_id"] is None
@@ -488,7 +509,22 @@ class Onboarding:
         if not self.demo_guests:
             raise OnboardingError(404, "guest admission is disabled")
         async with self._lock:
-            if sum(bool(p["guest"]) for p in await self._people()) >= 20:
+            people = await self._people()
+            normalized = " ".join(name.casefold().split())
+            if any(" ".join(p["name"].casefold().split()) == normalized for p in people):
+                raise OnboardingError(409, "that name is taken")
+            cutoff = self.now() - timedelta(hours=GUEST_TTL_HOURS)
+            if (
+                sum(
+                    bool(p["guest"])
+                    and (
+                        not p["guest_since"]
+                        or datetime.fromisoformat(str(p["guest_since"])) >= cutoff
+                    )
+                    for p in people
+                )
+                >= 20
+            ):
                 raise OnboardingError(409, "guest capacity reached")
             result = await self._create_person(
                 {
@@ -499,6 +535,7 @@ class Onboarding:
                     "has_work": False,
                 },
                 guest=True,
+                guest_since=self.now().isoformat(),
             )
             member, token = await self.auth.mint_token(result["person"]["id"])
             return {"token": token, "person_id": member.person_id}
