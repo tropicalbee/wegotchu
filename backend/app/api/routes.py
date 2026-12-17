@@ -33,6 +33,7 @@ from ..config import (
     CALENDAR_FETCH_MAX_BYTES,
     CHAT_CALLS_PER_MINUTE,
     CHAT_WINDOW_S,
+    DECLINE_REASON_MAX_CHARS,
     FEED_CALLS_PER_MINUTE,
     FEED_WINDOW_S,
     GUEST_RUN_WINDOW_S,
@@ -81,14 +82,25 @@ from ..planning.apply import (
     HouseholdChanged,
     NotApproved,
     PlanCancelled,
-    PlanExpired,
+    PlanClosed,
     PlanNotApplicable,
     PlanNotFound,
+    PlanSuperseded,
     affected_people,
     apply_plan,
     cancel_plan,
-    original_day,
+    close_at_from_rows,
+    is_joined,
+    plan_state,
     record_approval,
+    who_may_decide_for,
+)
+from ..planning.decline import (
+    RerunHooks,
+    clean_reason,
+    guard_reason,
+    handle_decline,
+    retry_waiting,
 )
 from ..planning.overrule import OverruleError, load_target, record_overrule
 from ..planning.provenance import link_comparison, why_not
@@ -127,6 +139,7 @@ class ChatBody(BaseModel):
 class ApprovalBody(BaseModel):
     person_id: str = Field(min_length=1, max_length=64)
     decision: Literal["approve", "decline"]
+    reason: str | None = Field(default=None, max_length=DECLINE_REASON_MAX_CHARS)
 
 
 class QueryBody(BaseModel):
@@ -179,7 +192,8 @@ def register_errors(app: FastAPI) -> None:
     app.add_exception_handler(HouseholdChanged, mapper(409))
     app.add_exception_handler(NotApproved, mapper(409))
     app.add_exception_handler(AlreadyApplied, mapper(409))
-    app.add_exception_handler(PlanExpired, mapper(409))
+    app.add_exception_handler(PlanClosed, mapper(409))
+    app.add_exception_handler(PlanSuperseded, mapper(409))
     app.add_exception_handler(PlanCancelled, mapper(409))
     app.add_exception_handler(PlanNotApplicable, mapper(409))
 
@@ -202,7 +216,72 @@ def _plan_decision_lock(request: Request) -> asyncio.Lock:
     if lock is None:
         lock = asyncio.Lock()
         request.app.state.plan_decision_lock = lock
+    # A re-run started by the system, not by a request, needs the same lock.
+    get_state(request).plan_decision_lock = lock
     return lock
+
+
+def _rerun_hooks(state: AppState) -> RerunHooks:
+    """What the decline module needs to start a re-run: the lock, the guards and the starter."""
+
+    def llm_factory(log_):
+        return get_llm(state.settings, log_)
+
+    def ready() -> bool:
+        try:
+            _require_budget(state)
+            llm_factory(CallLog(0))
+        except (HTTPException, MissingApiKey, ValueError):
+            return False
+        return True
+
+    def reserve(text, reporter, retry_of):
+        record = RunRecord(run_id=uuid4().hex)
+        _thread_metadata(record, text, reporter, "graph")
+        record.retry_of = retry_of
+        state.runs[record.run_id] = record
+        return record
+
+    def release(record):
+        record.finished = True
+
+    def start(record, text, reporter, overrules, reasons, excluded, retry_of):
+        try:
+            state.notifier.publish(
+                None, {"kind": "run_started", "run_id": record.run_id, "plan_id": None}
+            )
+        except Exception:
+            log.exception("run notification failed")
+        task = asyncio.create_task(
+            _execute(
+                state,
+                record,
+                text,
+                "graph",
+                llm_factory,
+                reporter,
+                overrules,
+                retry_of,
+                excluded,
+                reasons,
+            )
+        )
+        state.tasks.add(task)
+        task.add_done_callback(state.tasks.discard)
+
+    lock = getattr(state, "plan_decision_lock", None) or asyncio.Lock()
+    return RerunHooks(
+        lock=lock,
+        busy=lambda: _running(state),
+        ready=ready,
+        has_reserved=lambda run_id: any(
+            getattr(record, "retry_of", None) == run_id for record in state.runs.values()
+        ),
+        reserve=reserve,
+        release=release,
+        start=start,
+        agent_people=lambda: set(state.private),
+    )
 
 
 def _client_limit(request, bucket, limit, window_s):
@@ -653,14 +732,22 @@ async def _notification_plans(household, run_id=None):
         "OPTIONAL MATCH (commitment)-[:REQUIRES]->(required:Person) "
         "WITH r, p, people, collect(DISTINCT {id: change.id, original: change.from_value, "
         "change: change.to_value, owner: commitment.owner_id, required: required.id}) AS changes "
+        "OPTIONAL MATCH (r)-[:TRIGGERED_BY]->(disruption:Disruption) "
+        "OPTIONAL MATCH (disruption)-[:AFFECTS]->(trigger:Commitment) "
+        "WITH r, p, people, changes, collect(DISTINCT trigger.start) AS trigger_starts, "
+        "collect(DISTINCT disruption.reported_by) AS reporters "
         "OPTIONAL MATCH (p)-[:APPROVED_BY]->(approval:Approval) "
-        "WITH r, p, people, changes, collect(DISTINCT approval.person_id) AS approvals "
+        "WITH r, p, people, changes, trigger_starts, reporters, "
+        "collect(DISTINCT approval.person_id) AS approvals, "
+        "collect(DISTINCT CASE WHEN approval.decision = 'decline' THEN approval.person_id END) "
+        "AS declines "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->(:Person) "
         "RETURN r.id AS run_id, r.started_at AS started_at, p.id AS plan_id, "
         "p.valid AS valid, p.applied AS applied, p.applied_at AS applied_at, "
-        "p.cancelled_at IS NOT NULL AS cancelled, "
+        "p.cancelled_at IS NOT NULL AS cancelled, p.superseded_by AS superseded_by, "
         "p.applied_at >= datetime($cutoff) AS recent, "
-        "p.rejected_for AS rejected_for, people, changes, approvals, "
+        "p.rejected_for AS rejected_for, people, changes, trigger_starts, reporters, approvals, "
+        "declines, "
         "count(rejection) AS rejection_count ORDER BY r.started_at DESC, p.id",
         {"run": run_id, "cutoff": (datetime.now(UTC) - timedelta(days=7)).isoformat()},
     )
@@ -692,20 +779,57 @@ def affected_from_rows(row):
     )
 
 
-def _plan_expired(row, today) -> bool:
-    """True when the plan's recorded original day is before the household's day."""
-    changes = sorted((c for c in row["changes"] if c["id"] is not None), key=lambda c: c["id"])
-    day = original_day(json.loads(c["original"] or "{}") for c in changes)
-    return day is not None and day < today
+def row_plan_state(row, now, zone) -> tuple[str, datetime]:
+    """The plan's state and close time from one `_notification_plans` row."""
+    originals = [json.loads(c["original"] or "{}") for c in row["changes"] if c["id"] is not None]
+    trigger_day = (
+        datetime.fromisoformat(str(row["trigger_starts"][0])).date()
+        if row["trigger_starts"] and not any(o.get("start") for o in originals)
+        else None
+    )
+    close_at = close_at_from_rows(originals, row["started_at"], zone, trigger_day)
+    state = plan_state(
+        applied=bool(row["applied"]),
+        superseded=bool(row["superseded_by"]),
+        cancelled=bool(row["cancelled"]),
+        closed=now >= close_at,
+        rejected=not row["valid"] or bool(row["rejected"]),
+        declined=bool(row["declines"]),
+    )
+    return state, close_at
+
+
+def _decline_item(row, person, now, zone):
+    """The inbox line for a declined plan, for the people it concerns, until it closes."""
+    people = {p["id"]: p for p in row["people"]}
+    told = set(affected_from_rows(row)) | {r for r in row["reporters"] if r in people}
+    declined = sorted(d for d in row["declines"] if d)
+    if person not in told or not declined or not row["valid"] or row["applied"]:
+        return None
+    state = row_plan_state(row, now, zone)[0]
+    if state not in ("declined", "rejected") or (
+        state == "rejected" and row["rejected_for"] != "declined"
+    ):
+        return None
+    return {
+        "kind": "plan_declined",
+        "run_id": row["run_id"],
+        "plan_id": row["plan_id"],
+        "person_id": declined[0],
+    }
 
 
 @router.get("/me/inbox")
 async def inbox(request: Request):
     state = get_state(request)
     person = request.state.member.person_id
-    today = state.onboarding.household_day()
+    now = state.onboarding.household_now()
+    zone = state.onboarding.household_zone()
     items = []
     for row in await _notification_plans(state.household):
+        if len(items) < 20 and (declined := _decline_item(row, person, now, zone)):
+            items.append(declined)
+            continue
         approved = person in row["approvals"]
         # All affected members have approved before apply; those records preserve the
         # membership even when the apply changes a REQUIRES relationship.
@@ -724,19 +848,14 @@ async def inbox(request: Request):
                     "applied_at": str(_iso(applied_at)),
                 }
             )
-        elif (
-            row["valid"]
-            and not row["rejected"]
-            and not approved
-            and not row["cancelled"]
-            and not _plan_expired(row, today)
-        ):
+        elif not approved and (plan := row_plan_state(row, now, zone))[0] == "open":
             items.append(
                 {
                     "kind": "approval_requested",
                     "run_id": row["run_id"],
                     "plan_id": row["plan_id"],
                     "created_at": _iso(row["started_at"]),
+                    "closes_at": plan[1].astimezone(zone).isoformat(),
                 }
             )
         if len(items) == 20:
@@ -904,6 +1023,8 @@ async def _execute(
     reported_by: str | None = None,
     overrules: dict[str, set[str]] | None = None,
     retry_of: str | None = None,
+    excluded: dict[str, set[str]] | None = None,
+    overrule_reasons: dict[str, str] | None = None,
 ) -> None:
     reporter_token = reporter_context.set(reported_by)
     retry_token = retry_context.set(retry_of)
@@ -928,6 +1049,8 @@ async def _execute(
                     log=log_,
                     emit=_translator(record),
                     overrules=overrules or {},
+                    overrule_reasons=overrule_reasons or {},
+                    excluded=excluded or {},
                 )
                 await run_graph(
                     ctx,
@@ -937,8 +1060,10 @@ async def _execute(
                     status="running",
                 )
                 try:
+                    now = state.onboarding.household_now()
+                    zone = state.onboarding.household_zone()
                     for plan in await _notification_plans(state.household, record.run_id):
-                        if plan["valid"] and not plan["rejected"] and not plan["applied"]:
+                        if row_plan_state(plan, now, zone)[0] == "open":
                             state.notifier.publish(
                                 await affected_people(state.household, plan["plan_id"]),
                                 {
@@ -1002,6 +1127,12 @@ async def _execute(
         await _persist_budget(state)
         reporter_context.reset(reporter_token)
         retry_context.reset(retry_token)
+    # A decline that had to wait for this run gets its re-run now (not on shutdown).
+    if getattr(state, "plan_decision_lock", None) is not None:
+        try:
+            await retry_waiting(state, _rerun_hooks(state))
+        except Exception:
+            log.exception("starting a waiting re-run failed")
 
 
 @router.post("/runs", status_code=202)
@@ -1126,7 +1257,13 @@ async def family_thread(request: Request, before: datetime | None = None, limit:
             status_code=422, detail="use a timezone-aware cursor and a limit from 1 to 50"
         )
     state = get_state(request)
-    return await timeline(state.household, state.runs, before=before, limit=limit)
+    return await timeline(
+        state.household,
+        state.runs,
+        before=before,
+        limit=limit,
+        now=state.onboarding.household_now(),
+    )
 
 
 @router.get("/plans/{plan_id}/card")
@@ -1137,7 +1274,9 @@ async def card(plan_id: str, request: Request):
         plan_id,
         request.state.member.person_id,
         zone=state.onboarding.household_zone(),
-        today=state.onboarding.household_day(),
+        now=state.onboarding.household_now(),
+        signed_in=await state.auth.signed_in_ids(),
+        busy=_running(state),
     )
 
 
@@ -1359,17 +1498,52 @@ async def run_why(run_id: str, person_id: str, request: Request):
 async def approve(plan_id: str, body: ApprovalBody, request: Request):
     state = get_state(request)
     household = state.household
-    _require_self(request, body.person_id)
+    caller = request.state.member.person_id
+    signed_in = await state.auth.signed_in_ids()
+    # Someone who has joined decides for themselves, whatever the plan.
+    if body.person_id != caller and await is_joined(household, signed_in, body.person_id):
+        raise HTTPException(status_code=403, detail="person scope denied")
     affected = await affected_people(household, plan_id)
     if body.person_id not in affected:
         raise HTTPException(status_code=422, detail="person is not affected by this plan")
+    decided_by = None
+    if body.person_id != caller:
+        # For the rest, ADR-023 names who may decide.
+        if caller not in await who_may_decide_for(household, signed_in, body.person_id):
+            raise HTTPException(status_code=403, detail="person scope denied")
+        decided_by = caller
+    reason = None
+    if body.reason is not None:
+        if body.decision != "decline":
+            raise HTTPException(status_code=422, detail="a reason is only for a decline")
+        try:
+            reason = clean_reason(body.reason)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        # What the decider's own notes say never leaves their store through this box.
+        reason = await guard_reason(state.private.get(body.person_id), reason)
+    previous = await household.read(
+        "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval {person_id: $person}) "
+        "RETURN a.decision AS decision",
+        {"id": plan_id, "person": body.person_id},
+    )
     async with _plan_decision_lock(request):
         await record_approval(
             household,
             plan_id,
             body.person_id,
             body.decision,
-            today=state.onboarding.household_day(),
+            now=state.onboarding.household_now(),
+            decided_by=decided_by,
+        )
+    if body.decision == "decline":
+        await handle_decline(
+            state,
+            plan_id,
+            body.person_id,
+            reason,
+            hooks=_rerun_hooks(state),
+            fresh=not any(row["decision"] == "decline" for row in previous),
         )
     return {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
 
@@ -1405,7 +1579,7 @@ async def apply(plan_id: str, request: Request):
             state.household,
             plan_id,
             private=state.private,
-            today=state.onboarding.household_day(),
+            now=state.onboarding.household_now(),
         )
     try:
         rows = await state.household.read(
@@ -1457,6 +1631,13 @@ async def ledger(request: Request):
         "MATCH (p:Person) WHERE coalesce(p.is_dependent, false) = false "
         "RETURN p.id AS id, p.name AS name ORDER BY p.id"
     )
+    cutoff = state.onboarding.household_now() - timedelta(days=OVERLOAD_WINDOW_DAYS)
+    declines = await household.read(
+        "MATCH (p:Plan)-[:APPROVED_BY]->(a:Approval {decision: 'decline'}) "
+        "WHERE a.ts >= datetime($cutoff) RETURN a.person_id AS person_id, count(DISTINCT p) AS n",
+        {"cutoff": cutoff.astimezone(UTC).isoformat()},
+    )
+    declined = {row["person_id"]: row["n"] for row in declines}
     result = []
     for person in people:
         load = await ledger_load(household, person["id"], day)
@@ -1469,6 +1650,7 @@ async def ledger(request: Request):
                 "covered": covered,
                 "total": total,
                 "overloaded": covered >= OVERLOAD_MIN_COVERS,
+                "declined": declined.get(person["id"], 0),
             }
         )
     history = await household.read(

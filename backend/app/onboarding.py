@@ -10,6 +10,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .auth.tokens import Unauthenticated, utc_now
 from .config import GUEST_TTL_HOURS
 
+# Without a saved timezone the household clock stays on the seed day, so the demo never closes.
+SEED_NOW = datetime(2026, 12, 15, 6, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+
 
 class OnboardingError(ValueError):
     def __init__(self, status: int, detail: str):
@@ -47,12 +50,14 @@ class Onboarding:
     def household_zone(self) -> ZoneInfo:
         return ZoneInfo(self._timezone or "America/Los_Angeles")
 
+    def household_now(self) -> datetime:
+        """The household's clock: real time in its zone, or the pinned seed instant without one."""
+        if self._timezone:
+            return self.now().astimezone(self.household_zone())
+        return SEED_NOW
+
     def household_day(self) -> date:
-        return (
-            self.now().astimezone(self.household_zone()).date()
-            if self._timezone
-            else date(2026, 12, 15)
-        )
+        return self.household_now().astimezone(self.household_zone()).date()
 
     async def status(self) -> dict:
         rows = await self.household.read("MATCH (p:Person) RETURN count(p) AS n")
@@ -217,12 +222,53 @@ class Onboarding:
 
     async def update_person(self, member, person_id, patch):
         await self.person_for_edit(member, person_id)
+        patch = dict(patch)
+        proxy_id = patch.pop("proxy_id", None)
         if set(patch) - {"name", "role", "can_drive"}:
             raise OnboardingError(422, "person properties are fixed at creation")
-        await self.household.write(
-            "MATCH (p:Person {id: $id}) SET p += $patch", {"id": person_id, "patch": patch}
-        )
+        if proxy_id is not None:
+            if not member.admin:
+                raise OnboardingError(403, "person scope denied")
+            if proxy_id:
+                await self._check_proxy(person_id, proxy_id)
+        statements = []
+        if patch:
+            statements.append(
+                (
+                    "MATCH (p:Person {id: $id}) SET p += $patch",
+                    {"id": person_id, "patch": patch},
+                )
+            )
+        if proxy_id is not None:
+            statements.append(
+                ("MATCH (:Person)-[d:DECIDES_FOR]->(:Person {id: $id}) DELETE d", {"id": person_id})
+            )
+            if proxy_id:
+                statements.append(
+                    (
+                        (
+                            "MATCH (a:Person {id: $proxy}), (b:Person {id: $id}) "
+                            "CREATE (a)-[:DECIDES_FOR]->(b)"
+                        ),
+                        {"proxy": proxy_id, "id": person_id},
+                    )
+                )
+        if statements:
+            await self.household.transaction(statements)
         return await self._person(person_id)
+
+    async def _check_proxy(self, person_id, proxy_id):
+        """A proxy is a joined adult (live token, agent, not a guest) other than the person."""
+        proxy = next((p for p in await self._people() if p["id"] == proxy_id), None)
+        if (
+            proxy is None
+            or proxy_id == person_id
+            or proxy["is_dependent"]
+            or proxy["guest"]
+            or not proxy["has_agent"]
+            or not await self.auth.has_live_token(proxy_id)
+        ):
+            raise OnboardingError(422, "proxy must be a joined adult other than this person")
 
     async def work_place(self, person_id):
         rows = await self.household.read(

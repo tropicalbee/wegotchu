@@ -426,9 +426,9 @@ def test_an_expired_plan_cannot_be_decided_or_applied_and_leaves_the_inbox(tmp_p
                 response = await client.post(
                     f"/plans/{plan_id}/approve", json={"person_id": person, "decision": decision}
                 )
-                assert response.status_code == 409 and "plan expired" in response.json()["detail"]
+                assert response.status_code == 409 and "plan closed" in response.json()["detail"]
             response = await client.post(f"/plans/{plan_id}/apply")
-            assert response.status_code == 409 and "plan expired" in response.json()["detail"]
+            assert response.status_code == 409 and "plan closed" in response.json()["detail"]
             assert await plan_state(household, plan_id) == before
             items = (await client.get("/me/inbox")).json()["items"]
             assert plan_id not in [i.get("plan_id") for i in items]

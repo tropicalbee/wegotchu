@@ -35,8 +35,16 @@ class AgentHandle:
 
 
 class OverruledHandle:
-    def __init__(self, handle, household, person_id: str, commitments: set[str]):
+    def __init__(
+        self,
+        handle,
+        household,
+        person_id: str,
+        commitments: set[str],
+        reason: str | None = None,
+    ):
         self._handle = handle
+        self._reason = reason
         self._household = household
         self._person_id = person_id
         self._commitments = frozenset(commitments)
@@ -48,7 +56,10 @@ class OverruledHandle:
                 {"id": self._person_id},
             )
             name = people[0]["name"] if people else self._person_id
-            return AgentReply(decision="REJECT", public_text=f"{name} said not this time.")
+            text = (
+                f"{name} said no: {self._reason}" if self._reason else f"{name} said not this time."
+            )
+            return AgentReply(decision="REJECT", public_text=text)
         return await self._handle.handle(request)
 
 
@@ -62,6 +73,10 @@ class RunContext:
     log: Any
     emit: Callable[[dict], Awaitable[None]] = _noop
     overrules: dict[str, set[str]] = field(default_factory=dict)
+    # Why each person said no, by person id; used in the forced answer's public text.
+    overrule_reasons: dict[str, str] = field(default_factory=dict)
+    # People with no agent of their own: they are never offered these commitments.
+    excluded: dict[str, set[str]] = field(default_factory=dict)
     agents: dict = field(init=False)
 
     def __post_init__(self, private):
@@ -72,7 +87,11 @@ class RunContext:
         for person, commitments in self.overrules.items():
             if person in self.agents:
                 self.agents[person] = OverruledHandle(
-                    self.agents[person], self.household, person, commitments
+                    self.agents[person],
+                    self.household,
+                    person,
+                    commitments,
+                    self.overrule_reasons.get(person),
                 )
 
 
@@ -112,7 +131,7 @@ async def run_graph(
     dependents = await ctx.household.read("MATCH (d:Person {is_dependent: true}) RETURN d.id AS id")
     advocates = {r["id"]: DependentAdvocate(r["id"], ctx.household, ctx.llm) for r in dependents}
     tools = CoordinatorTools(
-        ctx.household, ctx.agents, advocates, ctx.embedder, ctx.llm, day, run_id
+        ctx.household, ctx.agents, advocates, ctx.embedder, ctx.llm, day, run_id, ctx.excluded
     )
     history = []
     schemas = {name: cls.model_json_schema() for name, cls in SCHEMAS.items()}

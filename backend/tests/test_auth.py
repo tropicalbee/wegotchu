@@ -291,6 +291,8 @@ def test_approval_records_authenticated_person(tmp_path):
                 json={"person_id": "sarah", "decision": "approve"},
             )
             assert approved.status_code == 200
+            # Ellie has joined, so nobody else decides for her, an admin included (ADR-023)
+            await joined(app, client, "ellie")
             rogue = await client.post(
                 f"/plans/{plan_id}/approve",
                 headers=headers,

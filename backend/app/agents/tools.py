@@ -84,8 +84,19 @@ def jsonable(value):
 
 
 class CoordinatorTools:
-    def __init__(self, household, agents, advocates, embedder, llm, day: date, run_id: str):
+    def __init__(
+        self,
+        household,
+        agents,
+        advocates,
+        embedder,
+        llm,
+        day: date,
+        run_id: str,
+        excluded: dict[str, set[str]] | None = None,
+    ):
         self.household = household
+        self.excluded = excluded or {}
         self.agents = agents
         self.advocates = advocates
         self.embedder = embedder
@@ -152,7 +163,9 @@ class CoordinatorTools:
         return self.breaks[:50]
 
     async def find_candidates(self, commitment_id, capability):
-        return await find_candidates(self.household, commitment_id, capability)
+        found = await find_candidates(self.household, commitment_id, capability)
+        # Someone who said no to this commitment and has no agent to say it again is not offered.
+        return [c for c in found if commitment_id not in self.excluded.get(c.person_id, ())]
 
     async def ledger(self, person_id):
         load, counts = await asyncio.gather(

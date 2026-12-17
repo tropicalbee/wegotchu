@@ -3,13 +3,14 @@
 import json
 import logging
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
-from ..config import COST_REASSIGN
+from ..config import COST_REASSIGN, PLAN_FALLBACK_OPEN_HOURS
 from ..graph.actor import GuardFailed
 from ..graph.tombstone import tombstone_statements
 from .models import PlanChange
@@ -45,8 +46,15 @@ class AlreadyApplied(RuntimeError):
     """The plan was applied before."""
 
 
-class PlanExpired(RuntimeError):
-    """The plan's day is already past."""
+class PlanClosed(RuntimeError):
+    """The plan's close time has passed."""
+
+
+PlanExpired = PlanClosed
+
+
+class PlanSuperseded(RuntimeError):
+    """Another plan of the same run was applied."""
 
 
 class PlanCancelled(RuntimeError):
@@ -66,20 +74,35 @@ class _Plan(BaseModel):
     run_id: str
     applied: bool
     cancelled: bool
+    superseded_by: str | None
+    started_at: datetime
     valid: bool
     rejected_for: str | None
+    declined: bool
     changes: list[dict]
     disruption: dict | None
+
+
+def _aware(value, zone: ZoneInfo | None = None) -> datetime:
+    """A datetime from the graph or an ISO string, assumed to be in ``zone`` (UTC) when naive."""
+    moment = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    return moment if moment.tzinfo else moment.replace(tzinfo=zone or UTC)
 
 
 async def _load_plan(household, plan_id: str) -> _Plan:
     plans = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied, "
-        "p.cancelled_at IS NOT NULL AS cancelled, p.valid AS valid, p.rejected_for AS rejected_for",
+        "p.cancelled_at IS NOT NULL AS cancelled, p.valid AS valid, p.rejected_for AS rejected_for, "
+        "p.superseded_by AS superseded_by, r.started_at AS started_at",
         {"id": plan_id},
     )
     if not plans:
         raise PlanNotFound(plan_id)
+    declines = await household.read(
+        "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval {decision: 'decline'}) "
+        "RETURN count(a) AS n",
+        {"id": plan_id},
+    )
     rejections = await household.read(
         "MATCH (:Plan {id: $id})-[rf:REJECTED_FOR]->(:Person) RETURN rf.reason AS reason ORDER BY rf.reason",
         {"id": plan_id},
@@ -112,8 +135,11 @@ async def _load_plan(household, plan_id: str) -> _Plan:
         run_id=plans[0]["run_id"],
         applied=bool(plans[0]["applied"]),
         cancelled=bool(plans[0]["cancelled"]),
+        superseded_by=plans[0]["superseded_by"],
+        started_at=_aware(plans[0]["started_at"]),
         valid=plans[0]["valid"] is not False,
         rejected_for=rejected_for,
+        declined=declines[0]["n"] > 0,
         changes=changes,
         disruption=disruption[0] if disruption else None,
     )
@@ -141,17 +167,21 @@ def original_day(originals) -> date | None:
     )
 
 
+async def _trigger_day(household, plan: _Plan) -> date | None:
+    """The date of the commitment the disruption hit, in that commitment's own offset."""
+    if plan.disruption is None:
+        return None
+    rows = await household.read(
+        "MATCH (c:Commitment {id: $id}) RETURN c.start AS start",
+        {"id": plan.disruption["commitment_id"]},
+    )
+    return datetime.fromisoformat(str(rows[0]["start"])).date() if rows else None
+
+
 async def _day_of(household, plan: _Plan) -> date | None:
     """The day a plan is about: its first recorded original start, else the trigger's date."""
     day = original_day(item["original"] for item in plan.changes)
-    if day is None and plan.disruption is not None:
-        rows = await household.read(
-            "MATCH (c:Commitment {id: $id}) RETURN c.start AS start",
-            {"id": plan.disruption["commitment_id"]},
-        )
-        if rows:
-            day = datetime.fromisoformat(str(rows[0]["start"])).date()
-    return day
+    return day if day is not None else await _trigger_day(household, plan)
 
 
 async def plan_day(household, plan_id: str) -> date | None:
@@ -159,14 +189,88 @@ async def plan_day(household, plan_id: str) -> date | None:
     return await _day_of(household, await _load_plan(household, plan_id))
 
 
-async def _ensure_open(household, plan: _Plan, today: date | None) -> None:
-    """Refuse a cancelled plan, and a plan whose day is before ``today`` when it is given."""
+def close_at_from_rows(
+    originals, started_at: datetime, zone: ZoneInfo, trigger_day: date | None = None
+) -> datetime:
+    """When a plan closes: the earliest recorded original start.
+
+    With no recorded start, the start of the day after the trigger's day in ``zone``; with
+    neither, ``PLAN_FALLBACK_OPEN_HOURS`` after the run started. The inbox and the guards both
+    use this one rule.
+    """
+    starts = [_aware(original["start"], zone) for original in originals if original.get("start")]
+    if starts:
+        return min(starts)
+    if trigger_day is not None:
+        return datetime.combine(trigger_day + timedelta(days=1), time.min, tzinfo=zone)
+    return _aware(started_at) + timedelta(hours=PLAN_FALLBACK_OPEN_HOURS)
+
+
+async def household_zone(household) -> ZoneInfo:
+    rows = await household.read("MATCH (h:Household {id: 'household'}) RETURN h.timezone AS zone")
+    return ZoneInfo(rows[0]["zone"] if rows and rows[0]["zone"] else "America/Los_Angeles")
+
+
+async def _close_at(household, plan: _Plan) -> datetime:
+    originals = [item["original"] for item in plan.changes]
+    recorded = any(original.get("start") for original in originals)
+    trigger_day = None if recorded else await _trigger_day(household, plan)
+    return close_at_from_rows(
+        originals, plan.started_at, await household_zone(household), trigger_day
+    )
+
+
+async def plan_close_at(household, plan_id: str) -> datetime:
+    """The instant a plan stops taking decisions (aware)."""
+    return await _close_at(household, await _load_plan(household, plan_id))
+
+
+def plan_state(
+    *,
+    applied: bool,
+    superseded: bool,
+    cancelled: bool,
+    closed: bool,
+    rejected: bool,
+    declined: bool,
+) -> str:
+    """The one known state of a plan; the first true flag in this order wins."""
+    for name, flag in (
+        ("applied", applied),
+        ("superseded", superseded),
+        ("cancelled", cancelled),
+        ("closed", closed),
+        ("rejected", rejected),
+        ("declined", declined),
+    ):
+        if flag:
+            return name
+    return "open"
+
+
+async def plan_status(household, plan_id: str, now: datetime | None) -> tuple[str, datetime]:
+    """The plan's state at ``now`` and its close time."""
+    plan = await _load_plan(household, plan_id)
+    close_at = await _close_at(household, plan)
+    state = plan_state(
+        applied=plan.applied,
+        superseded=bool(plan.superseded_by),
+        cancelled=plan.cancelled,
+        closed=now is not None and now >= close_at,
+        rejected=not plan.valid or bool(plan.rejected_for),
+        declined=plan.declined,
+    )
+    return state, close_at
+
+
+async def _ensure_open(household, plan: _Plan, now: datetime | None) -> None:
+    """Refuse a superseded, cancelled or closed plan; ``now=None`` skips the clock check."""
+    if plan.superseded_by:
+        raise PlanSuperseded("another plan for this run was applied")
     if plan.cancelled:
         raise PlanCancelled("plan cancelled")
-    if today is not None:
-        day = await _day_of(household, plan)
-        if day is not None and day < today:
-            raise PlanExpired("plan expired; ask again")
+    if now is not None and now >= await _close_at(household, plan):
+        raise PlanClosed("plan closed: the time has passed")
 
 
 async def cancel_plan(household, plan_id: str, person_id: str) -> tuple[str, bool]:
@@ -174,7 +278,7 @@ async def cancel_plan(household, plan_id: str, person_id: str) -> tuple[str, boo
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
-    if plan.cancelled:
+    if plan.cancelled or plan.superseded_by:
         return plan.run_id, False
     await household.write(
         "MATCH (p:Plan {id: $id}) WHERE p.cancelled_at IS NULL "
@@ -190,16 +294,30 @@ async def record_approval(
     person_id: str,
     decision: Literal["approve", "decline"],
     *,
-    today: date | None = None,
+    now: datetime | None = None,
+    decided_by: str | None = None,
 ) -> None:
+    """Store one person's decision, replacing their earlier one.
+
+    ``decided_by`` is the person who recorded it when that is not ``person_id`` (a proxy,
+    carer or admin deciding for someone who has not joined).
+    """
     if decision not in ("approve", "decline"):
         raise ValueError("decision must be 'approve' or 'decline'")
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
-    await _ensure_open(household, plan, today)
+    await _ensure_open(household, plan, now)
     if decision == "approve":
         _ensure_applicable(plan)
+    by = decided_by if decided_by and decided_by != person_id else None
+    create = (
+        "MATCH (p:Plan {id: $plan}) "
+        "CREATE (p)-[:APPROVED_BY]->(a:Approval {person_id: $person, "
+        "decision: $decision, ts: datetime($ts)})"
+    )
+    if by:
+        create += " SET a.decided_by = $by"
     await household.transaction(
         [
             (
@@ -210,20 +328,69 @@ async def record_approval(
                 {"plan": plan_id, "person": person_id},
             ),
             (
-                (
-                    "MATCH (p:Plan {id: $plan}) "
-                    "CREATE (p)-[:APPROVED_BY]->(:Approval {person_id: $person, "
-                    "decision: $decision, ts: datetime($ts)})"
-                ),
+                create,
                 {
                     "plan": plan_id,
                     "person": person_id,
                     "decision": decision,
                     "ts": datetime.now(UTC).isoformat(),
+                    **({"by": by} if by else {}),
                 },
             ),
         ]
     )
+
+
+async def is_joined(household, auth_signed_in: set[str], person_id: str) -> bool:
+    """True for a person with a live token and an agent: they decide for themselves only."""
+    rows = await household.read(
+        "MATCH (p:Person {id: $id}) RETURN p.has_agent AS has_agent", {"id": person_id}
+    )
+    return bool(rows and rows[0]["has_agent"] and person_id in auth_signed_in)
+
+
+async def who_may_decide_for(household, auth_signed_in: set[str], person_id: str) -> set[str]:
+    """Who may record a decision for an adult who has not joined (ADR-023).
+
+    A joined person (live token and an agent) decides for themselves only. For anyone else the
+    first tier with a reachable person decides: the named proxy, then the carers, then the
+    admins; an admin may always decide as the last resort. Reachable means a live token, an
+    agent, not a guest and not the person themselves. Empty when nobody can be reached.
+    """
+    rows = await household.read(
+        "MATCH (p:Person) RETURN p.id AS id, p.has_agent AS has_agent, "
+        "p.is_dependent AS dependent, p.guest AS guest, p.admin AS admin"
+    )
+    people = {row["id"]: row for row in rows}
+    target = people.get(person_id)
+    if target is None or target["dependent"]:
+        return set()
+    if person_id in auth_signed_in and target["has_agent"]:
+        return set()
+
+    def reachable(ids) -> set[str]:
+        return {
+            pid
+            for pid in ids
+            if pid != person_id
+            and pid in auth_signed_in
+            and pid in people
+            and people[pid]["has_agent"]
+            and not people[pid]["guest"]
+            and not people[pid]["dependent"]
+        }
+
+    proxies = await household.read(
+        "MATCH (a:Person)-[:DECIDES_FOR]->(:Person {id: $id}) RETURN a.id AS id", {"id": person_id}
+    )
+    carers = await household.read(
+        "MATCH (a:Person)-[:CARES_FOR]->(:Person {id: $id}) RETURN a.id AS id", {"id": person_id}
+    )
+    admins = reachable(pid for pid, row in people.items() if row["admin"])
+    for tier in (reachable(r["id"] for r in proxies), reachable(r["id"] for r in carers), admins):
+        if tier:
+            return tier | admins
+    return set()
 
 
 async def affected_people(household, plan_id: str) -> list[str]:
@@ -403,13 +570,13 @@ async def apply_plan(
     plan_id: str,
     *,
     private: Mapping[str, object] | None = None,
-    today: date | None = None,
+    now: datetime | None = None,
 ) -> str:
     """Apply the run's disruption and the plan in one transaction; return the bookmark."""
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
-    await _ensure_open(household, plan, today)
+    await _ensure_open(household, plan, now)
     _ensure_applicable(plan)
     await _check_approvals(household, plan_id)
     await _revalidate(household, plan)
@@ -452,13 +619,13 @@ async def apply_plan(
     people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     names = {p["id"]: p["name"] for p in people}
 
-    now = datetime.now(UTC)
+    stamp = datetime.now(UTC)
     statements: list[tuple[str, dict]] = [
         (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]}),
-        (APPLIED_GUARD, {"id": plan_id, "now": now.isoformat()}),
+        (APPLIED_GUARD, {"id": plan_id, "now": stamp.isoformat()}),
     ]
     for item in items:
-        statements.extend(_change_statements(item, capabilities, plan_id=plan_id, now=now))
+        statements.extend(_change_statements(item, capabilities, plan_id=plan_id, now=stamp))
     statements.append(
         (
             "UNWIND $ids AS id MATCH (c:Commitment {id: id}) SET c.version = c.version + 1",
@@ -484,6 +651,18 @@ async def apply_plan(
             )
         )
 
+    # Last, so the guard positions above do not move; it commits or rolls back with the apply.
+    statements.append(
+        (
+            (
+                "MATCH (:Run {id: $run})-[:PROPOSED]->(o:Plan) "
+                "WHERE o.id <> $id AND coalesce(o.applied, false) = false "
+                "AND o.superseded_by IS NULL "
+                "SET o.superseded_by = $id, o.superseded_at = datetime($now)"
+            ),
+            {"run": plan.run_id, "id": plan_id, "now": stamp.isoformat()},
+        )
+    )
     try:
         bookmark = await household.transaction(statements, guards={0: len(expected), 1: 1})
     except GuardFailed:
@@ -532,13 +711,22 @@ __all__ = [
     "HouseholdChanged",
     "NotApproved",
     "PlanCancelled",
+    "PlanClosed",
     "PlanExpired",
     "PlanNotApplicable",
     "PlanNotFound",
+    "PlanSuperseded",
     "affected_people",
     "apply_plan",
     "cancel_plan",
+    "close_at_from_rows",
+    "household_zone",
+    "is_joined",
     "original_day",
+    "plan_close_at",
     "plan_day",
+    "plan_state",
+    "plan_status",
     "record_approval",
+    "who_may_decide_for",
 ]

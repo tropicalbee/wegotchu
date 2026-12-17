@@ -1,15 +1,18 @@
 """Household-only family timeline and post-plan approval cards."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from .planning.apply import PlanNotFound, affected_people, original_day
+from .planning.apply import PlanNotFound, affected_people, plan_status, who_may_decide_for
+from .planning.decline import decline_view
 from .planning.score import cover_counts
 
 NO_FIX = "We couldn't find a fix that works for everyone yet."
 INTERRUPTED = "That run was interrupted by a restart. Ask again."
+GAVE_UP = "We couldn't find a fix everyone agrees to. Talk it through."
+RETRYING = "Looking for another fix."
 
 
 def instant(value):
@@ -38,7 +41,34 @@ async def post_message(household, person_id, text):
     return message
 
 
-async def _run_item(household, row):
+async def _declined_summary(household, run_id, plans, now, busy):
+    """One line for a run whose plan was declined: another option, a retry, or talk it through."""
+    declined = await household.read(
+        "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan)-[:APPROVED_BY]->(:Approval {decision: 'decline'}) "
+        "RETURN DISTINCT p.id AS id",
+        {"id": run_id},
+    )
+    declined_ids = {row["id"] for row in declined}
+    for plan in plans:
+        if plan["applied"] or plan["id"] not in declined_ids:
+            continue
+        view = await decline_view(household, plan["id"], now, busy=busy)
+        if view is None:
+            continue
+        names = await household.read(
+            "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": view.decliner_ids[0]}
+        )
+        name = names[0]["name"] if names else view.decliner_ids[0]
+        if view.next_plan_id:
+            return f"{name} declined. Here is another option."
+        if view.gave_up:
+            return GAVE_UP
+        if view.retrying:
+            return RETRYING
+    return None
+
+
+async def _run_item(household, row, now=None, busy=False):
     plans = await household.read(
         "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan) "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
@@ -53,8 +83,11 @@ async def _run_item(household, row):
         summary = INTERRUPTED
         eligible = []
     elif status != "running":
+        declined = await _declined_summary(household, row["run_id"], plans, now, busy)
         if any(p["applied"] for p in plans):
             summary = "Calendars are updated."
+        elif declined and status == "done":
+            summary = declined
         elif status == "done" and any(not p["applied"] for p in eligible):
             titles = await household.read(
                 "MATCH (:Run {id: $id})-[b:BROKE]->(c) "
@@ -89,7 +122,7 @@ async def _run_item(household, row):
     }
 
 
-async def timeline(household, records, *, before=None, limit=30):
+async def timeline(household, records, *, before=None, limit=30, now=None):
     cursor = instant(before) if before else None
     params = {"before": cursor.isoformat() if cursor else None, "limit": limit + 1}
     messages = await household.read(
@@ -135,8 +168,9 @@ async def timeline(household, records, *, before=None, limit=30):
     more = len(candidates) > limit
     page = candidates[:limit]
     items = []
+    busy = any(not getattr(record, "finished", True) for record in records.values())
     for row in reversed(page):
-        items.append(await _run_item(household, row) if row["kind"] == "run" else row)
+        items.append(await _run_item(household, row, now, busy) if row["kind"] == "run" else row)
     return {"items": items, "next_before": items[0]["ts"] if more else None}
 
 
@@ -160,26 +194,40 @@ def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bo
     return "Here's the fix"
 
 
-async def plan_card(household, plan_id, viewer_id, *, zone=None, today: date | None = None):
+async def plan_card(
+    household,
+    plan_id,
+    viewer_id,
+    *,
+    zone=None,
+    now: datetime | None = None,
+    signed_in: set[str] | None = None,
+    busy: bool = False,
+):
+    """The approval card for one viewer. ``now`` drives the close check; ``signed_in`` (people
+    with a live token) lets the card say who may decide for an adult who has not joined."""
     zone = zone or ZoneInfo("America/Los_Angeles")
     rows = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) "
-        "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
         "RETURN r.id AS run_id, p.valid AS valid, p.applied AS applied, "
-        "p.cancelled_at IS NOT NULL AS cancelled, "
-        "p.rejected_for AS rejected_for, count(rejection) AS rejected",
+        "p.superseded_by AS superseded_by",
         {"id": plan_id},
     )
     if not rows:
         raise PlanNotFound(plan_id)
     plan = rows[0]
-    people_rows = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    state, close_at = await plan_status(household, plan_id, now)
+    people_rows = await household.read(
+        "MATCH (p:Person) RETURN p.id AS id, p.name AS name, p.has_agent AS has_agent"
+    )
     names = {row["id"]: row["name"] for row in people_rows}
+    has_agent = {row["id"]: bool(row["has_agent"]) for row in people_rows}
     affected = await affected_people(household, plan_id)
     approval_rows = await household.read(
         "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval) "
         "WITH a ORDER BY a.ts, a.person_id "
-        "RETURN a.person_id AS person_id, a.decision AS decision",
+        "RETURN a.person_id AS person_id, a.decision AS decision, a.decided_by AS decided_by, "
+        "a.reason AS reason",
         {"id": plan_id},
     )
     decisions = {row["person_id"]: row["decision"] for row in approval_rows}
@@ -209,11 +257,37 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None, today: date | N
             )
         elif row["kind"] == "drop":
             summary.append(f"{title} is dropped")
-    cancelled = bool(plan["cancelled"])
-    plan_day = original_day(row["original"] for row in changes)
-    expired = bool(not plan["applied"] and today is not None and plan_day and plan_day < today)
-    eligible = bool(plan["valid"] and not plan["rejected_for"] and not plan["rejected"])
-    open_for_decisions = eligible and not cancelled and not expired
+    open_for_decisions = state in ("open", "declined")
+    decide_for, can_answer = [], False
+    if signed_in is not None and open_for_decisions:
+        for person in affected:
+            if person in decisions:
+                continue
+            joined = person in signed_in and has_agent.get(person, False)
+            deciders = set() if joined else await who_may_decide_for(household, signed_in, person)
+            can_answer = can_answer or joined or bool(deciders)
+            if person != viewer_id and viewer_id in deciders:
+                decide_for.append({"person_id": person, "name": names.get(person, person)})
+        can_answer = can_answer or all(person in decisions for person in affected)
+    status_text = None
+    if state == "closed":
+        status_text = "No answer came in time. This plan is closed."
+    elif state == "open" and signed_in is not None and not can_answer:
+        status_text = (
+            "No one in this household can answer for this plan. "
+            f"It closes at {close_at.astimezone(zone):%H:%M}."
+        )
+
+    def approval_row(row):
+        decider = row["decided_by"]
+        name = names.get(row["person_id"], row["person_id"])
+        return {
+            **row,
+            "name": name,
+            "decided_by_name": names.get(decider, decider) if decider else None,
+            "note": f"{names.get(decider, decider)} decided for {name}" if decider else None,
+        }
+
     card = {
         "plan_id": plan_id,
         "run_id": plan["run_id"],
@@ -222,22 +296,29 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None, today: date | N
         "steps": [],
         "checked": bool(plan["valid"]),
         "fairness": None,
-        "approvals": [
-            {**row, "name": names.get(row["person_id"], row["person_id"])} for row in approval_rows
-        ],
+        "approvals": [approval_row(row) for row in approval_rows],
         "my_decision": decisions.get(viewer_id),
-        "can_approve": viewer_id in affected
-        and open_for_decisions
-        and not plan["applied"]
-        and viewer_id not in decisions,
+        "decide_for": decide_for,
+        "can_approve": viewer_id in affected and open_for_decisions and viewer_id not in decisions,
         "ready_to_apply": open_for_decisions
         and bool(affected)
-        and not plan["applied"]
         and all(decisions.get(person) == "approve" for person in affected),
-        "applied": bool(plan["applied"]),
-        "expired": expired,
-        "cancelled": cancelled,
+        "state": state,
+        "applied": state == "applied",
+        "superseded": state == "superseded",
+        "superseded_by": plan["superseded_by"],
+        "cancelled": state == "cancelled",
+        "closed": state == "closed",
+        "expired": state == "closed",
+        "closes_at": close_at.astimezone(zone).isoformat(),
+        "status_text": status_text,
+        "next_plan_id": None,
+        "retrying": False,
+        "gave_up": False,
     }
+    view = await decline_view(household, plan_id, now, busy=busy)
+    if view:
+        card.update(next_plan_id=view.next_plan_id, retrying=view.retrying, gave_up=view.gave_up)
     if viewer_id not in affected or not changes:
         return card
     first_start = next(

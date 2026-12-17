@@ -70,6 +70,9 @@ class PersonPatch(Body):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     role: str | None = Field(default=None, max_length=40)
     can_drive: bool | None = None
+    # Admin only. A person id names who decides for this person when they have not joined;
+    # the empty string removes the proxy.
+    proxy_id: str | None = Field(default=None, max_length=64)
 
 
 class PlaceBody(Body):

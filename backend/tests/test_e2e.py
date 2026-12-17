@@ -74,6 +74,9 @@ def test_apply_conflicts(tmp_path):
             plan_id = run["plans"][0]["plan_id"]
             early = await client.post(f"/plans/{plan_id}/apply")
             assert early.status_code == 409
+            # Emma has joined, so nobody else decides for her, an admin included (ADR-023)
+            auth = app.state.wegotchu.auth
+            await auth.join(await auth.create_invite("emma"))
             stranger = await client.post(
                 f"/plans/{plan_id}/approve", json={"person_id": "emma", "decision": "approve"}
             )

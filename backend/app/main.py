@@ -29,6 +29,7 @@ from .ingest.sources import CalendarSources, calendar_sync_loop
 from .llm.budget import DailyBudget
 from .onboarding import Onboarding
 from .planning.provenance import mark_interrupted_runs
+from .planning.reminders import plan_reminder_loop
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
@@ -187,14 +188,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The hourly sync runs for the app's life, so it stays out of `state.tasks`, which
             # holds one-off work (Google sync after apply) that callers may wait to finish.
             app.state.calendar_sync = asyncio.create_task(calendar_sync_loop(state.sources))
+            app.state.plan_reminders = asyncio.create_task(plan_reminder_loop(state))
             app.state.wegotchu = state
             app.state.seed_dir = seed_dir
             yield
         finally:
             state = getattr(app.state, "wegotchu", None)
             if state is not None:
-                loop_task = getattr(app.state, "calendar_sync", None)
-                running = [*state.tasks, *([loop_task] if loop_task else [])]
+                loops = [
+                    task
+                    for task in (
+                        getattr(app.state, "calendar_sync", None),
+                        getattr(app.state, "plan_reminders", None),
+                    )
+                    if task
+                ]
+                running = [*state.tasks, *loops]
                 for task in running:
                     task.cancel()
                 await asyncio.gather(*running, return_exceptions=True)
