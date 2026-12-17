@@ -1,15 +1,19 @@
 import { useCallback, useState } from "react";
 import api, { ApiError, type Api } from "./api";
-import { navigate } from "./navigation";
+import { fromSettings, keepOrigin, navigate } from "./navigation";
 import { seen, type Checklist, type Me, type PlacesData } from "./onboarding";
 import { useOnboarding } from "./useOnboarding";
 
 export type ImportSummary = { imported: number; updated: number; removed: number; unknown_locations: string[] };
 export type OwnCommitment = { id: string; title: string; start: string; end: string; source: string };
 export type ManualSpec = { title: string; start: string; end: string; repeat: "none" | "weekdays" | "weekly"; place_id: string | null; for_person_id: string | null; visibility: "shared" | "busy_only" };
-let lastAdded = 0;
+const ADDED_KEY = "plans_added";
+/** Read and clear the count handed over by add(), so the note shows once and never on a later visit. */
+function takeAdded(): number {
+  try { const value = Number(window.sessionStorage.getItem(ADDED_KEY)); window.sessionStorage.removeItem(ADDED_KEY); return Number.isFinite(value) ? value : 0; } catch { return 0; }
+}
 export function useCalendar(client: Api = api) {
-  const [summary, setSummary] = useState<ImportSummary | null>(() => lastAdded ? { imported: lastAdded, updated: 0, removed: 0, unknown_locations: [] } : null);
+  const [summary, setSummary] = useState<ImportSummary | null>(() => { const added = takeAdded(); return added ? { imported: added, updated: 0, removed: 0, unknown_locations: [] } : null; });
   const load = useCallback(async () => {
     const [me, checklist, places, commitments, ledger] = await Promise.all([
       client.get<Me>("/me"), client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places"),
@@ -26,9 +30,11 @@ export function useCalendar(client: Api = api) {
     const result = await client.upload<ImportSummary>(state.data!.me.person_id, file); setSummary(result); await state.retry(); return true;
   });
   const add = (spec: ManualSpec) => state.action("plan", async () => {
-    const result = await client.post<{ commitments: OwnCommitment[] }>("/me/commitments", spec); lastAdded = result.commitments.length; navigate("/app/calendar"); return true;
+    const result = await client.post<{ commitments: OwnCommitment[] }>("/me/commitments", spec); try { window.sessionStorage.setItem(ADDED_KEY, String(result.commitments.length)); } catch { /* storage blocked: the note is skipped */ }
+    navigate(keepOrigin("/app/calendar")); return true;
   });
   const skip = async () => {
+    if (fromSettings()) { navigate("/app/settings"); return; }
     const checklist = await client.get<Checklist>("/household/checklist");
     const hasCalendar = checklist.people.find((p) => p.person_id === state.data?.me.person_id)?.has_calendar;
     if (!hasCalendar) seen("calendar_skipped", true);

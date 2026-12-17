@@ -13,6 +13,15 @@ type GraphNode = { data: { id: string; name?: string; role?: string | null; is_d
 // One read per client, shared by the title bar and the sidebar; a failed read is dropped so the next mount retries.
 const families = new WeakMap<Api, Promise<Family>>();
 
+// Mounted shells re-read the family when someone edits it.
+const subscribers = new Set<(client: Api) => void>();
+
+/** Drop the cached family for this client and tell every mounted shell to read it again. */
+export function refreshFamily(client: Api) {
+  families.delete(client);
+  subscribers.forEach((notify) => notify(client));
+}
+
 function loadFamily(client: Api): Promise<Family> {
   let flight = families.get(client);
   if (!flight) {
@@ -35,8 +44,11 @@ export function useFamily(client: Api = api): Family | null {
   const [family, setFamily] = useState<Family | null>(null);
   useEffect(() => {
     let active = true;
-    loadFamily(client).then((value) => { if (active) setFamily(value); }, () => undefined);
-    return () => { active = false; };
+    const read = () => loadFamily(client).then((value) => { if (active) setFamily(value); }, () => undefined);
+    const changed = (which: Api) => { if (which === client) void read(); };
+    subscribers.add(changed);
+    void read();
+    return () => { active = false; subscribers.delete(changed); };
   }, [client]);
   return family;
 }

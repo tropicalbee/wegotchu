@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import { useState } from "react";
 import api, { type Api } from "./api";
-import { navigate } from "./navigation";
+import { fromSettings, navigate } from "./navigation";
+import { clock, dayLabel } from "./runModel";
 import { useCalendar, type ManualSpec } from "./useCalendar";
 import { OnboardingState, FieldError } from "./OnboardingState";
 
@@ -56,6 +57,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
   const [repeat, setRepeat] = useState<ManualSpec["repeat"]>("none");
   const [place, setPlace] = useState("");
   const [dependent, setDependent] = useState("");
+  const back = () => navigate(fromSettings() ? "/app/settings" : "/app/calendar");
   const add = () => state.add({ title, start: `${state.data?.day}T${begin}`, end: `${state.data?.day}T${end}`, repeat, place_id: place || null, for_person_id: dependent || null, visibility: "shared" });
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
@@ -63,7 +65,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
         <button
           type="button"
           aria-label="Back"
-          onClick={() => navigate("/app/calendar")}
+          onClick={back}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
@@ -82,7 +84,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
             <li key={p.id} className="py-3">
               <span className="block text-[0.9375rem] font-medium text-ink">{p.title}</span>
               <span className="num block text-[0.8125rem] text-ink-3">
-                {p.start} to {p.end}
+                {dayLabel(p.start)}, {clock(p.start)} to {clock(p.end)}
               </span>
             </li>
           ))}
@@ -118,7 +120,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button onClick={() => navigate("/app/calendar")} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Done</Button>
+        <Button onClick={back} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Done</Button>
       </footer>
     </div>
   );

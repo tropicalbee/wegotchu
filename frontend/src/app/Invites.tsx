@@ -92,7 +92,7 @@ export function Invites({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button onClick={() => navigate("/app/calendar")} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Open the family thread</Button>
+        <Button onClick={() => navigate("/app/calendar")} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Add your calendar</Button>
         <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">Next, connect your own calendar.</p>
       </footer>
     </div>

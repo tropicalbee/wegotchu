@@ -27,6 +27,8 @@ export type Commitment = { id: string; title: string; start: string; end: string
 
 /** "2026-12-15T17:30:00-08:00" reads 17:30: stored times already carry the household's own offset. */
 export const clock = (iso: string | null | undefined) => (iso && iso.length >= 16 ? iso.slice(11, 16) : "");
+/** The household's own wall-clock day, read from the ISO date so the viewer's zone cannot shift it. */
+export const dayLabel = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 export const dayOf = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "");
 
 export function people(graph: GraphData): Person[] {

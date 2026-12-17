@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarCheck, Laptop, Link2, Lock, NotebookPen, RefreshCw, Smartphone } from "lucide-react";
 import api, { type Api } from "./api";
+import { refreshFamily } from "./LaptopShell";
 import { navigate } from "./navigation";
 import { useOnboarding } from "./useOnboarding";
 
@@ -40,6 +41,8 @@ export function useSettings(client: Api = api) {
     return { me, role, link, byHand: own.commitments.filter((c) => c.source === "manual").length, notes: notes.notes.length, google, devices };
   }, [client]);
   const state = useOnboarding(load);
+  // Opening Settings re-reads the family so a renamed person shows in the sidebar.
+  useEffect(() => { refreshFamily(client); }, [client]);
   const [flash, setFlash] = useState<Record<string, string>>({});
   const flashFor = (key: string, text: string) => {
     setFlash((old) => ({ ...old, [key]: text }));
@@ -100,8 +103,8 @@ export function settingsGroups(view: ReturnType<typeof useSettings>): SettingsGr
     { title: "Your calendar", about: "Where wegotchu reads your plans from. It checks the link every hour.", rows: [
       link.connected
         ? { icon: Link2, label: "Calendar link", hint: view.errors.sync || linkHint, action: view.pending.sync ? "Syncing..." : "Sync now", onClick: view.sync, busy: view.pending.sync }
-        : { icon: Link2, label: "Calendar link", hint: linkHint, action: "Link", onClick: () => navigate("/app/calendar") },
-      { icon: CalendarCheck, label: "Plans added by hand", value: String(data.byHand), action: "Add", onClick: () => navigate("/app/plans") },
+        : { icon: Link2, label: "Calendar link", hint: linkHint, action: "Link", onClick: () => navigate("/app/calendar?from=settings") },
+      { icon: CalendarCheck, label: "Plans added by hand", value: String(data.byHand), action: "Add", onClick: () => navigate("/app/plans?from=settings") },
     ] },
     { title: "Send fixes back", about: "Approved fixes show up in the calendar you already use. Your plans only change after everyone affected approves.", rows: [
       ...(google.configured ? [google.connected
@@ -111,7 +114,7 @@ export function settingsGroups(view: ReturnType<typeof useSettings>): SettingsGr
     ] },
     { title: "Your agent", about: "Only your agent reads these. Your family sees its yes, no or counter.", rows: [
       { icon: NotebookPen, label: "Private notes", value: String(data.notes), onClick: () => navigate("/app/notes") },
-      { icon: Lock, label: "What can change if it clashes", onClick: () => navigate("/app/understood") },
+      { icon: Lock, label: "What can change if it clashes", onClick: () => navigate("/app/understood?from=settings") },
     ] },
     { title: "Signed in", about: "Signing one out leaves your others working.", rows: data.devices.map((device) => device.current
       ? { icon: Laptop, label: "This device", hint: `Signed in ${ago(device.created_at)}, in use now` }

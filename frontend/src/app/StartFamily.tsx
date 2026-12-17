@@ -174,7 +174,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
         <ul className="mt-7 divide-y divide-line border-y border-line">
           {displayed.map((p) => (
             <li key={p.name}>
-              <button type="button" className="flex w-full items-center gap-3 py-3 text-left active:bg-pane">
+              <div className="flex w-full items-center gap-3 py-3">
                 <Face name={p.name} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
@@ -185,7 +185,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
                 </span>
                 {p.invite && !p.you && <span className="text-[0.8125rem] text-ink-3">Invite ready</span>}
                 {p.child && <span className="text-[0.8125rem] text-ink-3">No phone</span>}
-              </button>
+              </div>
             </li>
           ))}
         </ul>

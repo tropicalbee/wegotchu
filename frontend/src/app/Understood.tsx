@@ -1,7 +1,7 @@
 import api, { type Api } from "./api";
-import { navigate } from "./navigation";
+import { fromSettings, navigate } from "./navigation";
 import { useUnderstood } from "./useUnderstood";
-import { clock } from "./runModel";
+import { clock, dayLabel } from "./runModel";
 import { OnboardingState, FieldError } from "./OnboardingState";
 import { Check, ChevronLeft, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,24 +35,22 @@ function YesNo({ answer, onAnswer }: { answer?: "yes" | "no"; onAnswer: (answer:
   );
 }
 
-// The household's own wall-clock day, read from the ISO date so the viewer's zone can't shift it.
-const dayOf = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-
 export function Understood({ client = api }: { client?: Api }) {
   const state = useUnderstood(client);
-  const plans = (state.data?.commitments ?? []).map((c) => ({ ...c, when: `${dayOf(c.start)}, ${clock(c.start)} to ${clock(c.end)}`, guesses: (state.data?.proposals ?? []).filter((p) => p.from_id === c.id && p.kind !== "flexibility"), flex: state.flexibility[c.id] }));
+  const settings = fromSettings();
+  const plans = (state.data?.commitments ?? []).map((c) => ({ ...c, when: `${dayLabel(c.start)}, ${clock(c.start)} to ${clock(c.end)}`, guesses: (state.data?.proposals ?? []).filter((p) => p.from_id === c.id && p.kind !== "flexibility"), flex: state.flexibility[c.id] }));
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
         <button
           type="button"
-          aria-label="Back" onClick={() => navigate("/app/calendar")}
+          aria-label="Back" onClick={() => navigate(settings ? "/app/settings" : "/app/calendar")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        <span className="num w-10 text-right text-[0.8125rem] text-ink-3">2 of 3</span>
+        {settings ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">2 of 3</span>}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

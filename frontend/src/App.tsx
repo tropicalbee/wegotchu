@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AnotherDevice, RecoveryCode, SignedOut } from "./app/Access";
+import { SignedOut } from "./app/Access";
 import { SetupCode } from "./app/SetupCode";
 import api from "./app/api";
 import { navigate } from "./app/navigation";
@@ -62,9 +62,7 @@ export default function App() {
   if (path.startsWith("/app/covered")) return <WhoCovered />;
   if (path.startsWith("/app/fixes/")) return <FixDetail runId={decodeURIComponent(path.slice("/app/fixes/".length).split("#")[0])} />;
   if (path.startsWith("/app/fixes")) return <Fixes />;
-  if (path.startsWith("/app/recovery")) return <RecoveryCode />;
   if (path.startsWith("/app/signed-out")) return <SignedOut />;
-  if (path.startsWith("/app/devices")) return <AnotherDevice />;
   if (path === "/app" && !ready) return <div role={error ? "alert" : "status"} className="mx-auto max-w-[30rem] px-5 py-7 text-ink-2">{error || "Loading your family..."}{error && <button type="button" className="mt-3 block text-ink" onClick={() => { setError(""); void chooseNext(api).then((next) => next === "/app" ? setReady(true) : navigate(next)).catch(() => setError("Can't reach wegotchu. Check your connection.")); }}>Retry</button>}</div>;
   return path.startsWith("/app") ? (api.token() ? <FamilyThread /> : <Join />) : <Landing />;
 }

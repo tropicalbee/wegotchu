@@ -1,9 +1,12 @@
-import { Check, ChevronLeft, Copy, KeyRound, Laptop, Smartphone, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
 import { useState } from "react";
+import api, { ApiError, type Api } from "./api";
+import { navigate } from "./navigation";
+import { FieldError } from "./OnboardingState";
 
-// Four small access screens, all passwordless: setup code, recovery code, signed out, another device.
+// Two small access screens, both passwordless: the recovery code and signed out.
 
 function Shell({ children, back, title }: { children: React.ReactNode; back?: boolean; title?: string }) {
   return (
@@ -13,6 +16,7 @@ function Shell({ children, back, title }: { children: React.ReactNode; back?: bo
           <button
             type="button"
             aria-label="Back"
+            onClick={() => navigate("/app/join")}
             className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
           >
             <ChevronLeft className="size-5" strokeWidth={2} />
@@ -46,27 +50,6 @@ function Title({ children, sub }: { children: React.ReactNode; sub: string }) {
 }
 
 const field = "h-11 w-full rounded-xl border border-line-strong bg-pane px-3.5 text-[1rem] text-ink placeholder:text-ink-3";
-
-/** First open on an empty server: the code the server printed once. */
-export function SetupCode() {
-  return (
-    <Shell>
-      <main className="min-h-0 flex-1 overflow-y-auto px-5">
-        <Title sub="Open the setup link you were sent, or paste it here. It works once and makes you the family’s admin.">
-          Set up wegotchu
-        </Title>
-        <label htmlFor="setup" className="mt-7 block text-[0.8125rem] text-ink-2">
-          Setup link
-        </label>
-        <input id="setup" placeholder="Paste the link" autoComplete="off" spellCheck={false} className={`mt-1.5 ${field}`} />
-        <p className="mt-1.5 text-[0.8125rem] text-ink-3">No link? Ask whoever set up wegotchu for your family.</p>
-      </main>
-      <Footer>
-        <Button className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Continue</Button>
-      </Footer>
-    </Shell>
-  );
-}
 
 /** Shown once, right after setup: the admin's way back in without the server. */
 export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: () => void }) {
@@ -107,9 +90,21 @@ export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: 
 }
 
 /** Signed out or on a new phone: no password to forget. */
-export function SignedOut() {
+export function SignedOut({ client = api }: { client?: Api }) {
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const join = async () => {
+    const value = code.trim();
+    if (!value || pending) return;
+    setPending(true);
+    setError("");
+    try { await client.join(value); navigate("/app"); }
+    catch (reason) { setError(reason instanceof ApiError ? reason.detail : "Can't reach wegotchu. Check your connection."); }
+    finally { setPending(false); }
+  };
   return (
-    <Shell>
+    <Shell back>
       <main className="min-h-0 flex-1 overflow-y-auto px-5">
         <Title sub="wegotchu has no passwords. Ask anyone in your family to send you a new link, or paste a code here.">
           Welcome back
@@ -117,70 +112,14 @@ export function SignedOut() {
         <label htmlFor="code" className="mt-7 block text-[0.8125rem] text-ink-2">
           Link or code
         </label>
-        <input id="code" placeholder="Paste it here" autoComplete="off" spellCheck={false} className={`mt-1.5 ${field}`} />
+        <input id="code" value={code} onChange={(event) => setCode(event.target.value)} disabled={pending} placeholder="Paste it here" autoComplete="off" spellCheck={false} className={`mt-1.5 ${field}`} />
+        <FieldError message={error} />
         <p className="mt-6 text-[0.8125rem] text-ink-2">On your other phone or laptop already?</p>
         <p className="mt-1 text-[0.875rem] text-ink-3">Open Settings there, then Use on another device.</p>
       </main>
       <Footer>
-        <Button className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Continue</Button>
-        <button type="button" className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">
-          I’m the admin and have a recovery code
-        </button>
+        <Button disabled={!code.trim() || pending} onClick={() => void join()} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? "Checking..." : "Continue"}</Button>
       </Footer>
-    </Shell>
-  );
-}
-
-const DEVICES = [
-  { icon: Smartphone, name: "This phone", when: "Using now", current: true },
-  { icon: Laptop, name: "Laptop", when: "Last used yesterday" },
-];
-
-/** Settings: a one-time link for your own other device, and the devices you are signed in on. */
-export function AnotherDevice() {
-  return (
-    <Shell back title="Your devices">
-      <main className="min-h-0 flex-1 overflow-y-auto px-5">
-        <section className="mt-4 rounded-2xl border border-line-strong bg-pane p-4">
-          <h2 className="text-[1rem] font-semibold tracking-[-0.01em] text-ink">Use on another device</h2>
-          <p className="mt-1 text-[0.875rem] text-ink-2">Open this link there. It works once, for 15 minutes.</p>
-          <p className="num mt-3 truncate rounded-xl border border-line bg-paper px-3.5 py-2.5 font-mono text-[0.8125rem] text-ink-2">
-            wegotchu.app/app/join#code=wgi_Qx81…
-          </p>
-          <div className="mt-3 flex gap-2">
-            <Button className="h-10 flex-1 rounded-full text-[0.875rem] active:opacity-85">Send to myself</Button>
-            <Button
-              variant="outline"
-              className="h-10 rounded-full border-line-strong bg-transparent px-4 text-[0.875rem] active:bg-raised"
-            >
-              <Copy className="size-4" strokeWidth={1.75} />
-              Copy
-            </Button>
-          </div>
-        </section>
-
-        <h2 className="mt-7 px-1 text-[0.8125rem] text-ink-3">Signed in on</h2>
-        <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-pane">
-          {DEVICES.map(({ icon: Icon, name, when, current }) => (
-            <li key={name} className="flex min-h-14 items-center gap-3 px-4 py-3">
-              <Icon className="size-[1.125rem] shrink-0 text-ink-2" strokeWidth={1.75} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[0.9375rem] text-ink">{name}</span>
-                <span className="block text-[0.8125rem] text-ink-3">{when}</span>
-              </span>
-              {!current && (
-                <button
-                  type="button"
-                  aria-label={`Sign out ${name}`}
-                  className="grid size-9 place-items-center rounded-full text-ink-3 hover:bg-raised hover:text-ink"
-                >
-                  <X className="size-4" strokeWidth={2} />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </main>
     </Shell>
   );
 }
