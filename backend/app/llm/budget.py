@@ -80,6 +80,8 @@ class DailyBudget:
         return {"used": used, "limit": self.limit, "resets_at": midnight.isoformat()}
 
     async def load(self) -> None:
+        if self._store is None:
+            return
         today = self._today()
         rows = await self._store.read(
             "MATCH (u:UsageDay {day: $day}) RETURN u.used AS used", {"day": today.isoformat()}
@@ -90,6 +92,8 @@ class DailyBudget:
             self._persisted = (today, used)
 
     async def persist(self) -> None:
+        if self._store is None:
+            return
         # One writer at a time, so an older count can never land after a newer one.
         async with self._persist_lock:
             with self._lock:

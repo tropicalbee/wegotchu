@@ -73,7 +73,10 @@ def test_time_only_run_without_reporter_rejected(tmp_path):
     async def scenario():
         async with running(tmp_path) as (app, _client):
             request = SimpleNamespace(
-                app=app, state=SimpleNamespace(member=SimpleNamespace(person_id=None))
+                app=app,
+                path_params={},
+                headers={},
+                state=SimpleNamespace(member=SimpleNamespace(person_id=None)),
             )
             with pytest.raises(HTTPException) as exc:
                 await start_run(RunBody(text="18:30"), request)

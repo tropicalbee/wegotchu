@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Header, HTTPException, Request
@@ -62,13 +63,54 @@ class AppState:
     limiter: RateLimiter = field(default_factory=RateLimiter)
     viz_tickets: VizTickets = field(default_factory=VizTickets)
     explorer: ExplorerGate = field(default_factory=ExplorerGate)
+    actors: list = field(default_factory=list)
+    sandbox: str | None = None
+    plan_decision_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    registry: Any = None
 
 
-def get_state(request: Request) -> AppState:
+SANDBOX_PREFIX = "wgd_"
+
+
+def inner_credential(credential: str) -> str:
+    """The sandbox's own token or ticket inside `wgd_<sandbox id>_<inner>` (ids are hex)."""
+    return credential.removeprefix(SANDBOX_PREFIX).partition("_")[2]
+
+
+def main_state(request: Request) -> AppState:
     state = getattr(request.app.state, "wegotchu", None)
     if state is None:
         raise HTTPException(status_code=503, detail="application is not started")
     return state
+
+
+def _credential(request: Request) -> str | None:
+    """The bearer value, or the viz ticket in the URL path (the one public sandbox transport)."""
+    ticket = request.path_params.get("ticket")
+    if isinstance(ticket, str):
+        return ticket
+    parts = request.headers.get("authorization", "").split()
+    if len(parts) == 2 and parts[0].lower() == "bearer":
+        return parts[1]
+    return None
+
+
+def get_state(request: Request) -> AppState:
+    """The main household, or the visitor's sandbox when the credential carries `wgd_`."""
+    main = main_state(request)
+    credential = _credential(request)
+    if credential is None or not credential.startswith(SANDBOX_PREFIX):
+        return main
+    sandboxes = getattr(request.app.state, "sandboxes", None)
+    state = sandboxes.resolve(credential, datetime.now(UTC)) if sandboxes is not None else None
+    if state is None:
+        raise HTTPException(status_code=401, detail="this demo has ended")
+    return state
+
+
+def deny_in_sandbox(request: Request) -> None:
+    if get_state(request).sandbox is not None:
+        raise HTTPException(status_code=403, detail="not available in the demo")
 
 
 def get_record(state: AppState, run_id: str) -> RunRecord:
@@ -90,9 +132,10 @@ async def current_member(
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        member = await state.auth.authenticate(parts[1])
+        token = inner_credential(parts[1]) if state.sandbox is not None else parts[1]
+        member = await state.auth.authenticate(token)
         request.state.member = member
-        request.state.token = parts[1]
+        request.state.token = token
         return member
     except Unauthenticated as exc:
         raise HTTPException(

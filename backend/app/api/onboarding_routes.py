@@ -1,5 +1,6 @@
 """Thin authenticated routes onto household onboarding."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -22,9 +23,11 @@ from ..config import (
 )
 from ..onboarding import OnboardingError
 from ..ratelimit import client_key
-from .deps import current_member, get_state
+from ..sandbox import SandboxError
+from .deps import current_member, deny_in_sandbox, get_state, main_state
 
 public_router = APIRouter()
+DEMO_CALENDAR = "demo-upload.ics"
 router = APIRouter(dependencies=[Depends(current_member)])
 
 
@@ -115,6 +118,10 @@ class RecoverBody(Body):
 
 
 def register_errors(app: FastAPI):
+    @app.exception_handler(SandboxError)
+    async def sandbox_error(_request, exc):
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
     @app.exception_handler(OnboardingError)
     async def error(_request, exc):
         return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
@@ -177,6 +184,7 @@ async def recover(body: RecoverBody, request: Request):
 
 @router.post("/me/device-link")
 async def device_link(request: Request):
+    deny_in_sandbox(request)
     state = get_state(request)
     person_id = request.state.member.person_id
     state.limiter.hit(
@@ -204,6 +212,7 @@ async def revoke_device(device_id: str, request: Request):
 
 @router.post("/me/recovery-code")
 async def rotate_recovery_code(request: Request):
+    deny_in_sandbox(request)
     if not request.state.member.admin:
         raise HTTPException(status_code=403, detail="admin required")
     code = await get_state(request).auth.issue_recovery_code(request.state.member.person_id)
@@ -334,3 +343,49 @@ async def guest(body: GuestBody, request: Request):
     )
     state.limiter.hit("guest", key, limit=GUEST_CALLS_PER_WINDOW, window_s=GUEST_WINDOW_S)
     return await state.onboarding.guest(body.name, key)
+
+
+@public_router.post("/demo/sandbox")
+async def demo_sandbox(request: Request):
+    # Always the main state: a stale sandbox credential on this request must not matter.
+    state = main_state(request)
+    sandboxes = getattr(request.app.state, "sandboxes", None)
+    if not state.settings.demo_sandbox or sandboxes is None:
+        raise HTTPException(status_code=404, detail="demos are disabled")
+    key = client_key(
+        request, trust_proxy=state.settings.trust_proxy, hops=state.settings.trust_proxy_hops
+    )
+    now = datetime.now(UTC)
+    _id, token, person_id = await sandboxes.create(key, now)
+    expires_at = now + timedelta(minutes=state.settings.demo_sandbox_ttl_min)
+    return {"token": token, "person_id": person_id, "expires_at": expires_at.isoformat()}
+
+
+@public_router.get("/demo/status")
+async def demo_status(request: Request):
+    state = main_state(request)
+    sandboxes = getattr(request.app.state, "sandboxes", None)
+    if not state.settings.demo_sandbox or sandboxes is None:
+        return {"enabled": False, "live": 0, "max": 0}
+    return {
+        "enabled": True,
+        "live": sandboxes.live(),
+        "max": state.settings.demo_sandbox_max,
+        "ai": sandboxes.new_demo_ai(),
+    }
+
+
+@public_router.get("/demo/calendar.ics")
+async def demo_calendar(request: Request):
+    state = main_state(request)
+    if not state.settings.demo_sandbox:
+        raise HTTPException(status_code=404, detail="demos are disabled")
+    key = client_key(
+        request, trust_proxy=state.settings.trust_proxy, hops=state.settings.trust_proxy_hops
+    )
+    state.limiter.hit("demo-calendar", key, limit=GUEST_CALLS_PER_WINDOW, window_s=GUEST_WINDOW_S)
+    try:
+        data = (request.app.state.seed_dir / DEMO_CALENDAR).read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail="no demo calendar") from None
+    return Response(content=data, media_type="text/calendar")

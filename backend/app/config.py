@@ -69,6 +69,8 @@ GUEST_WINDOW_S = 3600
 GUEST_TTL_HOURS = 24
 GUEST_RUNS_PER_HOUR = 10
 GUEST_RUN_WINDOW_S = 3600
+SANDBOX_IP_WINDOW_S = 3600
+SANDBOX_SWEEP_S = 60
 TOKEN_LIFETIME_DAYS = 90
 TOKEN_ABSOLUTE_DAYS = 365
 TOKEN_REFRESH_AFTER_HOURS = 24
@@ -127,6 +129,15 @@ class Settings(BaseSettings):
     trust_proxy: bool = False
     trust_proxy_hops: int = 1
     demo_guests: bool = False
+    demo_sandbox: bool = False
+    demo_sandbox_max: int = Field(20, ge=1)
+    demo_sandbox_ttl_min: int = Field(60, ge=1)
+    demo_sandbox_per_ip: int = Field(3, ge=1)
+    demo_sandbox_dir: Path | None = None
+    demo_live_ai: bool = False
+    demo_runs_per_sandbox: int = Field(5, ge=1)
+    demo_chats_per_sandbox: int = Field(20, ge=1)
+    demo_daily_live_calls: int = Field(400, ge=1)
     start_empty: bool = False
     allow_reset: bool = False
     enable_docs: bool = False

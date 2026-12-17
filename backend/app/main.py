@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -12,24 +13,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .api import calendar_routes, onboarding_routes
-from .api.deps import AppState
 from .api.routes import public_router, register_errors, router
-from .auth.tokens import AuthStore
 from .bodylimit import BodyLimit
-from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, Settings
+from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, SANDBOX_SWEEP_S, Settings
 from .embed.embedder import get_embedder
-from .gcal import GoogleCalendar
-from .graph.actor import StoreActor
-from .graph.household import build_household
-from .graph.private import PrivateRegistry, PrivateStore
-from .graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema, initialize_auth
-from .graph.vault import KeyRing
 from .ingest.seed import load_seed
-from .ingest.sources import CalendarSources, calendar_sync_loop
-from .llm.budget import DailyBudget
-from .onboarding import Onboarding
-from .planning.provenance import mark_interrupted_runs
+from .ingest.sources import calendar_sync_loop
+from .openstate import close_household, open_household
 from .planning.reminders import plan_reminder_loop
+from .sandbox import Sandboxes
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
@@ -54,8 +46,8 @@ class OAuthAccessFilter(logging.Filter):
                     target = "/query/viz/[redacted]"
                 elif re.fullmatch(r"/calendar/[^/?]+\.ics", decoded.split("?", 1)[0]):
                     target = "/calendar/[redacted].ics"
-                elif re.search(r"wg[ctsir]_[A-Za-z0-9_-]+", target) or re.search(
-                    r"wg[ctsir]_[A-Za-z0-9_-]+", decoded
+                elif re.search(r"wg[ctsird]_[A-Za-z0-9_-]+", target) or re.search(
+                    r"wg[ctsird]_[A-Za-z0-9_-]+", decoded
                 ):
                     # Encoded credentials cannot safely be replaced by writing the
                     # decoded path: it may also contain encoded line breaks.
@@ -99,13 +91,23 @@ class SecurityHeaders:
                 ]
                 if self.hsts:
                     headers.append((b"strict-transport-security", b"max-age=15552000"))
-                if scope.get("path", "").startswith(("/me", "/auth", "/runs")):
+                if scope.get("path", "").startswith(("/me", "/auth", "/runs", "/demo")):
                     headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                     headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
 
         await self.app(scope, receive, protected)
+
+
+async def sandbox_sweep_loop(sandboxes: Sandboxes) -> None:
+    """Expire demos and clear crash leftovers; the first pass runs at once."""
+    while True:
+        try:
+            await sandboxes.sweep(datetime.now(UTC))
+        except Exception:
+            log.exception("sweeping the demo sandboxes failed")
+        await asyncio.sleep(SANDBOX_SWEEP_S)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -122,104 +124,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         seed = load_seed(seed_dir)
         embedder = get_embedder(settings)
-        household_path = data_dir / "household"
-        fresh = not household_path.exists()
-        actors: list[StoreActor] = []
-        private: dict[str, PrivateStore] = {}
-        keys = KeyRing(settings.resolved_keys_dir(data_dir))
-        registry = PrivateRegistry(data_dir, keys, private)
+        state = await open_household(
+            data_dir,
+            settings,
+            seed,
+            seed_dir,
+            embedder,
+            imports_dir=_resolve(settings.imports_dir),
+        )
         try:
-            household = StoreActor(household_path)
-            actors.append(household)
-            await household.start()
-            if fresh:
-                if settings.start_empty:
-                    await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
-                else:
-                    await build_household(household, seed, seed_dir, embedder, keys=keys)
-            else:
-                await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
-            auth_actor = StoreActor(data_dir / "auth")
-            actors.append(auth_actor)
-            await auth_actor.start()
-            await initialize_auth(auth_actor)
-            people = await household.read("MATCH (p:Person {has_agent: true}) RETURN p.id AS id")
-            for person in people:
-                person_id = person["id"]
-                path = data_dir / "private" / person_id
-                if fresh and not settings.start_empty:
-                    await registry.open(person_id, build=seed.private[person_id])
-                elif path.exists():
-                    await registry.open(person_id)
-            state = AppState(
-                settings=settings,
-                household=household,
-                private=private,
-                embedder=embedder,
-                auth=AuthStore(auth_actor, household),
-                auth_actor=auth_actor,
-            )
-            state.onboarding = Onboarding(household, state.auth, registry, keys, data_dir)
-            state.onboarding.demo_guests = settings.demo_guests
-            await state.onboarding.load()
-            state.budget = DailyBudget(
-                auth_actor, settings.llm_daily_calls, state.onboarding.household_zone
-            )
-            await state.budget.load()
             if (await state.onboarding.status())["state"] == "empty":
                 print(
                     "wegotchu setup link: "
                     + await state.onboarding.issue_setup_link(settings.public_app_url)
                 )
-            await mark_interrupted_runs(household)
-            state.google = GoogleCalendar(settings, state.auth, household, keys)
-            app.state.plan_decision_lock = asyncio.Lock()
-            state.sources = CalendarSources(
-                household,
-                state.auth,
-                state.onboarding,
-                embedder,
-                keys,
-                _resolve(settings.imports_dir),
-                app.state.plan_decision_lock,
-                lambda: any(not record.finished for record in state.runs.values()),
-            )
-            state.sources.limiter = state.limiter
+            app.state.plan_decision_lock = state.plan_decision_lock
             # The hourly sync runs for the app's life, so it stays out of `state.tasks`, which
             # holds one-off work (Google sync after apply) that callers may wait to finish.
             app.state.calendar_sync = asyncio.create_task(calendar_sync_loop(state.sources))
             app.state.plan_reminders = asyncio.create_task(plan_reminder_loop(state))
             app.state.wegotchu = state
             app.state.seed_dir = seed_dir
+            app.state.sandboxes = None
+            if settings.demo_sandbox:
+                root = (
+                    _resolve(settings.demo_sandbox_dir)
+                    if settings.demo_sandbox_dir is not None
+                    else data_dir.parent / "demo-sandboxes"
+                )
+                app.state.sandboxes = Sandboxes(settings, seed, seed_dir, embedder, root)
+                app.state.sandbox_sweep = asyncio.create_task(
+                    sandbox_sweep_loop(app.state.sandboxes)
+                )
             yield
         finally:
-            state = getattr(app.state, "wegotchu", None)
-            if state is not None:
-                loops = [
-                    task
-                    for task in (
-                        getattr(app.state, "calendar_sync", None),
-                        getattr(app.state, "plan_reminders", None),
-                    )
-                    if task
-                ]
-                running = [*state.tasks, *loops]
-                for task in running:
-                    task.cancel()
-                await asyncio.gather(*running, return_exceptions=True)
-                if state.budget is not None:
-                    try:
-                        await state.budget.persist()
-                    except Exception:
-                        log.exception("saving today's AI usage failed")
-                await state.google.close()
-            await registry.close_all()
-            for actor in actors:
+            sweeper = getattr(app.state, "sandbox_sweep", None)
+            if sweeper is not None:
+                sweeper.cancel()
+                await asyncio.gather(sweeper, return_exceptions=True)
+            sandboxes = getattr(app.state, "sandboxes", None)
+            if sandboxes is not None:
                 try:
-                    await actor.flush()
-                finally:
-                    await actor.close()
-            app.state.wegotchu = None
+                    await sandboxes.close_all()
+                except Exception:
+                    log.exception("closing the demo sandboxes failed")
+            app.state.sandboxes = None
+            loops = [
+                task
+                for task in (
+                    getattr(app.state, "calendar_sync", None),
+                    getattr(app.state, "plan_reminders", None),
+                )
+                if task
+            ]
+            try:
+                await close_household(state, loops)
+            finally:
+                app.state.wegotchu = None
 
     app = FastAPI(
         title="wegotchu",

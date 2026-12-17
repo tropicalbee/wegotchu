@@ -210,7 +210,7 @@ def test_running_and_failed_runs_remain_in_thread(tmp_path, monkeypatch):
 
 
 def test_existing_store_gets_thread_schema_idempotently(tmp_path, monkeypatch):
-    from backend.app import main
+    from backend.app import openstate
     from backend.app.graph import household
     from backend.app.graph.schema import HOUSEHOLD_CONSTRAINTS
 
@@ -219,7 +219,7 @@ def test_existing_store_gets_thread_schema_idempotently(tmp_path, monkeypatch):
             statement for statement in HOUSEHOLD_CONSTRAINTS if "ChatMessage" not in statement
         ]
         with monkeypatch.context() as legacy:
-            legacy.setattr(main, "HOUSEHOLD_CONSTRAINTS", old_schema)
+            legacy.setattr(openstate, "HOUSEHOLD_CONSTRAINTS", old_schema)
             legacy.setattr(household, "HOUSEHOLD_CONSTRAINTS", old_schema)
             async with running(tmp_path):
                 pass

@@ -108,8 +108,17 @@ from ..planning.provenance import reported_by as reporter_context
 from ..planning.provenance import retry_of as retry_context
 from ..planning.score import cover_counts, ledger_load
 from ..ratelimit import RateLimited, client_key
+from ..sandbox import QuotaSpent, choose_ai
 from ..thread import plan_card, post_message, timeline
-from .deps import AppState, RunRecord, current_member, get_state
+from .deps import (
+    SANDBOX_PREFIX,
+    AppState,
+    RunRecord,
+    current_member,
+    deny_in_sandbox,
+    get_state,
+    inner_credential,
+)
 from .sse import stream_response
 
 log = logging.getLogger(__name__)
@@ -212,13 +221,7 @@ def _running(state: AppState) -> bool:
 
 def _plan_decision_lock(request: Request) -> asyncio.Lock:
     """Serialize apply and overrule across their read checks and write transaction."""
-    lock = getattr(request.app.state, "plan_decision_lock", None)
-    if lock is None:
-        lock = asyncio.Lock()
-        request.app.state.plan_decision_lock = lock
-    # A re-run started by the system, not by a request, needs the same lock.
-    get_state(request).plan_decision_lock = lock
-    return lock
+    return get_state(request).plan_decision_lock
 
 
 def _rerun_hooks(state: AppState) -> RerunHooks:
@@ -298,11 +301,23 @@ def _call_log(state: AppState) -> CallLog:
 
 
 def _require_budget(state: AppState) -> None:
-    if state.budget is None:
+    # A demo whose live allowance is gone falls back to the practice model instead (choose_ai).
+    if state.budget is None or state.sandbox is not None:
         return
     try:
         state.budget.ensure_available()
     except DailyBudgetSpent as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
+
+
+def _spend_quota(state: AppState, kind: str) -> None:
+    """Charge a demo's run or chat allowance; the main household has none."""
+    quota = getattr(state, "quota", None)
+    if quota is None:
+        return
+    try:
+        quota.spend_run() if kind == "run" else quota.spend_chat()
+    except QuotaSpent as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from None
 
 
@@ -382,6 +397,7 @@ async def me(request: Request):
 
 @router.post("/me/calendar-feed", status_code=201)
 async def create_calendar_feed(request: Request):
+    deny_in_sandbox(request)
     state = get_state(request)
     token = await state.auth.create_feed(request.state.member.person_id)
     url = f"{state.settings.public_base_url.rstrip('/')}/calendar/{token}.ics"
@@ -432,6 +448,7 @@ def _google(request: Request):
 
 @router.get("/google/connect")
 async def google_connect(request: Request):
+    deny_in_sandbox(request)
     return {"auth_url": await _google(request).connect(request.state.member.person_id)}
 
 
@@ -511,6 +528,7 @@ async def auth_logout(request: Request):
 
 @router.post("/household/invites")
 async def create_invite(body: InviteBody, request: Request):
+    deny_in_sandbox(request)
     if not request.state.member.admin:
         raise HTTPException(status_code=403, detail="admin required")
     if await get_state(request).auth.has_live_token(body.person_id):
@@ -569,6 +587,7 @@ async def rebuild(state: AppState, seed_dir, *, empty: bool) -> list[str]:
 
 @router.post("/household/reset")
 async def reset(request: Request, empty: int = 0):
+    deny_in_sandbox(request)
     state = get_state(request)
     if not request.state.member.admin:
         raise HTTPException(status_code=403, detail="admin required")
@@ -1025,6 +1044,7 @@ async def _execute(
     retry_of: str | None = None,
     excluded: dict[str, set[str]] | None = None,
     overrule_reasons: dict[str, str] | None = None,
+    ai: str | None = None,
 ) -> None:
     reporter_token = reporter_context.set(reported_by)
     retry_token = retry_context.set(retry_of)
@@ -1034,6 +1054,8 @@ async def _execute(
         # Everything a run does, so one deadline bounds all of it.
         status = "ok"
         baseline_task = None
+        if ai is not None:
+            await record.publish("start", {"run_id": record.run_id, "ai": ai})
         if mode in ("baseline", "both"):
             baseline_task = asyncio.create_task(_run_baseline(state, record, text, llm_factory))
             baseline_tasks.append(baseline_task)
@@ -1138,14 +1160,14 @@ async def _execute(
 @router.post("/runs", status_code=202)
 async def start_run(body: RunBody, request: Request):
     state = get_state(request)
-    settings = state.settings
     _require_budget(state)
     _guest_run_quota(request)
     if _running(state):
         raise HTTPException(status_code=409, detail="a run is already in progress")
+    run_settings, ai = choose_ai(state)
 
     def llm_factory(log_):
-        return get_llm(settings, log_)
+        return get_llm(run_settings, log_)
 
     try:
         llm_factory(CallLog(0))
@@ -1178,6 +1200,7 @@ async def start_run(body: RunBody, request: Request):
     except NoMatch as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     _run_quota(request)
+    _spend_quota(state, "run")
     record = RunRecord(run_id=uuid4().hex)
     _thread_metadata(record, body.text, request.state.member.person_id, body.mode)
     state.runs[record.run_id] = record
@@ -1188,11 +1211,19 @@ async def start_run(body: RunBody, request: Request):
     except Exception:
         log.exception("run notification failed")
     task = asyncio.create_task(
-        _execute(state, record, body.text, body.mode, llm_factory, request.state.member.person_id)
+        _execute(
+            state,
+            record,
+            body.text,
+            body.mode,
+            llm_factory,
+            request.state.member.person_id,
+            ai=ai,
+        )
     )
     state.tasks.add(task)
     task.add_done_callback(state.tasks.discard)
-    return {"run_id": record.run_id}
+    return {"run_id": record.run_id} if ai is None else {"run_id": record.run_id, "ai": ai}
 
 
 @router.post("/chat")
@@ -1201,8 +1232,10 @@ async def chat(body: ChatBody, request: Request):
     person = request.state.member.person_id
     _guest_run_quota(request)
     state.limiter.hit("chat", person, limit=CHAT_CALLS_PER_MINUTE, window_s=CHAT_WINDOW_S)
+    _spend_quota(state, "chat")
+    chat_settings, _ai = choose_ai(state)
     try:
-        llm = get_llm(state.settings, _call_log(state))
+        llm = get_llm(chat_settings, _call_log(state))
     except (MissingApiKey, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     try:
@@ -1297,16 +1330,17 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
         )
         if applied or _running(state):
             raise OverruleError(409, "run is in progress or already applied")
-        settings = state.settings
+        run_settings, ai = choose_ai(state)
 
         def llm_factory(log_):
-            return get_llm(settings, log_)
+            return get_llm(run_settings, log_)
 
         try:
             llm_factory(CallLog(0))
         except (MissingApiKey, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         _run_quota(request)
+        _spend_quota(state, "run")
         # Reserve before the transaction yields, so another start/overrule cannot race it.
         record = RunRecord(run_id=uuid4().hex)
         _thread_metadata(record, target.text, target.reported_by, "graph")
@@ -1335,11 +1369,12 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
             target.reported_by,
             {target.person_id: {target.commitment_id}},
             run_id,
+            ai=ai,
         )
     )
     state.tasks.add(task)
     task.add_done_callback(state.tasks.discard)
-    return {"run_id": record.run_id}
+    return {"run_id": record.run_id} if ai is None else {"run_id": record.run_id, "ai": ai}
 
 
 @router.get("/runs/{run_id}/stream")
@@ -1756,6 +1791,8 @@ async def query_viz_ticket(body: QueryBody, request: Request):
     except LimitRequired as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     ticket = state.viz_tickets.issue(body.cypher)
+    if state.sandbox is not None:
+        ticket = f"{SANDBOX_PREFIX}{state.sandbox}_{ticket}"
     return {"url": f"{state.settings.public_base_url.rstrip('/')}/query/viz/{ticket}"}
 
 
@@ -1764,7 +1801,7 @@ async def query_viz(ticket: str, request: Request):
     """The drawing of one query, for an iframe on the frontend origin. The ticket is the auth."""
     _client_limit(request, "viz", QUERY_CALLS_PER_MINUTE, QUERY_WINDOW_S)
     state = get_state(request)
-    cypher = state.viz_tickets.redeem(ticket)
+    cypher = state.viz_tickets.redeem(inner_credential(ticket) if state.sandbox else ticket)
     if cypher is None:
         raise HTTPException(status_code=404, detail="not found")
     status, page = 200, ""

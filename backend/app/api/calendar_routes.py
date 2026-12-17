@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from ..ingest.sources import SourceError
-from .deps import current_member, get_state
+from .deps import current_member, deny_in_sandbox, get_state
 
 router = APIRouter(dependencies=[Depends(current_member)])
 
@@ -26,6 +26,7 @@ async def _body(request):
 
 @router.put("/me/calendar-link")
 async def connect(request: Request):
+    deny_in_sandbox(request)
     body = await _body(request)
     try:
         parsed = CalendarLinkBody.model_validate(body)
@@ -47,6 +48,7 @@ async def disconnect(request: Request):
 
 @router.post("/me/calendar-link/sync")
 async def sync(request: Request):
+    deny_in_sandbox(request)
     return await get_state(request).sources.sync_link(request.state.member.person_id)
 
 
