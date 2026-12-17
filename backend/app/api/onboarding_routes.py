@@ -13,10 +13,12 @@ from ..config import (
     DEVICE_LINK_WINDOW_S,
     GUEST_CALLS_PER_WINDOW,
     GUEST_WINDOW_S,
-    JOIN_CALLS_PER_WINDOW,
-    JOIN_WINDOW_S,
+    RECOVER_CALLS_PER_WINDOW,
+    RECOVER_WINDOW_S,
     SETUP_CALLS_PER_WINDOW,
     SETUP_WINDOW_S,
+    STATUS_CALLS_PER_WINDOW,
+    STATUS_WINDOW_S,
 )
 from ..onboarding import OnboardingError
 from ..ratelimit import client_key
@@ -145,7 +147,7 @@ async def auth_status(request: Request):
     key = client_key(
         request, trust_proxy=state.settings.trust_proxy, hops=state.settings.trust_proxy_hops
     )
-    state.limiter.hit("join", key, limit=JOIN_CALLS_PER_WINDOW, window_s=JOIN_WINDOW_S)
+    state.limiter.hit("status", key, limit=STATUS_CALLS_PER_WINDOW, window_s=STATUS_WINDOW_S)
     return {"household_ready": (await state.onboarding.status())["state"] == "ready"}
 
 
@@ -155,7 +157,7 @@ async def recover(body: RecoverBody, request: Request):
     key = client_key(
         request, trust_proxy=state.settings.trust_proxy, hops=state.settings.trust_proxy_hops
     )
-    state.limiter.hit("join", key, limit=JOIN_CALLS_PER_WINDOW, window_s=JOIN_WINDOW_S)
+    state.limiter.hit("recover", key, limit=RECOVER_CALLS_PER_WINDOW, window_s=RECOVER_WINDOW_S)
     try:
         member, token, recovery_code = await state.auth.recover(body.recovery_code)
     except InvalidRecovery as exc:

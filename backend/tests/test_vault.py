@@ -36,6 +36,7 @@ def seed_secrets(seed):
 
 def test_round_trip_and_fresh_nonce(tmp_path):
     keys = KeyRing(tmp_path / "keys")
+    keys.ensure_key("ellie")
     a, b = keys.seal("ellie", "clinic offered 16:30"), keys.seal("ellie", "clinic offered 16:30")
     assert a.startswith("wgs1:") and a != b
     assert keys.unseal("ellie", a) == keys.unseal("ellie", b) == "clinic offered 16:30"
@@ -43,6 +44,8 @@ def test_round_trip_and_fresh_nonce(tmp_path):
 
 def test_isolation_between_people(tmp_path):
     keys = KeyRing(tmp_path / "keys")
+    keys.ensure_key("ellie")
+    keys.ensure_key("emma")
     token = keys.seal("ellie", "secret")
     keys.seal("emma", "other")
     with pytest.raises(SealError):
@@ -51,6 +54,7 @@ def test_isolation_between_people(tmp_path):
 
 def test_tamper_and_unprefixed_values_are_rejected(tmp_path):
     keys = KeyRing(tmp_path / "keys")
+    keys.ensure_key("ellie")
     token = keys.seal("ellie", "secret")
     mid = len(token) // 2
     flipped = token[:mid] + ("A" if token[mid] != "A" else "B") + token[mid + 1 :]
@@ -80,6 +84,7 @@ def test_missing_key_and_bad_person_ids(tmp_path):
 async def build_all(tmp_path, seed):
     keys = KeyRing(tmp_path / "keys")
     for person_id, data in seed.private.items():
+        keys.ensure_key(person_id)
         actor = StoreActor(tmp_path / "private" / person_id)
         try:
             await actor.start()
@@ -151,6 +156,7 @@ def test_read_seam_unseals_but_bare_actor_shows_ciphertext(tmp_path, seed_dir):
 
     async def scenario():
         keys = KeyRing(tmp_path / "keys")
+        keys.ensure_key("ellie")
         actor = StoreActor(tmp_path / "ellie")
         try:
             await actor.start()
@@ -180,7 +186,7 @@ def test_startup_without_key_names_person_and_fix(tmp_path):
         with pytest.raises(RuntimeError) as info:
             async with app.router.lifespan_context(app):
                 pass
-        assert "ellie" in str(info.value) and "python tasks.py reset" in str(info.value)
+        assert "ellie" in str(info.value) and "python tasks.py demo" in str(info.value)
 
     asyncio.run(scenario())
 

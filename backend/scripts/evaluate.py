@@ -44,6 +44,7 @@ async def evaluate_scenario(text, directory, settings):
                 actor = StoreActor(directory / "private" / person.id)
                 actors.append(actor)
                 await actor.start()
+                keys.ensure_key(person.id)
                 store = PrivateStore(actor, person.id, keys)
                 await build_private(store, seed.private[person.id])
                 private[person.id] = store

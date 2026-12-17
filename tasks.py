@@ -200,7 +200,7 @@ async def demo_links(directory: Path) -> list[str]:
                 )
             for person_id in missing_keys:
                 private_seed = seed.private[person_id]
-                keys.seal(person_id, "")
+                keys.ensure_key(person_id)
                 store = await registry.open(person_id)
                 statements = []
                 for item in private_seed.constraints:
@@ -294,6 +294,11 @@ async def prepare_serve(settings) -> None:
         pass
 
 
+def serve_kwargs(settings) -> dict:
+    """Bind address and port; proxy headers stay off so the app reads the forwarded client itself."""
+    return {"host": settings.bind_host, "port": settings.port, "proxy_headers": False}
+
+
 def serve() -> None:
     import uvicorn
 
@@ -302,12 +307,7 @@ def serve() -> None:
 
     settings = Settings()
     asyncio.run(prepare_serve(settings))
-    uvicorn.run(
-        create_app(settings),
-        host="0.0.0.0",
-        port=settings.port,
-        proxy_headers=False,
-    )
+    uvicorn.run(create_app(settings), **serve_kwargs(settings))
 
 
 def main() -> None:

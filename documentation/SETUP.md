@@ -77,9 +77,20 @@ cp .env.example .env              # macOS / Linux (bash)
 | `PUBLIC_BASE_URL`, `FRONTEND_URL`, `PUBLIC_APP_URL` | localhost addresses | used for links, Google redirects and CORS |
 | `CORS_ORIGINS` | `["http://localhost:5173"]` | allowed web origins |
 | `TRUST_PROXY`, `TRUST_PROXY_HOPS` | `false`, `1` | trust rightmost `X-Forwarded-For` hops behind a proxy |
+| `BIND_HOST` | `0.0.0.0` | address the server listens on; `127.0.0.1` when a proxy on the same machine fronts it |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | empty | optional Google Calendar sync |
 
 Keys stay in `.env`. Don't paste them into issues, logs or commits.
+
+### Behind a proxy or tunnel
+
+With `TRUST_PROXY=false` the app sees only the address of the proxy, so every visitor shares one rate-limit key and a few wrong invite codes lock everyone out. Behind a proxy or tunnel, set `TRUST_PROXY=true` and set `TRUST_PROXY_HOPS` to the number of proxies you run: 1 for Caddy, `tailscale serve` or cloudflared. Never expose the app's port directly while `TRUST_PROXY=true`, because then anyone can forge the forwarded address.
+
+### HTTPS for a home server
+
+The app speaks plain http. On a home network, bearer tokens and invite codes cross the LAN unencrypted, so for phones put a TLS proxy in front and set `PUBLIC_BASE_URL` to the https address. Caddy (`reverse_proxy localhost:8000`), `tailscale serve` or a cloudflared tunnel can do this. Then set `BIND_HOST=127.0.0.1`, `TRUST_PROXY=true` and `TRUST_PROXY_HOPS=1`. When `PUBLIC_BASE_URL` starts with `https://`, the app also sends a `Strict-Transport-Security` header. The repo's tests don't cover this setup, since nothing in them starts a proxy.
+
+Signed-in devices stay signed in for 90 days after their last use, and never longer than 365 days from the day they joined. After that the member signs in again with a device link or, for an admin, the recovery code.
 
 ## Mock mode
 

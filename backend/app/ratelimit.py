@@ -24,18 +24,27 @@ class RateLimiter:
             raise ValueError("limit and window must be positive")
         now = self.clock()
         keys = self._buckets.setdefault(bucket, OrderedDict())
-        for old_key, stamps in list(keys.items()):
+        # Each bucket is ordered by the key's last successful hit, so the keys whose newest
+        # stamp has left the window are exactly a prefix. Expiry uses this call's window;
+        # every caller uses one window per bucket, so that matches a per-key window.
+        while keys:
+            front = next(iter(keys))
+            if keys[front][-1] > now - window_s:
+                break
+            del keys[front]
+        stamps = keys.get(key)
+        if stamps is not None:
             while stamps and stamps[0] <= now - window_s:
                 stamps.popleft()
             if not stamps:
-                keys.pop(old_key)
-        stamps = keys.get(key)
-        if stamps is not None and len(stamps) >= limit:
-            raise RateLimited(max(0.0, stamps[0] + window_s - now))
+                # Every stamp has expired under this call's window: the key is new again.
+                del keys[key]
+                stamps = None
+            elif len(stamps) >= limit:
+                raise RateLimited(max(0.0, stamps[0] + window_s - now))
         if stamps is None:
             if len(keys) >= self.max_keys:
-                oldest = min(keys, key=lambda item: keys[item][-1])
-                keys.pop(oldest)
+                keys.popitem(last=False)
             stamps = keys[key] = deque(maxlen=limit)
         stamps.append(now)
         keys.move_to_end(key)

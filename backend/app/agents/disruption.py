@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 SEARCH_ALL = """
 MATCH (c:Commitment)
 SEARCH c IN (VECTOR INDEX commitment_title FOR $q LIMIT 50) SCORE AS score
-MATCH (c)-[:AT]->(l:Location)
+OPTIONAL MATCH (c)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
        c.start AS start, c.end AS end, p.name AS person, l.name AS location, score
@@ -27,7 +27,7 @@ ORDER BY score DESC
 SEARCH_OWNER = """
 MATCH (c:Commitment)
 SEARCH c IN (VECTOR INDEX commitment_title FOR $q WHERE c.owner_id = $owner LIMIT 50) SCORE AS score
-MATCH (c)-[:AT]->(l:Location)
+OPTIONAL MATCH (c)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
        c.start AS start, c.end AS end, p.name AS person, l.name AS location, score
@@ -35,7 +35,8 @@ ORDER BY score DESC
 """
 
 DAY_TITLES = """
-MATCH (c:Commitment)-[:AT]->(l:Location)
+MATCH (c:Commitment)
+OPTIONAL MATCH (c)-[:AT]->(l:Location)
 MATCH (p:Person {id: c.owner_id})
 WHERE $owner IS NULL OR c.owner_id = $owner
 RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
@@ -221,7 +222,7 @@ async def match_disruption(
     start, end = _datetime(hit["start"]), _datetime(hit["end"])
     user = (
         f"Disruption: {text}\nCommitment: {hit['title']}\nPerson: {hit['person']}\n"
-        f"Location: {hit['location']}\nStart: {start.isoformat()}\nEnd: {end.isoformat()}"
+        f"Location: {hit['location'] or 'no place set'}\nStart: {start.isoformat()}\nEnd: {end.isoformat()}"
     )
     result = await llm.complete_json(
         purpose="parse_disruption",

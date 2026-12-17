@@ -23,6 +23,10 @@ type ApiOptions = {
   onUnauthorized?: () => void;
 };
 const TOKEN_KEY = "wegotchu.token";
+// A 401 from these means "wrong code", not "your session ended".
+const UNAUTHENTICATED_PATHS = new Set(["/auth/join", "/auth/recover", "/setup", "/demo/guest"]);
+// Safari and older Android WebView can cancel a save whose blob URL is revoked at once.
+const DOWNLOAD_REVOKE_DELAY_MS = 30_000;
 
 function browserStorage(): TokenStorage | null {
   try {
@@ -77,9 +81,9 @@ export function createApi(options: ApiOptions = {}) {
     }
   }
 
-  async function checked(response: Response): Promise<Response> {
+  async function checked(response: Response, path: string): Promise<Response> {
     if (response.ok) return response;
-    if (response.status === 401) {
+    if (response.status === 401 && !UNAUTHENTICATED_PATHS.has(path.split("?")[0])) {
       storeToken(null);
       memorySession = null;
       try { storage?.removeItem("wegotchu.session"); } catch { /* Storage may be blocked. */ }
@@ -104,7 +108,7 @@ export function createApi(options: ApiOptions = {}) {
     const headers = new Headers(init.headers);
     const bearer = token();
     if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
-    return checked(await requestFetch(`${baseUrl}${path}`, { ...init, headers }));
+    return checked(await requestFetch(`${baseUrl}${path}`, { ...init, headers }), path);
   }
 
   async function get<T>(path: string): Promise<T> {
@@ -174,9 +178,11 @@ export function createApi(options: ApiOptions = {}) {
     anchor.download = (suggested ?? path.split("?")[0].split("/").pop() ?? "calendar.ics").split(/[\\/]/).pop() || "calendar.ics";
     try {
       anchor.click();
-    } finally {
+    } catch (error) {
       URL.revokeObjectURL(url);
+      throw error;
     }
+    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_REVOKE_DELAY_MS);
   }
 
   async function stream(path: string, onEvent: (event: ServerEvent) => void, signal: AbortSignal): Promise<void> {

@@ -25,6 +25,15 @@ async def link_comparison(household, graph_id: str, baseline_id: str) -> None:
     )
 
 
+async def mark_interrupted_runs(household) -> int:
+    """After a restart, mark graph runs still marked running as interrupted; return how many."""
+    match = "MATCH (r:Run {mode: 'graph', status: 'running'}) "
+    count = (await household.read(match + "RETURN count(r) AS n"))[0]["n"]
+    if count:
+        await household.write(match + "SET r.status = 'interrupted'")
+    return count
+
+
 def _id():
     return uuid4().hex
 
@@ -41,6 +50,7 @@ async def write_run(
     model,
     originals=None,
     trigger_version=None,
+    status: str | None = None,
 ):
     """Persist a run.
 
@@ -55,7 +65,7 @@ async def write_run(
         (
             (
                 "CREATE (d:Disruption {id: $disruption_id, text: $text, reported_by: $reported_by, created_at: datetime($now)}) "
-                "CREATE (r:Run {id: $run_id, mode: $mode, started_at: datetime($now), llm_provider: $provider, llm_model: $model}) "
+                "CREATE (r:Run {id: $run_id, mode: $mode, started_at: datetime($now), llm_provider: $provider, llm_model: $model, status: $status}) "
                 "CREATE (r)-[:TRIGGERED_BY]->(d) "
                 "WITH d MATCH (c:Commitment {id: $commitment_id}) "
                 "CREATE (d)-[:AFFECTS {kind: $kind, new_start: $new_start, new_end: $new_end, version: coalesce($trigger_version, c.version)}]->(c)"
@@ -67,6 +77,7 @@ async def write_run(
                 "now": now,
                 "run_id": result.run_id,
                 "mode": result.mode,
+                "status": status,
                 "provider": provider,
                 "model": model,
                 "commitment_id": result.match.commitment_id,
@@ -211,7 +222,9 @@ async def _reassign_title(household, plan_id: str, person_id: str) -> str | None
     """Title of the commitment a plan hands to this person, if any."""
     rows = await household.read(
         "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(ch:Change {kind: 'reassign'}) "
-        "MATCH (c:Commitment {id: ch.commitment_id}) "
+        "OPTIONAL MATCH (live:Commitment {id: ch.commitment_id}) "
+        "OPTIONAL MATCH (gone:RemovedCommitment {id: ch.commitment_id}) "
+        "WITH ch, coalesce(live, gone) AS c WHERE c IS NOT NULL "
         "RETURN c.title AS title, ch.to_value AS to_value",
         {"id": plan_id},
     )

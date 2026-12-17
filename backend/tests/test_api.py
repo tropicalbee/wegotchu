@@ -115,12 +115,17 @@ def test_concurrent_requests_do_not_break_actors(tmp_path):
             calls = []
             for i in range(5):
                 calls.append(client.get("/household/graph"))
-                calls.append(
-                    client.post(
-                        "/query",
-                        json={"cypher": f"MATCH (p:Person) RETURN p.id AS id, {i} AS i LIMIT 10"},
+                # One explorer query (background lane; one slot per member) and four
+                # ordinary household reads (normal lane).
+                if i == 0:
+                    calls.append(
+                        client.post(
+                            "/query",
+                            json={"cypher": "MATCH (p:Person) RETURN p.id AS id LIMIT 10"},
+                        )
                     )
-                )
+                else:
+                    calls.append(client.get("/ledger"))
             responses = await asyncio.gather(*calls)
             assert [r.status_code for r in responses] == [200] * 10
 

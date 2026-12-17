@@ -14,7 +14,7 @@ from .coordinator import RunContext
 from .disruption import match_disruption
 
 DAY_ROWS = (
-    "MATCH (c:Commitment)-[:AT]->(l:Location) MATCH (p:Person {id: c.owner_id}) "
+    "MATCH (c:Commitment) OPTIONAL MATCH (c)-[:AT]->(l:Location) MATCH (p:Person {id: c.owner_id}) "
     "RETURN c.id AS id, c.title AS title, c.start AS start, c.end AS end, "
     "c.visibility AS visibility, p.id AS person_id, p.name AS person, l.name AS location"
 )
@@ -59,8 +59,9 @@ def flat_calendar_text(rows: list[dict], *, person_order: dict[str, int] | None 
         if row.get("visibility") == "busy_only":
             lines.append(f"{span}  {row['person']}  Busy  [id={row.get('id', '')}]")
         else:
+            place = f"@{row['location']}" if row["location"] else "no place set"
             lines.append(
-                f"{span}  {row['person']}  {row['title']}  @{row['location']}  [id={row.get('id', '')}]"
+                f"{span}  {row['person']}  {row['title']}  {place}  [id={row.get('id', '')}]"
             )
     return "\n".join(lines)
 

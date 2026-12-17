@@ -181,9 +181,9 @@ async def seeded_context(household_store, seed_dir, tmp_path, llm_factory, max_c
     private = {}
     try:
         for person_id, data in load_seed(seed_dir).private.items():
-            store = PrivateStore(
-                StoreActor(tmp_path / "private" / person_id), person_id, KeyRing(tmp_path / "keys")
-            )
+            keys = KeyRing(tmp_path / "keys")
+            keys.ensure_key(person_id)
+            store = PrivateStore(StoreActor(tmp_path / "private" / person_id), person_id, keys)
             await store.start()
             private[person_id] = store
             await build_private(store, data)

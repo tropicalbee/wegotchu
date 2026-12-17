@@ -274,7 +274,7 @@ def test_dependent_care_edges_and_slug_collisions(tmp_path):
             )
             assert {("alice", "casey"), ("sam", "casey")} <= {(r["a"], r["b"]) for r in edges}
             # Orphaned keys are not reused for a new person of the same name.
-            app.state.wegotchu.onboarding.keys.seal("jordan", "old")
+            app.state.wegotchu.onboarding.keys.ensure_key("jordan")
             orphan = await add_adult(client, "Jordan")
             assert orphan["person"]["id"] == "jordan-2"
 

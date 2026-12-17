@@ -19,7 +19,7 @@ from openai import (
 )
 from pydantic import BaseModel, ValidationError
 
-from ..config import PROVIDER_BASE_URLS, PROVIDER_KEY_ENV, Settings
+from ..config import LLM_REQUEST_TIMEOUT_S, PROVIDER_BASE_URLS, PROVIDER_KEY_ENV, Settings
 
 
 class LLM(Protocol):
@@ -141,6 +141,7 @@ class OpenAICompatLLM:
         log: CallLog,
         *,
         http_client: httpx.AsyncClient | None = None,
+        request_timeout_s: float = LLM_REQUEST_TIMEOUT_S,
     ) -> None:
         if provider not in PROVIDER_BASE_URLS:
             raise ValueError(f"unknown provider {provider!r}; valid: {sorted(PROVIDER_BASE_URLS)}")
@@ -153,6 +154,7 @@ class OpenAICompatLLM:
             base_url=PROVIDER_BASE_URLS[provider],
             http_client=http_client,
             max_retries=0,
+            timeout=request_timeout_s,
         )
 
     async def _chat(self, *, purpose: str, agent: str, system: str, user: str) -> str:

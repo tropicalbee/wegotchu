@@ -155,7 +155,7 @@ def test_write_queries_are_refused_on_both_routes(tmp_path):
                 "/query", json={"cypher": "CREATE (:Intruder) RETURN 1 LIMIT 1"}
             )
             assert refused.status_code == 400
-            page = await ticket_page(client, "CREATE (:Intruder) RETURN 1")
+            page = await ticket_page(client, "CREATE (:Intruder) RETURN 1 LIMIT 1")
             assert page.status_code == 400 and "Only read queries" in page.text
             assert await household.read("MATCH (n) RETURN count(n) AS n") == before
 
@@ -202,7 +202,7 @@ def test_drawing_headers_sandbox_the_frame_for_the_frontend_origin_only(tmp_path
 def test_value_only_answer_draws_a_small_page_with_relates_message(tmp_path):
     async def scenario():
         async with running(tmp_path) as (_app, client):
-            page = await ticket_page(client, "RETURN 1 AS n")
+            page = await ticket_page(client, "RETURN 1 AS n LIMIT 1")
             assert page.status_code == 200
             assert "no graph entities" in page.text and len(page.text) < 2000
 

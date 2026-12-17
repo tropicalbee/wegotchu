@@ -409,10 +409,12 @@ def test_link_replacement_preserves_privacy_edges_versions_and_other_sources(tmp
             )
             by_id = {row["id"]: row for row in rows}
             assert f"removed@test|{day}" not in by_id and f"added@test|{day}" in by_id
+            # A removed event is retired, not erased: the reference now points at a tombstone.
             dangling = await state.household.read(
-                "MATCH (m:SourceTestMarker {id: 'dropped-reference'}) OPTIONAL MATCH (m)-[r]->() RETURN count(r) AS n"
+                "MATCH (m:SourceTestMarker {id: 'dropped-reference'})-[:ABOUT]->(c) "
+                "RETURN labels(c) AS labels"
             )
-            assert dangling == [{"n": 0}]
+            assert dangling == [{"labels": ["RemovedCommitment"]}]
             assert by_id[busy_id]["title"] == "Busy"
             assert (
                 state.onboarding.keys.unseal("sarah", by_id[busy_id]["title_sealed"])

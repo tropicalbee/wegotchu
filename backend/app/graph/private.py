@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -9,16 +10,26 @@ from typing import Any
 from ..ingest.seed import PrivateSeed
 from .actor import StoreActor
 from .schema import PRIVATE_CONSTRAINTS, apply_schema
-from .vault import PREFIX, KeyRing
+from .vault import PREFIX, KeyRing, SealError
+
+log = logging.getLogger(__name__)
 
 
-def _unseal(keys: KeyRing, person_id: str, value: Any) -> Any:
+def _unseal(keys: KeyRing, person_id: str, value: Any, on_bad=None) -> Any:
+    """Unseal every sealed value; one unreadable value becomes None and is reported."""
     if isinstance(value, str):
-        return keys.unseal(person_id, value) if value.startswith(PREFIX) else value
+        if not value.startswith(PREFIX):
+            return value
+        try:
+            return keys.unseal(person_id, value)
+        except SealError:
+            if on_bad is not None:
+                on_bad()
+            return None
     if isinstance(value, list):
-        return [_unseal(keys, person_id, item) for item in value]
+        return [_unseal(keys, person_id, item, on_bad) for item in value]
     if isinstance(value, dict):
-        return {key: _unseal(keys, person_id, item) for key, item in value.items()}
+        return {key: _unseal(keys, person_id, item, on_bad) for key, item in value.items()}
     return value
 
 
@@ -29,6 +40,16 @@ class PrivateStore:
         self._actor = actor
         self.person_id = person_id
         self._keys = keys
+        self._unreadable = 0
+
+    @property
+    def unreadable(self) -> int:
+        """Values that failed to unseal since this store opened."""
+        return self._unreadable
+
+    def _note_unreadable(self) -> None:
+        self._unreadable += 1
+        log.warning("unreadable sealed value in private store for %s", self.person_id)
 
     @property
     def path(self) -> str:
@@ -41,7 +62,7 @@ class PrivateStore:
         self, cypher: str, params: Mapping[str, Any] | None = None, limit: int | None = None
     ) -> list[dict[str, Any]]:
         rows = await self._actor.read(cypher, params, limit=limit)
-        return [_unseal(self._keys, self.person_id, row) for row in rows]
+        return [_unseal(self._keys, self.person_id, row, self._note_unreadable) for row in rows]
 
     async def transaction(
         self, statements: Sequence[tuple[str, Mapping[str, Any] | None]]
@@ -106,10 +127,13 @@ class PrivateRegistry:
                 path = self.data_dir / "private" / person_id
                 if path.exists() and not self.keys.has_key(person_id):
                     raise RuntimeError(
-                        f"private store for {person_id} exists but its key is missing; "
-                        "run: python tasks.py reset"
+                        f"private store for {person_id} exists but its key is missing "
+                        f"({self.keys.key_dir / (person_id + '.key')}). "
+                        "For the made-up demo family run: python tasks.py demo. "
+                        "For a real family restore that key file from your backup; "
+                        "without it the private notes cannot be read."
                     )
-                self.keys.seal(person_id, "")
+                self.keys.ensure_key(person_id)
                 actor = StoreActor(path)
                 try:
                     await actor.start()

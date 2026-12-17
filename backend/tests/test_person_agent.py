@@ -38,9 +38,9 @@ def request():
 
 async def make_agent(household_store, seed_dir, tmp_path, llm):
     household = await household_store()
-    private = PrivateStore(
-        StoreActor(tmp_path / "ellie-private"), "ellie", KeyRing(tmp_path / "keys")
-    )
+    keys = KeyRing(tmp_path / "keys")
+    keys.ensure_key("ellie")
+    private = PrivateStore(StoreActor(tmp_path / "ellie-private"), "ellie", keys)
     try:
         await private.start()
         await build_private(private, load_seed(seed_dir).private["ellie"])

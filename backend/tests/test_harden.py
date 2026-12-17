@@ -18,7 +18,7 @@ from backend.app.llm.mock import MockLLM
 from backend.app.main import create_app
 from backend.app.planning.apply import affected_people
 from backend.app.ratelimit import RateLimited, RateLimiter, client_key
-from backend.tests.test_api import running, use_member
+from backend.tests.test_api import parse_sse, running, use_member
 from backend.tests.test_e2e import run_to_done
 from backend.tests.test_onboarding import calendar_bytes, import_calendar
 from icalendar import Calendar
@@ -142,7 +142,10 @@ def test_run_registry_pending_bounds_and_graph_fallback(tmp_path):
             assert old_id not in registry
             old = await client.get(f"/runs/{old_id}")
             assert old.status_code == 200 and old.json()["plans"]
-            assert (await client.get(f"/runs/{old_id}/stream")).status_code == 404
+            evicted = await client.get(f"/runs/{old_id}/stream")
+            assert evicted.status_code == 200
+            assert [name for name, _ in parse_sse(evicted.text)] == ["done"]
+            assert (await client.get("/runs/unknown-run/stream")).status_code == 404
 
     asyncio.run(scenario())
 

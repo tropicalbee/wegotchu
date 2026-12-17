@@ -7,10 +7,13 @@ rules below (what a node may show, what a drawing may carry) are testable on the
 import re
 import secrets
 import time
+from collections import Counter
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
 
+from .config import EXPLORER_PER_MEMBER, EXPLORER_TOTAL
 from .graph.redact import HIDDEN, strip_vectors
 
 PRESET_NAMES = {
@@ -205,3 +208,41 @@ class VizTickets:
         if entry is None or entry[0] <= self.clock():
             return None
         return entry[1]
+
+
+# ---- in-flight cap ------------------------------------------------------------------------
+
+
+class ExplorerBusy(RuntimeError):
+    """The member (or the household) already has the most explorer reads in flight."""
+
+
+class ExplorerGate:
+    """Refuse, never queue, explorer reads past a per-member and a total cap.
+
+    Plain counters on the event loop: nothing is awaited between the check and the increment.
+    """
+
+    def __init__(self, per_member: int = EXPLORER_PER_MEMBER, total: int = EXPLORER_TOTAL):
+        self.per_member = per_member
+        self.total = total
+        self._by_member: Counter = Counter()
+        self._in_flight = 0
+
+    @asynccontextmanager
+    async def slot(self, member_id: str | None):
+        if self._in_flight >= self.total or (
+            member_id is not None and self._by_member[member_id] >= self.per_member
+        ):
+            raise ExplorerBusy("another query is still running")
+        self._in_flight += 1
+        if member_id is not None:
+            self._by_member[member_id] += 1
+        try:
+            yield
+        finally:
+            self._in_flight -= 1
+            if member_id is not None:
+                self._by_member[member_id] -= 1
+                if not self._by_member[member_id]:
+                    del self._by_member[member_id]

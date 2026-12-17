@@ -10,7 +10,7 @@ from fastapi import Header, HTTPException, Request
 from ..agents.graph_builder import PendingStore
 from ..auth.tokens import Member, Unauthenticated
 from ..config import MAX_FINISHED_RUNS
-from ..explore import VizTickets
+from ..explore import ExplorerGate, VizTickets
 from ..notify import Notifier
 from ..ratelimit import RateLimiter
 
@@ -61,6 +61,7 @@ class AppState:
     sources: Any = None
     limiter: RateLimiter = field(default_factory=RateLimiter)
     viz_tickets: VizTickets = field(default_factory=VizTickets)
+    explorer: ExplorerGate = field(default_factory=ExplorerGate)
 
 
 def get_state(request: Request) -> AppState:

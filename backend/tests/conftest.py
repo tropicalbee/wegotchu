@@ -49,7 +49,9 @@ def private_store(tmp_path):
 
     def make(person_id, path=None):
         actor = StoreActor(path or tmp_path / "private" / person_id)
-        return PrivateStore(actor, person_id, KeyRing(tmp_path / "keys"))
+        keys = KeyRing(tmp_path / "keys")
+        keys.ensure_key(person_id)
+        return PrivateStore(actor, person_id, keys)
 
     return make
 

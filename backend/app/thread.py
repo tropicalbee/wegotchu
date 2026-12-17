@@ -1,14 +1,15 @@
 """Household-only family timeline and post-plan approval cards."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from .planning.apply import PlanNotFound, affected_people
+from .planning.apply import PlanNotFound, affected_people, original_day
 from .planning.score import cover_counts
 
 NO_FIX = "We couldn't find a fix that works for everyone yet."
+INTERRUPTED = "That run was interrupted by a restart. Ask again."
 
 
 def instant(value):
@@ -48,18 +49,23 @@ async def _run_item(household, row):
     eligible = [p for p in plans if p["valid"] and not p["rejected_for"] and not p["rejected"]]
     status = row.get("status") or "done"
     summary = None
-    if status != "running":
+    if status == "interrupted":
+        summary = INTERRUPTED
+        eligible = []
+    elif status != "running":
         if any(p["applied"] for p in plans):
             summary = "Calendars are updated."
         elif status == "done" and any(not p["applied"] for p in eligible):
             titles = await household.read(
-                "MATCH (:Run {id: $id})-[b:BROKE]->(c:Commitment) "
+                "MATCH (:Run {id: $id})-[b:BROKE]->(c) "
+                "WHERE c:Commitment OR c:RemovedCommitment "
                 "RETURN c.title AS title ORDER BY b.hop, c.id LIMIT 1",
                 {"id": row["run_id"]},
             )
             if not titles:
                 titles = await household.read(
-                    "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c:Commitment) "
+                    "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
+                    "WHERE c:Commitment OR c:RemovedCommitment "
                     "RETURN c.title AS title LIMIT 1",
                     {"id": row["run_id"]},
                 )
@@ -154,12 +160,13 @@ def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bo
     return "Here's the fix"
 
 
-async def plan_card(household, plan_id, viewer_id, *, zone=None):
+async def plan_card(household, plan_id, viewer_id, *, zone=None, today: date | None = None):
     zone = zone or ZoneInfo("America/Los_Angeles")
     rows = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
         "RETURN r.id AS run_id, p.valid AS valid, p.applied AS applied, "
+        "p.cancelled_at IS NOT NULL AS cancelled, "
         "p.rejected_for AS rejected_for, count(rejection) AS rejected",
         {"id": plan_id},
     )
@@ -178,7 +185,9 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None):
     decisions = {row["person_id"]: row["decision"] for row in approval_rows}
     changes = await household.read(
         "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(change:Change) "
-        "MATCH (c:Commitment {id: change.commitment_id}) "
+        "OPTIONAL MATCH (live:Commitment {id: change.commitment_id}) "
+        "OPTIONAL MATCH (gone:RemovedCommitment {id: change.commitment_id}) "
+        "WITH change, coalesce(live, gone) AS c WHERE c IS NOT NULL "
         "WITH change, c ORDER BY change.id "
         "RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id, c.start AS start, c.end AS end, "
         "change.kind AS kind, change.from_value AS original, change.to_value AS change",
@@ -200,7 +209,11 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None):
             )
         elif row["kind"] == "drop":
             summary.append(f"{title} is dropped")
+    cancelled = bool(plan["cancelled"])
+    plan_day = original_day(row["original"] for row in changes)
+    expired = bool(not plan["applied"] and today is not None and plan_day and plan_day < today)
     eligible = bool(plan["valid"] and not plan["rejected_for"] and not plan["rejected"])
+    open_for_decisions = eligible and not cancelled and not expired
     card = {
         "plan_id": plan_id,
         "run_id": plan["run_id"],
@@ -214,22 +227,24 @@ async def plan_card(household, plan_id, viewer_id, *, zone=None):
         ],
         "my_decision": decisions.get(viewer_id),
         "can_approve": viewer_id in affected
-        and eligible
+        and open_for_decisions
         and not plan["applied"]
         and viewer_id not in decisions,
-        "ready_to_apply": eligible
+        "ready_to_apply": open_for_decisions
         and bool(affected)
         and not plan["applied"]
         and all(decisions.get(person) == "approve" for person in affected),
         "applied": bool(plan["applied"]),
+        "expired": expired,
+        "cancelled": cancelled,
     }
     if viewer_id not in affected or not changes:
         return card
-    original_day = next(
+    first_start = next(
         (row["original"].get("start") for row in changes if row["original"].get("start")),
         changes[0]["start"],
     )
-    day = instant(original_day).astimezone(zone).date()
+    day = instant(first_start).astimezone(zone).date()
     covered, total = await cover_counts(household, viewer_id, day)
     card["fairness"] = {"covered": covered, "of": total}
     commitments = await household.read(

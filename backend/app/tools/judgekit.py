@@ -248,6 +248,7 @@ async def demo_data(out: Path, *, embedder: str = "mock") -> str:
             actor = StoreActor(path)
             actors.append(actor)
             await actor.start()
+            keys.ensure_key(person.id)
             store = PrivateStore(actor, person.id, keys)
             private[person.id] = store
             await build_private(store, seed.private[person.id])

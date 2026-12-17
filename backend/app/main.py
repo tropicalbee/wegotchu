@@ -28,6 +28,7 @@ from .ingest.seed import load_seed
 from .ingest.sources import CalendarSources, calendar_sync_loop
 from .llm.budget import DailyBudget
 from .onboarding import Onboarding
+from .planning.provenance import mark_interrupted_runs
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
@@ -48,6 +49,8 @@ class OAuthAccessFilter(logging.Filter):
                 decoded = unquote(target)
                 if decoded.split("?", 1)[0].rstrip("/") == "/google/callback":
                     target = "/google/callback?[redacted]"
+                elif re.fullmatch(r"/query/viz/[^/]+", decoded.split("?", 1)[0]):
+                    target = "/query/viz/[redacted]"
                 elif re.fullmatch(r"/calendar/[^/?]+\.ics", decoded.split("?", 1)[0]):
                     target = "/calendar/[redacted].ics"
                 elif re.search(r"wg[ctsir]_[A-Za-z0-9_-]+", target) or re.search(
@@ -64,8 +67,9 @@ class OAuthAccessFilter(logging.Filter):
 class SecurityHeaders:
     """Attach response metadata without buffering or changing SSE bodies."""
 
-    def __init__(self, app):
+    def __init__(self, app, *, hsts: bool = False):
         self.app = app
+        self.hsts = hsts
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -80,13 +84,20 @@ class SecurityHeaders:
                     (k, v)
                     for k, v in own
                     if k.lower()
-                    not in (b"x-content-type-options", b"referrer-policy", b"x-frame-options")
+                    not in (
+                        b"x-content-type-options",
+                        b"referrer-policy",
+                        b"x-frame-options",
+                        b"strict-transport-security",
+                    )
                 ]
                 headers += [
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"no-referrer"),
                     (b"x-frame-options", frame),
                 ]
+                if self.hsts:
+                    headers.append((b"strict-transport-security", b"max-age=15552000"))
                 if scope.get("path", "").startswith(("/me", "/auth", "/runs")):
                     headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                     headers.append((b"cache-control", b"no-store"))
@@ -159,6 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "wegotchu setup link: "
                     + await state.onboarding.issue_setup_link(settings.public_app_url)
                 )
+            await mark_interrupted_runs(household)
             state.google = GoogleCalendar(settings, state.auth, household, keys)
             app.state.plan_decision_lock = asyncio.Lock()
             state.sources = CalendarSources(
@@ -207,7 +219,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if settings.enable_docs else None,
         openapi_url="/openapi.json" if settings.enable_docs else None,
     )
-    app.add_middleware(SecurityHeaders)
+    app.add_middleware(
+        SecurityHeaders, hsts=settings.public_base_url.lower().startswith("https://")
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

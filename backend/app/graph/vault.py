@@ -32,25 +32,32 @@ class KeyRing:
     def has_key(self, person_id: str) -> bool:
         return self._path(person_id).is_file()
 
-    def _fernet(self, person_id: str, *, create: bool) -> Fernet:
+    def ensure_key(self, person_id: str) -> bool:
+        path = self._path(person_id)
+        self.key_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("xb") as stream:
+                stream.write(Fernet.generate_key())
+        except FileExistsError:
+            return False
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return True
+
+    def _fernet(self, person_id: str) -> Fernet:
         path = self._path(person_id)
         if not path.is_file():
-            if not create:
-                raise MissingKeyError(person_id)
-            self.key_dir.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(Fernet.generate_key())
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
+            raise MissingKeyError(person_id)
         return Fernet(path.read_bytes().strip())
 
     def seal(self, person_id: str, text: str) -> str:
-        token = self._fernet(person_id, create=True).encrypt(text.encode("utf-8"))
+        token = self._fernet(person_id).encrypt(text.encode("utf-8"))
         return PREFIX + token.decode("ascii")
 
     def unseal(self, person_id: str, value: str) -> str:
-        fernet = self._fernet(person_id, create=False)
+        fernet = self._fernet(person_id)
         if not isinstance(value, str) or not value.startswith(PREFIX):
             raise SealError("value is not sealed")
         try:

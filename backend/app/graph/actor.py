@@ -11,6 +11,7 @@ import os
 import queue
 import re
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from pathlib import Path
@@ -19,6 +20,9 @@ from typing import Any, TypeVar
 import relate
 
 T = TypeVar("T")
+LANE_NORMAL = 0
+LANE_BACKGROUND = 1
+_LANE_CLOSE = 2
 _open_lock = threading.Lock()
 
 
@@ -51,6 +55,10 @@ def require_limit(cypher: str, max_rows: int) -> None:
 
 class StoreClosed(RuntimeError):
     """The actor has been closed."""
+
+
+class StoreBusy(RuntimeError):
+    """A queued read waited longer than its ``queue_wait_ms`` and was dropped unrun."""
 
 
 class GuardFailed(RuntimeError):
@@ -86,7 +94,9 @@ class StoreActor:
         self.statement_timeout_ms = statement_timeout_ms
         self.max_retries = max_retries
         self._lock = threading.Lock()
-        self._queue: queue.Queue = queue.Queue()
+        # (lane, seq, action, future): lower lanes first, FIFO inside a lane.
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = 0
         self._started: Future = Future()
         self._closing: Future | None = None
         self._thread: threading.Thread | None = None
@@ -133,7 +143,7 @@ class StoreActor:
             return
         self._started.set_result(None)
         while True:
-            action, future = self._queue.get()
+            _lane, _seq, action, future = self._queue.get()
             if action is None:
                 try:
                     conn.close()
@@ -149,13 +159,18 @@ class StoreActor:
             except Exception as exc:  # noqa: BLE001 - forward command errors to the caller
                 future.set_exception(exc)
 
-    async def _submit(self, action: Callable) -> Any:
+    def _enqueue(self, lane: int, action: Callable | None, future: Future) -> None:
+        # Caller holds self._lock, so the sequence number is taken in submission order.
+        self._seq += 1
+        self._queue.put((lane, self._seq, action, future))
+
+    async def _submit(self, action: Callable, lane: int = LANE_NORMAL) -> Any:
         await self.start()
         future: Future = Future()
         with self._lock:
             if self._closed:
                 raise StoreClosed("store is closed")
-            self._queue.put((action, future))
+            self._enqueue(lane, action, future)
         return await asyncio.wrap_future(future)
 
     async def read(
@@ -166,11 +181,14 @@ class StoreActor:
         limit: int | None = None,
         max_limit: int | None = None,
         timeout_ms: int | None = None,
+        lane: int = LANE_NORMAL,
+        queue_wait_ms: int | None = None,
     ) -> list[dict[str, Any]]:
         """Run a read-only statement.
 
         ``max_limit`` demands a trailing ``LIMIT n`` (n <= max_limit) after the read-only
-        check; ``timeout_ms`` overrides the statement timeout for this call only.
+        check; ``timeout_ms`` overrides the statement timeout for this call only. ``lane`` and
+        ``queue_wait_ms`` are described on ``read_with``.
         """
         if limit is not None and limit < 0:
             raise ValueError("limit must be nonnegative")
@@ -180,7 +198,13 @@ class StoreActor:
             return rows if limit is None else rows[:limit]
 
         return await self.read_with(
-            cypher, rows_of, params, max_limit=max_limit, timeout_ms=timeout_ms
+            cypher,
+            rows_of,
+            params,
+            max_limit=max_limit,
+            timeout_ms=timeout_ms,
+            lane=lane,
+            queue_wait_ms=queue_wait_ms,
         )
 
     async def read_with(
@@ -191,18 +215,30 @@ class StoreActor:
         *,
         max_limit: int | None = None,
         timeout_ms: int | None = None,
+        lane: int = LANE_NORMAL,
+        queue_wait_ms: int | None = None,
     ) -> T:
         """Run a read-only statement and give its live cursor to ``handler``.
 
         The guards are the same as ``read``. ``handler`` runs on the store's own thread,
         so it can see graph entities (labels, relationship types) that ``Row.data()``
         flattens to property maps. It must return plain data, never the cursor.
+
+        ``lane=LANE_BACKGROUND`` lets every normal command queued behind or ahead of it run
+        first (no preemption: a statement already running finishes or times out).
+        ``queue_wait_ms`` makes the worker raise ``StoreBusy``, without running anything,
+        when the command waited that long in the queue.
         """
         if timeout_ms is not None and timeout_ms <= 0:
             raise ValueError("timeout must be positive")
+        if queue_wait_ms is not None and queue_wait_ms <= 0:
+            raise ValueError("queue wait must be positive")
+        queued_at = time.monotonic()
         parameters = dict(params) if params is not None else None
 
         def action(conn: Any) -> T:
+            if queue_wait_ms is not None and (time.monotonic() - queued_at) * 1000 > queue_wait_ms:
+                raise StoreBusy("the store is busy")
             if conn.classify(cypher, parameters).query_type != "r":
                 raise ReadOnlyViolation("read requires a read-only Cypher statement")
             if max_limit is not None:
@@ -215,7 +251,7 @@ class StoreActor:
                 if timeout_ms is not None:
                     conn.statement_timeout = self.statement_timeout_ms / 1000
 
-        return await self._submit(action)
+        return await self._submit(action, lane)
 
     async def write(self, cypher: str, params: Mapping[str, Any] | None = None) -> str | None:
         return await self.transaction([(cypher, params)])
@@ -284,7 +320,7 @@ class StoreActor:
                 if self._thread is None:
                     return
                 future = self._closing = Future()
-                self._queue.put((None, future))
+                self._enqueue(_LANE_CLOSE, None, future)
         try:
             await asyncio.shield(asyncio.wrap_future(self._started))
         except Exception:  # noqa: BLE001 - failed startup leaves no worker to close

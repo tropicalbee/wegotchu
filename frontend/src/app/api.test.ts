@@ -52,7 +52,8 @@ describe("API authenticated requests", () => {
     expect(fetcher.mock.calls[2][1]?.body).toBe(JSON.stringify({ text: "thanks" }));
     expect(clicked).toHaveBeenCalledOnce();
     expect(createObjectURL).toHaveBeenCalledOnce();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:calendar");
+    // S56 (SEC-25): the object URL is now revoked 30 s after the click; the fake-timer tests below cover that.
+    expect(revokeObjectURL).not.toHaveBeenCalled();
   });
 
   it("clears a 401 token and notifies once even when removing storage is denied", async () => {
@@ -158,5 +159,89 @@ describe("SSE", () => {
     expect(deniedFetch).toHaveBeenCalledOnce();
     expect(unauthorized).toHaveBeenCalledOnce();
     expect(denied.token()).toBeNull();
+  });
+});
+
+describe("API 401 handling for sign-in paths", () => {
+  it.each(["/auth/join", "/auth/recover", "/setup", "/demo/guest"])(
+    "keeps the session when %s answers 401",
+    async (path) => {
+      const saved = storage();
+      const unauthorized = vi.fn();
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ detail: "invalid invite" }, 401));
+      const api = createApi({ storage: saved, fetch: fetcher, onUnauthorized: unauthorized });
+      await expect(api.post(path, {})).rejects.toMatchObject({ status: 401, detail: "invalid invite" });
+      expect(api.token()).toBe("wgt_test");
+      expect(saved.removeItem).not.toHaveBeenCalled();
+      expect(unauthorized).not.toHaveBeenCalled();
+    },
+  );
+
+  it("join with a bad code from a signed-in device throws the detail and signs nobody out", async () => {
+    const saved = storage();
+    const unauthorized = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ detail: "invalid invite" }, 401));
+    const api = createApi({ storage: saved, fetch: fetcher, onUnauthorized: unauthorized });
+    await expect(api.join("wgi_bad")).rejects.toMatchObject({ status: 401, detail: "invalid invite" });
+    expect(api.token()).toBe("wgt_test");
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it("a signed-out join with a bad code calls nothing", async () => {
+    const saved = storage(null);
+    const unauthorized = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ detail: "invalid invite" }, 401));
+    const api = createApi({ storage: saved, fetch: fetcher, onUnauthorized: unauthorized });
+    await expect(api.join("wgi_bad")).rejects.toMatchObject({ status: 401 });
+    expect(saved.removeItem).not.toHaveBeenCalled();
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it("still signs out on a 401 from an ordinary route", async () => {
+    const saved = storage();
+    const unauthorized = vi.fn();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ detail: "unauthenticated" }, 401));
+    const api = createApi({ storage: saved, fetch: fetcher, onUnauthorized: unauthorized });
+    await expect(api.get("/me?x=1")).rejects.toMatchObject({ status: 401 });
+    expect(api.token()).toBeNull();
+    expect(unauthorized).toHaveBeenCalledOnce();
+  });
+});
+
+describe("API download", () => {
+  function setup() {
+    const createObjectURL = vi.fn(() => "blob:calendar");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response("BEGIN:VCALENDAR", { headers: { "Content-Type": "text/calendar" } }));
+    return { createObjectURL, revokeObjectURL, api: createApi({ baseUrl: "https://example.test", storage: storage(), fetch: fetcher }) };
+  }
+
+  it("revokes the object URL 30 seconds after the click, not before", async () => {
+    vi.useFakeTimers();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { api, revokeObjectURL } = setup();
+    await api.download("/export/sarah.ics");
+    expect(clicked).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(29_000);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:calendar");
+    clicked.mockRestore();
+  });
+
+  it("revokes at once and rethrows when the click fails", async () => {
+    vi.useFakeTimers();
+    const failure = new Error("click blocked");
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => { throw failure; });
+    const { api, revokeObjectURL } = setup();
+    await expect(api.download("/export/sarah.ics")).rejects.toBe(failure);
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:calendar");
+    vi.advanceTimersByTime(60_000);
+    expect(revokeObjectURL).toHaveBeenCalledOnce();
+    clicked.mockRestore();
   });
 });

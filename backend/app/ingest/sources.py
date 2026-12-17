@@ -23,6 +23,7 @@ from ..config import (
     MAX_IMPORTS_DIR_BYTES,
     MAX_MANUAL_COMMITMENTS,
 )
+from ..graph.tombstone import tombstone_statements
 from ..graph.visibility import conceal, reveal
 from ..net import FetchError, fetch_calendar, normalize_calendar_url
 from ..ratelimit import RateLimiter
@@ -237,11 +238,8 @@ class CalendarSources:
                     ]
                 )
             if removed:
-                statements.append(
-                    (
-                        "MATCH (c:Commitment) WHERE c.id IN $ids DETACH DELETE c",
-                        {"ids": [row["id"] for row in removed]},
-                    )
+                statements.extend(
+                    tombstone_statements([row["id"] for row in removed], datetime.now(UTC))
                 )
             if statements:
                 await self.household.transaction(statements)
@@ -523,9 +521,8 @@ class CalendarSources:
             )
             if not rows:
                 raise SourceError(404, "unknown commitment")
-            await self.household.write(
-                "MATCH (c:Commitment {id: $id, owner_id: $person, source: 'manual'}) DETACH DELETE c",
-                {"id": commitment_id, "person": person_id},
+            await self.household.transaction(
+                tombstone_statements([commitment_id], datetime.now(UTC))
             )
 
 

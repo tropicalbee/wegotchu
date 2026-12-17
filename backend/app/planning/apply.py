@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ..config import COST_REASSIGN
 from ..graph.actor import GuardFailed
+from ..graph.tombstone import tombstone_statements
 from .models import PlanChange
 from .sandbox import apply_trigger, snapshot_subgraph, validate_plan_async
 
@@ -44,6 +45,14 @@ class AlreadyApplied(RuntimeError):
     """The plan was applied before."""
 
 
+class PlanExpired(RuntimeError):
+    """The plan's day is already past."""
+
+
+class PlanCancelled(RuntimeError):
+    """A household member cancelled the plan."""
+
+
 class PlanNotApplicable(RuntimeError):
     """The plan is invalid, rejected, or empty; ``args[0]`` holds the reason."""
 
@@ -56,6 +65,7 @@ class _Plan(BaseModel):
     plan_id: str
     run_id: str
     applied: bool
+    cancelled: bool
     valid: bool
     rejected_for: str | None
     changes: list[dict]
@@ -65,7 +75,7 @@ class _Plan(BaseModel):
 async def _load_plan(household, plan_id: str) -> _Plan:
     plans = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied, "
-        "p.valid AS valid, p.rejected_for AS rejected_for",
+        "p.cancelled_at IS NOT NULL AS cancelled, p.valid AS valid, p.rejected_for AS rejected_for",
         {"id": plan_id},
     )
     if not plans:
@@ -91,7 +101,8 @@ async def _load_plan(household, plan_id: str) -> _Plan:
         for row in rows
     ]
     disruption = await household.read(
-        "MATCH (:Run {id: $run})-[:TRIGGERED_BY]->(:Disruption)-[a:AFFECTS]->(c:Commitment) "
+        "MATCH (:Run {id: $run})-[:TRIGGERED_BY]->(:Disruption)-[a:AFFECTS]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment "
         "RETURN c.id AS commitment_id, a.kind AS kind, a.new_start AS new_start, "
         "a.new_end AS new_end, a.version AS version",
         {"run": plans[0]["run_id"]},
@@ -100,6 +111,7 @@ async def _load_plan(household, plan_id: str) -> _Plan:
         plan_id=plan_id,
         run_id=plans[0]["run_id"],
         applied=bool(plans[0]["applied"]),
+        cancelled=bool(plans[0]["cancelled"]),
         valid=plans[0]["valid"] is not False,
         rejected_for=rejected_for,
         changes=changes,
@@ -117,14 +129,75 @@ def _ensure_applicable(plan: _Plan) -> None:
         raise PlanNotApplicable(f"rejected: {plan.rejected_for}")
 
 
+def original_day(originals) -> date | None:
+    """The day of the first recorded original start, in that start's own offset."""
+    return next(
+        (
+            datetime.fromisoformat(str(original["start"])).date()
+            for original in originals
+            if original.get("start")
+        ),
+        None,
+    )
+
+
+async def _day_of(household, plan: _Plan) -> date | None:
+    """The day a plan is about: its first recorded original start, else the trigger's date."""
+    day = original_day(item["original"] for item in plan.changes)
+    if day is None and plan.disruption is not None:
+        rows = await household.read(
+            "MATCH (c:Commitment {id: $id}) RETURN c.start AS start",
+            {"id": plan.disruption["commitment_id"]},
+        )
+        if rows:
+            day = datetime.fromisoformat(str(rows[0]["start"])).date()
+    return day
+
+
+async def plan_day(household, plan_id: str) -> date | None:
+    """The day a plan is about, or None when it records no change and no trigger date."""
+    return await _day_of(household, await _load_plan(household, plan_id))
+
+
+async def _ensure_open(household, plan: _Plan, today: date | None) -> None:
+    """Refuse a cancelled plan, and a plan whose day is before ``today`` when it is given."""
+    if plan.cancelled:
+        raise PlanCancelled("plan cancelled")
+    if today is not None:
+        day = await _day_of(household, plan)
+        if day is not None and day < today:
+            raise PlanExpired("plan expired; ask again")
+
+
+async def cancel_plan(household, plan_id: str, person_id: str) -> tuple[str, bool]:
+    """Mark an unapplied plan cancelled; return its run id and whether this call cancelled it."""
+    plan = await _load_plan(household, plan_id)
+    if plan.applied:
+        raise AlreadyApplied(plan_id)
+    if plan.cancelled:
+        return plan.run_id, False
+    await household.write(
+        "MATCH (p:Plan {id: $id}) WHERE p.cancelled_at IS NULL "
+        "SET p.cancelled_at = datetime($now), p.cancelled_by = $person",
+        {"id": plan_id, "now": datetime.now(UTC).isoformat(), "person": person_id},
+    )
+    return plan.run_id, True
+
+
 async def record_approval(
-    household, plan_id: str, person_id: str, decision: Literal["approve", "decline"]
+    household,
+    plan_id: str,
+    person_id: str,
+    decision: Literal["approve", "decline"],
+    *,
+    today: date | None = None,
 ) -> None:
     if decision not in ("approve", "decline"):
         raise ValueError("decision must be 'approve' or 'decline'")
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
+    await _ensure_open(household, plan, today)
     if decision == "approve":
         _ensure_applicable(plan)
     await household.transaction(
@@ -210,11 +283,13 @@ async def _check_approvals(household, plan_id: str) -> None:
         raise NotApproved("; ".join(parts))
 
 
-def _change_statements(item: dict, capabilities: dict[str, list[str]]) -> list[tuple[str, dict]]:
+def _change_statements(
+    item: dict, capabilities: dict[str, list[str]], *, plan_id: str, now: datetime
+) -> list[tuple[str, dict]]:
     """Cypher for one change; same semantics as the sandbox."""
     kind, cid = item["kind"], item["commitment_id"]
     if kind == "drop":
-        return [("MATCH (c:Commitment {id: $id}) DETACH DELETE c", {"id": cid})]
+        return tombstone_statements([cid], now, plan_id)
     if kind == "reassign":
         target = item["to_person_id"]
         statements = [
@@ -291,25 +366,15 @@ async def _revalidate(household, plan: _Plan) -> None:
                 for value in (item["original"].get("owner_id"), item["change"].get("to_person_id"))
                 if value
             )
-        day = next(
-            (
-                datetime.fromisoformat(str(item["original"]["start"])).date()
-                for item in plan.changes
-                if item["original"].get("start")
-            ),
-            None,
-        )
         if plan.disruption is not None:
-            disruption = plan.disruption
             rows = await household.read(
-                "MATCH (c:Commitment {id: $id}) RETURN c.start AS start, c.owner_id AS owner",
-                {"id": disruption["commitment_id"]},
+                "MATCH (c:Commitment {id: $id}) RETURN c.owner_id AS owner",
+                {"id": plan.disruption["commitment_id"]},
             )
             if not rows:
-                raise KeyError(disruption["commitment_id"])
+                raise KeyError(plan.disruption["commitment_id"])
             people.add(rows[0]["owner"])
-            if day is None:
-                day = datetime.fromisoformat(str(rows[0]["start"])).date()
+        day = await _day_of(household, plan)
         if day is None:
             raise ValueError("plan has no household day")
         subgraph = await snapshot_subgraph(household, day, sorted(people))
@@ -334,12 +399,17 @@ async def _revalidate(household, plan: _Plan) -> None:
 
 
 async def apply_plan(
-    household, plan_id: str, *, private: Mapping[str, object] | None = None
+    household,
+    plan_id: str,
+    *,
+    private: Mapping[str, object] | None = None,
+    today: date | None = None,
 ) -> str:
     """Apply the run's disruption and the plan in one transaction; return the bookmark."""
     plan = await _load_plan(household, plan_id)
     if plan.applied:
         raise AlreadyApplied(plan_id)
+    await _ensure_open(household, plan, today)
     _ensure_applicable(plan)
     await _check_approvals(household, plan_id)
     await _revalidate(household, plan)
@@ -382,12 +452,13 @@ async def apply_plan(
     people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     names = {p["id"]: p["name"] for p in people}
 
+    now = datetime.now(UTC)
     statements: list[tuple[str, dict]] = [
         (VERSION_GUARD, {"expected": [{"id": k, "version": v} for k, v in expected.items()]}),
-        (APPLIED_GUARD, {"id": plan_id, "now": datetime.now(UTC).isoformat()}),
+        (APPLIED_GUARD, {"id": plan_id, "now": now.isoformat()}),
     ]
     for item in items:
-        statements.extend(_change_statements(item, capabilities))
+        statements.extend(_change_statements(item, capabilities, plan_id=plan_id, now=now))
     statements.append(
         (
             "UNWIND $ids AS id MATCH (c:Commitment {id: id}) SET c.version = c.version + 1",
@@ -460,9 +531,14 @@ __all__ = [
     "AlreadyApplied",
     "HouseholdChanged",
     "NotApproved",
+    "PlanCancelled",
+    "PlanExpired",
     "PlanNotApplicable",
     "PlanNotFound",
     "affected_people",
     "apply_plan",
+    "cancel_plan",
+    "original_day",
+    "plan_day",
     "record_approval",
 ]

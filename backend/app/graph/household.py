@@ -62,6 +62,7 @@ async def build_household(
         row["embedding"] = vector
         row["title_sealed"] = None
         if record.uid in busy_uids:
+            keys.ensure_key(record.owner_id)
             row["title"], row["title_sealed"] = conceal(keys, record.owner_id, record.title)
             row["visibility"] = "busy_only"
         commitments.append(row)

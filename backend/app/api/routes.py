@@ -47,11 +47,28 @@ from ..config import (
     OVERLOAD_WINDOW_DAYS,
     QUERY_CALLS_PER_MINUTE,
     QUERY_MAX_LIMIT,
+    QUERY_QUEUE_WAIT_MS,
     QUERY_TIMEOUT_MS,
     QUERY_WINDOW_S,
+    RUN_CALLS_PER_HOUR,
+    RUN_DEADLINE_S,
+    RUN_WINDOW_S,
 )
-from ..explore import WRITE_REFUSED, answer_reader, draw, list_presets, message_page
-from ..graph.actor import LimitRequired, ReadOnlyViolation
+from ..explore import (
+    WRITE_REFUSED,
+    ExplorerBusy,
+    answer_reader,
+    draw,
+    list_presets,
+    message_page,
+)
+from ..graph.actor import (
+    LANE_BACKGROUND,
+    LimitRequired,
+    ReadOnlyViolation,
+    StoreBusy,
+    require_limit,
+)
 from ..graph.household import build_household
 from ..graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
 from ..graph.visibility import NotOwner, UnknownCommitment, reveal, set_visibility
@@ -63,10 +80,14 @@ from ..planning.apply import (
     AlreadyApplied,
     HouseholdChanged,
     NotApproved,
+    PlanCancelled,
+    PlanExpired,
     PlanNotApplicable,
     PlanNotFound,
     affected_people,
     apply_plan,
+    cancel_plan,
+    original_day,
     record_approval,
 )
 from ..planning.overrule import OverruleError, load_target, record_overrule
@@ -76,7 +97,7 @@ from ..planning.provenance import retry_of as retry_context
 from ..planning.score import cover_counts, ledger_load
 from ..ratelimit import RateLimited, client_key
 from ..thread import plan_card, post_message, timeline
-from .deps import AppState, RunRecord, current_member, get_record, get_state
+from .deps import AppState, RunRecord, current_member, get_state
 from .sse import stream_response
 
 log = logging.getLogger(__name__)
@@ -142,11 +163,24 @@ def register_errors(app: FastAPI) -> None:
             headers={"Retry-After": str(seconds)},
         )
 
+    async def busy(_request: Request, exc: Exception):
+        if isinstance(exc, ExplorerBusy):
+            status, detail = 429, "another query is still running, try again in a moment"
+        else:
+            status, detail = 503, "the household is busy, try again"
+        return JSONResponse(
+            status_code=status, content={"detail": detail}, headers={"Retry-After": "1"}
+        )
+
     app.add_exception_handler(RateLimited, limited)
+    app.add_exception_handler(ExplorerBusy, busy)
+    app.add_exception_handler(StoreBusy, busy)
     app.add_exception_handler(PlanNotFound, mapper(404))
     app.add_exception_handler(HouseholdChanged, mapper(409))
     app.add_exception_handler(NotApproved, mapper(409))
     app.add_exception_handler(AlreadyApplied, mapper(409))
+    app.add_exception_handler(PlanExpired, mapper(409))
+    app.add_exception_handler(PlanCancelled, mapper(409))
     app.add_exception_handler(PlanNotApplicable, mapper(409))
 
 
@@ -219,6 +253,16 @@ def _guest_run_quota(request: Request) -> None:
         )
         # /chat calls start_run with this same request, so one request spends one hit.
         request.state.guest_run_charged = True
+
+
+def _run_quota(request: Request) -> None:
+    """One shared hourly allowance of runs per member; spent only once a run will start."""
+    get_state(request).limiter.hit(
+        "run",
+        request.state.member.person_id,
+        limit=RUN_CALLS_PER_HOUR,
+        window_s=RUN_WINDOW_S,
+    )
 
 
 def _require_self(request: Request, person_id: str) -> None:
@@ -395,15 +439,16 @@ async def create_invite(body: InviteBody, request: Request):
             status_code=409, detail="already joined; use a device link or the recovery code"
         )
     try:
-        code = await get_state(request).auth.create_invite(body.person_id)
+        code, expires_at = await get_state(request).auth.issue_invite(body.person_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return {"code": code, "expires_at": (datetime.now(UTC) + timedelta(hours=24)).isoformat()}
+    return {"code": code, "expires_at": expires_at.isoformat()}
 
 
-async def rebuild(state: AppState, seed_dir, *, empty: bool) -> None:
+async def rebuild(state: AppState, seed_dir, *, empty: bool) -> list[str]:
     """Reset through the registry; disk directories and keys are retained."""
     await state.onboarding.registry.reset()
+    await state.auth.remove_all_google_links()
     await state.household.write("MATCH (n) DETACH DELETE n")
     state.onboarding._timezone = None
     if empty:
@@ -425,6 +470,22 @@ async def rebuild(state: AppState, seed_dir, *, empty: bool) -> None:
     await state.onboarding.registry.flush_all()
     state.runs.clear()
     state.pending = type(state.pending)()
+    people = {row["id"] for row in await state.household.read("MATCH (p:Person) RETURN p.id AS id")}
+    data_dir = state.onboarding.registry.data_dir
+    retained = sorted(
+        [
+            f"private/{path.name}"
+            for path in (data_dir / "private").glob("*")
+            if path.is_dir() and path.name not in people
+        ]
+        + [
+            f"keys/{path.name}"
+            for path in (data_dir / "keys").glob("*.key")
+            if path.is_file() and path.stem not in people
+        ]
+    )
+    log.warning("%d retained paths; remove these by hand if that family is gone", len(retained))
+    return retained
 
 
 @router.post("/household/reset")
@@ -436,8 +497,8 @@ async def reset(request: Request, empty: int = 0):
         raise HTTPException(status_code=403, detail="reset is disabled; set ALLOW_RESET=true")
     if _running(state):
         raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
-    await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
-    return {"status": "reset", "empty": bool(empty)}
+    retained = await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
+    return {"status": "reset", "empty": bool(empty), "retained": retained}
 
 
 @router.post("/household/import-ics")
@@ -597,6 +658,7 @@ async def _notification_plans(household, run_id=None):
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->(:Person) "
         "RETURN r.id AS run_id, r.started_at AS started_at, p.id AS plan_id, "
         "p.valid AS valid, p.applied AS applied, p.applied_at AS applied_at, "
+        "p.cancelled_at IS NOT NULL AS cancelled, "
         "p.applied_at >= datetime($cutoff) AS recent, "
         "p.rejected_for AS rejected_for, people, changes, approvals, "
         "count(rejection) AS rejection_count ORDER BY r.started_at DESC, p.id",
@@ -630,10 +692,18 @@ def affected_from_rows(row):
     )
 
 
+def _plan_expired(row, today) -> bool:
+    """True when the plan's recorded original day is before the household's day."""
+    changes = sorted((c for c in row["changes"] if c["id"] is not None), key=lambda c: c["id"])
+    day = original_day(json.loads(c["original"] or "{}") for c in changes)
+    return day is not None and day < today
+
+
 @router.get("/me/inbox")
 async def inbox(request: Request):
     state = get_state(request)
     person = request.state.member.person_id
+    today = state.onboarding.household_day()
     items = []
     for row in await _notification_plans(state.household):
         approved = person in row["approvals"]
@@ -654,7 +724,13 @@ async def inbox(request: Request):
                     "applied_at": str(_iso(applied_at)),
                 }
             )
-        elif row["valid"] and not row["rejected"] and not approved:
+        elif (
+            row["valid"]
+            and not row["rejected"]
+            and not approved
+            and not row["cancelled"]
+            and not _plan_expired(row, today)
+        ):
             items.append(
                 {
                     "kind": "approval_requested",
@@ -673,6 +749,12 @@ async def inbox(request: Request):
 async def member_events(request: Request):
     state = get_state(request)
     person = request.state.member.person_id
+    if state.notifier.open_streams(person) >= state.notifier.max_per_member:
+        raise HTTPException(
+            status_code=429,
+            detail="too many open streams for this member",
+            headers={"Retry-After": "5"},
+        )
 
     async def events():
         async with state.notifier.subscribe(person) as subscription:
@@ -825,11 +907,15 @@ async def _execute(
 ) -> None:
     reporter_token = reporter_context.set(reported_by)
     retry_token = retry_context.set(retry_of)
-    status = "ok"
-    try:
+    baseline_tasks: list[asyncio.Task] = []
+
+    async def body() -> None:
+        # Everything a run does, so one deadline bounds all of it.
+        status = "ok"
         baseline_task = None
         if mode in ("baseline", "both"):
             baseline_task = asyncio.create_task(_run_baseline(state, record, text, llm_factory))
+            baseline_tasks.append(baseline_task)
         if mode in ("graph", "both"):
             try:
                 log_ = _call_log(state)
@@ -844,7 +930,11 @@ async def _execute(
                     overrules=overrules or {},
                 )
                 await run_graph(
-                    ctx, text, run_id=record.run_id, day=state.onboarding.household_day()
+                    ctx,
+                    text,
+                    run_id=record.run_id,
+                    day=state.onboarding.household_day(),
+                    status="running",
                 )
                 try:
                     for plan in await _notification_plans(state.household, record.run_id):
@@ -875,18 +965,40 @@ async def _execute(
         await record.publish(
             "done", {"run_id": record.run_id, "status": status, "baseline": baseline}, finish=True
         )
-    except asyncio.CancelledError:
-        record.finished = True
-        raise
-    except Exception as exc:
-        log.exception("run failed")
+
+    async def say(event: str, data: dict, **kwargs) -> None:
         try:
-            await _finish_thread_run(state, record, "error")
+            await record.publish(event, data, **kwargs)
         except Exception:
-            log.exception("persisting failed run status failed")
-        await record.publish("error", {"message": _error_text(exc)})
-        await record.publish("done", {"run_id": record.run_id, "status": "error"}, finish=True)
+            log.exception("run event publish failed")
+
+    try:
+        try:
+            await asyncio.wait_for(body(), RUN_DEADLINE_S)
+        except TimeoutError:
+            log.error("run %s hit the %s second deadline", record.run_id, RUN_DEADLINE_S)
+            for task in baseline_tasks:
+                task.cancel()
+            await asyncio.gather(*baseline_tasks, return_exceptions=True)
+            try:
+                await _finish_thread_run(state, record, "error")
+            except Exception:
+                log.exception("persisting timed out run status failed")
+            await say("error", {"message": "the run took too long and was stopped"})
+            await say("done", {"run_id": record.run_id, "status": "error"}, finish=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.exception("run failed")
+            try:
+                await _finish_thread_run(state, record, "error")
+            except Exception:
+                log.exception("persisting failed run status failed")
+            await say("error", {"message": _error_text(exc)})
+            await say("done", {"run_id": record.run_id, "status": "error"}, finish=True)
     finally:
+        # Whatever happened above, this run must stop counting as running.
+        record.finished = True
         await _persist_budget(state)
         reporter_context.reset(reporter_token)
         retry_context.reset(retry_token)
@@ -934,6 +1046,7 @@ async def start_run(body: RunBody, request: Request):
         )
     except NoMatch as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    _run_quota(request)
     record = RunRecord(run_id=uuid4().hex)
     _thread_metadata(record, body.text, request.state.member.person_id, body.mode)
     state.runs[record.run_id] = record
@@ -1024,6 +1137,7 @@ async def card(plan_id: str, request: Request):
         plan_id,
         request.state.member.person_id,
         zone=state.onboarding.household_zone(),
+        today=state.onboarding.household_day(),
     )
 
 
@@ -1053,6 +1167,7 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
             llm_factory(CallLog(0))
         except (MissingApiKey, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+        _run_quota(request)
         # Reserve before the transaction yields, so another start/overrule cannot race it.
         record = RunRecord(run_id=uuid4().hex)
         _thread_metadata(record, target.text, target.reported_by, "graph")
@@ -1090,7 +1205,19 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
 
 @router.get("/runs/{run_id}/stream")
 async def run_stream(run_id: str, request: Request):
-    return stream_response(get_record(get_state(request), run_id))
+    state = get_state(request)
+    record = state.runs.get(run_id)
+    if record is None:
+        rows = await state.household.read(
+            "MATCH (r:Run {id: $id}) RETURN r.status AS status", {"id": run_id}
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="unknown run")
+        record = RunRecord(run_id=run_id)
+        await record.publish(
+            "done", {"run_id": run_id, "status": rows[0]["status"] or "done"}, finish=True
+        )
+    return stream_response(record)
 
 
 async def _plan_rows(household, run_id: str) -> list[dict]:
@@ -1149,7 +1276,7 @@ async def get_run(run_id: str, request: Request):
     household = state.household
     runs = await household.read(
         "MATCH (r:Run {id: $id}) RETURN r.mode AS mode, r.llm_provider AS provider, "
-        "r.llm_model AS model, r.started_at AS started_at",
+        "r.llm_model AS model, r.started_at AS started_at, r.status AS status",
         {"id": run_id},
     )
     record = state.runs.get(run_id)
@@ -1166,14 +1293,17 @@ async def get_run(run_id: str, request: Request):
         {"id": run_id},
     )
     disruption = await household.read(
-        "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(d:Disruption)-[a:AFFECTS]->(c:Commitment) "
+        "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(d:Disruption)-[a:AFFECTS]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment "
         "RETURN d.text AS text, a.kind AS kind, a.new_start AS new_start, a.new_end AS new_end, "
-        "c.id AS commitment_id, c.title AS title",
+        "c.id AS commitment_id, c.title AS title, c:RemovedCommitment AS removed",
         {"id": run_id},
     )
     breaks = await household.read(
-        "MATCH (:Run {id: $id})-[b:BROKE]->(c:Commitment) "
-        "RETURN c.id AS commitment_id, c.title AS title, b.hop AS hop, b.reason AS reason "
+        "MATCH (:Run {id: $id})-[b:BROKE]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment "
+        "RETURN c.id AS commitment_id, c.title AS title, b.hop AS hop, b.reason AS reason, "
+        "c:RemovedCommitment AS removed "
         "ORDER BY b.hop, c.id",
         {"id": run_id},
     )
@@ -1183,7 +1313,7 @@ async def get_run(run_id: str, request: Request):
     skip = {row["id"] for row in called}
     messages = await household.read(
         "MATCH (:Run {id: $id})-[:HAS_MESSAGE]->(m:Message) "
-        "OPTIONAL MATCH (m)-[:ABOUT]->(c:Commitment) "
+        "OPTIONAL MATCH (m)-[:ABOUT]->(c) WHERE c:Commitment OR c:RemovedCommitment "
         "RETURN m.id AS id, m.ts AS ts, m.from_agent AS from_agent, m.to_agent AS to_agent, "
         "m.kind AS kind, m.public_text AS public_text, c.id AS commitment_id ORDER BY m.ts",
         {"id": run_id},
@@ -1193,7 +1323,13 @@ async def get_run(run_id: str, request: Request):
     return _safe(
         {
             "run_id": run_id,
-            "status": "done" if record is None or record.finished else "running",
+            "status": run["status"] or "done"
+            if record is None
+            else (
+                ("error" if getattr(record, "status", None) == "error" else "done")
+                if record.finished
+                else "running"
+            ),
             "mode": run["mode"],
             "provider": run["provider"],
             "model": run["model"],
@@ -1221,14 +1357,41 @@ async def run_why(run_id: str, person_id: str, request: Request):
 
 @router.post("/plans/{plan_id}/approve")
 async def approve(plan_id: str, body: ApprovalBody, request: Request):
-    household = get_state(request).household
+    state = get_state(request)
+    household = state.household
     _require_self(request, body.person_id)
     affected = await affected_people(household, plan_id)
     if body.person_id not in affected:
         raise HTTPException(status_code=422, detail="person is not affected by this plan")
     async with _plan_decision_lock(request):
-        await record_approval(household, plan_id, body.person_id, body.decision)
+        await record_approval(
+            household,
+            plan_id,
+            body.person_id,
+            body.decision,
+            today=state.onboarding.household_day(),
+        )
     return {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
+
+
+@router.post("/plans/{plan_id}/cancel")
+async def cancel(plan_id: str, request: Request):
+    state = get_state(request)
+    affected = await affected_people(state.household, plan_id)
+    if not request.state.member.admin and request.state.member.person_id not in affected:
+        raise HTTPException(status_code=403, detail="person scope denied")
+    async with _plan_decision_lock(request):
+        run_id, changed = await cancel_plan(
+            state.household, plan_id, request.state.member.person_id
+        )
+    if changed:
+        try:
+            state.notifier.publish(
+                affected, {"kind": "run_updated", "run_id": run_id, "plan_id": plan_id}
+            )
+        except Exception:
+            log.exception("cancel notification failed")
+    return {"plan_id": plan_id, "status": "cancelled"}
 
 
 @router.post("/plans/{plan_id}/apply")
@@ -1238,7 +1401,12 @@ async def apply(plan_id: str, request: Request):
     if not request.state.member.admin and request.state.member.person_id not in affected:
         raise HTTPException(status_code=403, detail="person scope denied")
     async with _plan_decision_lock(request):
-        bookmark = await apply_plan(state.household, plan_id, private=state.private)
+        bookmark = await apply_plan(
+            state.household,
+            plan_id,
+            private=state.private,
+            today=state.onboarding.household_day(),
+        )
     try:
         rows = await state.household.read(
             "MATCH (r:Run)-[:PROPOSED]->(:Plan {id: $id}) RETURN r.id AS id", {"id": plan_id}
@@ -1353,20 +1521,20 @@ async def export(person_id: str, request: Request):
 async def query(body: QueryBody, request: Request):
     state = get_state(request)
     household = state.household
-    state.limiter.hit(
-        "query",
-        request.state.member.person_id,
-        limit=QUERY_CALLS_PER_MINUTE,
-        window_s=QUERY_WINDOW_S,
-    )
+    person = request.state.member.person_id
+    # One budget for /query and /query/viz-ticket, so the two cannot double the allowance.
+    state.limiter.hit("explorer", person, limit=QUERY_CALLS_PER_MINUTE, window_s=QUERY_WINDOW_S)
     started = time.perf_counter()
     try:
-        answer = await household.read_with(
-            body.cypher,
-            answer_reader(QUERY_ROW_CAP),
-            max_limit=QUERY_MAX_LIMIT,
-            timeout_ms=QUERY_TIMEOUT_MS,
-        )
+        async with state.explorer.slot(person):
+            answer = await household.read_with(
+                body.cypher,
+                answer_reader(QUERY_ROW_CAP),
+                max_limit=QUERY_MAX_LIMIT,
+                timeout_ms=QUERY_TIMEOUT_MS,
+                lane=LANE_BACKGROUND,
+                queue_wait_ms=QUERY_QUEUE_WAIT_MS,
+            )
     except LimitRequired as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except ReadOnlyViolation:
@@ -1395,11 +1563,16 @@ async def query_presets(request: Request):
 async def query_viz_ticket(body: QueryBody, request: Request):
     state = get_state(request)
     state.limiter.hit(
-        "viz-ticket",
+        "explorer",
         request.state.member.person_id,
         limit=QUERY_CALLS_PER_MINUTE,
         window_s=QUERY_WINDOW_S,
     )
+    try:
+        # A ticket always stands for a bounded query; the read-only check runs at redeem.
+        require_limit(body.cypher, QUERY_MAX_LIMIT)
+    except LimitRequired as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     ticket = state.viz_tickets.issue(body.cypher)
     return {"url": f"{state.settings.public_base_url.rstrip('/')}/query/viz/{ticket}"}
 
@@ -1414,7 +1587,14 @@ async def query_viz(ticket: str, request: Request):
         raise HTTPException(status_code=404, detail="not found")
     status, page = 200, ""
     try:
-        page = await state.household.read_with(cypher, draw, timeout_ms=QUERY_TIMEOUT_MS)
+        async with state.explorer.slot(None):
+            page = await state.household.read_with(
+                cypher,
+                draw,
+                timeout_ms=QUERY_TIMEOUT_MS,
+                lane=LANE_BACKGROUND,
+                queue_wait_ms=QUERY_QUEUE_WAIT_MS,
+            )
     except ReadOnlyViolation:
         status, page = 400, message_page(WRITE_REFUSED)
     except relate.Error as exc:

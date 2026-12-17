@@ -101,7 +101,12 @@ async def run_graph_mode(
 
 
 async def run_graph(
-    ctx: RunContext, text: str, *, day: date = date(2026, 12, 15), run_id: str | None = None
+    ctx: RunContext,
+    text: str,
+    *,
+    day: date = date(2026, 12, 15),
+    run_id: str | None = None,
+    status: str | None = None,
 ) -> tuple[RunResult, CoordinatorTools]:
     run_id = run_id or uuid4().hex
     dependents = await ctx.household.read("MATCH (d:Person {is_dependent: true}) RETURN d.id AS id")
@@ -194,6 +199,7 @@ async def run_graph(
         model=ctx.llm.model,
         originals=tools.originals,
         trigger_version=tools.trigger_version,
+        status=status,
     )
     await ctx.emit({"type": "plans", "plans": [p.model_dump(mode="json") for p in result.plans]})
     return result, tools

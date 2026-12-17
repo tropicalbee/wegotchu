@@ -5,7 +5,6 @@ All persistence goes through StoreActor instances; raw credentials never enter R
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import secrets
@@ -16,6 +15,8 @@ from datetime import UTC, datetime, timedelta
 from ..config import (
     DEVICE_LINK_TTL_MINUTES,
     GUEST_TTL_HOURS,
+    INVITE_TTL_HOURS,
+    TOKEN_ABSOLUTE_DAYS,
     TOKEN_LAST_USED_WRITE_HOURS,
     TOKEN_LIFETIME_DAYS,
     TOKEN_REFRESH_AFTER_HOURS,
@@ -25,6 +26,12 @@ from ..graph.actor import GuardFailed, StoreActor
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _token_expiry(created: datetime, expires: datetime | None) -> datetime:
+    """When a token stops working: its sliding expiry, never past the absolute limit."""
+    sliding = expires or created + timedelta(days=TOKEN_LIFETIME_DAYS)
+    return min(sliding, created + timedelta(days=TOKEN_ABSOLUTE_DAYS))
 
 
 class AuthError(Exception):
@@ -97,24 +104,33 @@ class AuthStore:
         self.auth = auth
         self.household = household
         self.now = now
-        self._refresh_lock = asyncio.Lock()
 
-    async def create_invite(self, person_id: str, *, ttl: timedelta = timedelta(hours=24)) -> str:
-        code, _ = await self._issue_invite(person_id, ttl)
+    async def create_invite(
+        self, person_id: str, *, ttl: timedelta = timedelta(hours=INVITE_TTL_HOURS)
+    ) -> str:
+        code, _ = await self.issue_invite(person_id, ttl=ttl)
         return code
 
     async def has_live_token(self, person_id: str) -> bool:
         rows = await self.auth.read(
-            "MATCH (t:Token {person_id: $person}) WHERE t.revoked_at IS NULL AND t.expires_at > $now RETURN count(t) AS n",
-            {"person": person_id, "now": self.now()},
+            "MATCH (t:Token {person_id: $person}) WHERE t.revoked_at IS NULL "
+            "RETURN t.created_at AS created_at, t.expires_at AS expires_at",
+            {"person": person_id},
         )
-        return bool(rows[0]["n"])
+        now = self.now()
+        return any(
+            _token_expiry(_as_datetime(r["created_at"]), _as_datetime(r["expires_at"])) > now
+            for r in rows
+        )
 
     async def create_device_link(self, person_id: str) -> tuple[str, datetime]:
         """A short-lived ordinary invite for the same person; joining adds a device."""
-        return await self._issue_invite(person_id, timedelta(minutes=DEVICE_LINK_TTL_MINUTES))
+        return await self.issue_invite(person_id, ttl=timedelta(minutes=DEVICE_LINK_TTL_MINUTES))
 
-    async def _issue_invite(self, person_id: str, ttl: timedelta) -> tuple[str, datetime]:
+    async def issue_invite(
+        self, person_id: str, *, ttl: timedelta = timedelta(hours=INVITE_TTL_HOURS)
+    ) -> tuple[str, datetime]:
+        """A single-use invite and the exact expiry stored with it."""
         people = await self.household.read(
             "MATCH (p:Person {id: $person_id}) RETURN p.has_agent AS has_agent",
             {"person_id": person_id},
@@ -186,59 +202,61 @@ class AuthStore:
     async def authenticate(self, token: str) -> Member:
         if not isinstance(token, str) or not token.startswith("wgt_"):
             raise Unauthenticated("unauthenticated")
-        async with self._refresh_lock:
-            rows = await self.auth.read(
-                "MATCH (t:Token {token_hash: $token_hash}) WHERE t.revoked_at IS NULL "
-                "RETURN t.person_id AS person_id, t.created_at AS created_at, "
-                "t.expires_at AS expires_at, t.refreshed_at AS refreshed_at, "
-                "t.last_used_at AS last_used_at",
-                {"token_hash": _digest(token)},
+        # No lock: reads and the idempotent stamp write go through the store actors, which
+        # serialize themselves, so one slow household read must not queue every other member.
+        rows = await self.auth.read(
+            "MATCH (t:Token {token_hash: $token_hash}) WHERE t.revoked_at IS NULL "
+            "RETURN t.person_id AS person_id, t.created_at AS created_at, "
+            "t.expires_at AS expires_at, t.refreshed_at AS refreshed_at, "
+            "t.last_used_at AS last_used_at",
+            {"token_hash": _digest(token)},
+        )
+        if not rows:
+            raise Unauthenticated("unauthenticated")
+        row = rows[0]
+        created = row["created_at"]
+        if isinstance(created, str):
+            created = datetime.fromisoformat(created)
+        expires = _token_expiry(created, _as_datetime(row["expires_at"]))
+        refreshed = row["refreshed_at"] or created
+        if isinstance(refreshed, str):
+            refreshed = datetime.fromisoformat(refreshed)
+        now = self.now()
+        if expires <= now:
+            raise Unauthenticated("unauthenticated")
+        people = await self.household.read(
+            "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest, p.guest_since AS guest_since",
+            {"person_id": row["person_id"]},
+        )
+        if not people or not people[0].get("has_agent", False):
+            raise Unauthenticated("unauthenticated")
+        person = people[0]
+        if (
+            person["guest"]
+            and person["guest_since"]
+            and now - _as_datetime(person["guest_since"]) > timedelta(hours=GUEST_TTL_HOURS)
+        ):
+            raise Unauthenticated("unauthenticated")
+        last_used = _as_datetime(row["last_used_at"]) or refreshed
+        refresh_due = now - refreshed > timedelta(hours=TOKEN_REFRESH_AFTER_HOURS)
+        stamp_due = now - last_used > timedelta(hours=TOKEN_LAST_USED_WRITE_HOURS)
+        if refresh_due or stamp_due:
+            # One write serves both: the device list needs a fresh last-used time at
+            # most hourly, and the expiry slides forward at most daily.
+            await self.auth.write(
+                "MATCH (t:Token {token_hash: $hash}) WHERE t.revoked_at IS NULL "
+                "SET t.last_used_at = $now"
+                + (", t.expires_at = $expires, t.refreshed_at = $now" if refresh_due else ""),
+                {
+                    "hash": _digest(token),
+                    "expires": min(
+                        now + timedelta(days=TOKEN_LIFETIME_DAYS),
+                        created + timedelta(days=TOKEN_ABSOLUTE_DAYS),
+                    ),
+                    "now": now,
+                },
             )
-            if not rows:
-                raise Unauthenticated("unauthenticated")
-            row = rows[0]
-            created = row["created_at"]
-            if isinstance(created, str):
-                created = datetime.fromisoformat(created)
-            expires = row["expires_at"] or created + timedelta(days=TOKEN_LIFETIME_DAYS)
-            refreshed = row["refreshed_at"] or created
-            if isinstance(expires, str):
-                expires = datetime.fromisoformat(expires)
-            if isinstance(refreshed, str):
-                refreshed = datetime.fromisoformat(refreshed)
-            now = self.now()
-            if expires <= now:
-                raise Unauthenticated("unauthenticated")
-            people = await self.household.read(
-                "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest, p.guest_since AS guest_since",
-                {"person_id": row["person_id"]},
-            )
-            if not people or not people[0].get("has_agent", False):
-                raise Unauthenticated("unauthenticated")
-            person = people[0]
-            if (
-                person["guest"]
-                and person["guest_since"]
-                and now - _as_datetime(person["guest_since"]) > timedelta(hours=GUEST_TTL_HOURS)
-            ):
-                raise Unauthenticated("unauthenticated")
-            last_used = _as_datetime(row["last_used_at"]) or refreshed
-            refresh_due = now - refreshed > timedelta(hours=TOKEN_REFRESH_AFTER_HOURS)
-            stamp_due = now - last_used > timedelta(hours=TOKEN_LAST_USED_WRITE_HOURS)
-            if refresh_due or stamp_due:
-                # One write serves both: the device list needs a fresh last-used time at
-                # most hourly, and the expiry slides forward at most daily.
-                await self.auth.write(
-                    "MATCH (t:Token {token_hash: $hash}) WHERE t.revoked_at IS NULL "
-                    "SET t.last_used_at = $now"
-                    + (", t.expires_at = $expires, t.refreshed_at = $now" if refresh_due else ""),
-                    {
-                        "hash": _digest(token),
-                        "expires": now + timedelta(days=TOKEN_LIFETIME_DAYS),
-                        "now": now,
-                    },
-                )
-            return Member(row["person_id"], bool(person.get("admin", False)), bool(person["guest"]))
+        return Member(row["person_id"], bool(person.get("admin", False)), bool(person["guest"]))
 
     async def revoke(self, token: str) -> None:
         await self.authenticate(token)
@@ -260,9 +278,7 @@ class AuthStore:
         devices = []
         for row in rows:
             created = _as_datetime(row["created_at"])
-            expires = _as_datetime(row["expires_at"]) or created + timedelta(
-                days=TOKEN_LIFETIME_DAYS
-            )
+            expires = _token_expiry(created, _as_datetime(row["expires_at"]))
             if expires <= now:
                 continue
             last_used = _as_datetime(row["last_used_at"]) or _as_datetime(row["refreshed_at"])
@@ -476,6 +492,12 @@ class AuthStore:
             {"person": person_id, "now": self.now()},
         )
 
+    async def remove_all_google_links(self) -> None:
+        await self.auth.write(
+            "MATCH (g:GoogleLink) SET g.removed_at = $now, g.refresh_token_sealed = NULL",
+            {"now": self.now()},
+        )
+
     async def issue_setup_code(self) -> str:
         code = "wgs_" + secrets.token_urlsafe(32)
         now = self.now()
@@ -585,11 +607,7 @@ class AuthStore:
         return {
             row["person_id"]
             for row in rows
-            if (
-                _as_datetime(row["expires_at"])
-                or _as_datetime(row["created_at"]) + timedelta(days=TOKEN_LIFETIME_DAYS)
-            )
-            > now
+            if _token_expiry(_as_datetime(row["created_at"]), _as_datetime(row["expires_at"])) > now
         }
 
     async def revoke_all(self) -> None:

@@ -76,11 +76,11 @@ def test_private_data_isolated_from_household(tmp_path):
             await actor.close()
         for person_id, private in seed.private.items():
             actor = StoreActor(tmp_path / "private" / person_id)
+            keys = KeyRing(tmp_path / "keys")
+            keys.ensure_key(person_id)
             try:
                 await actor.start()
-                await build_private(
-                    PrivateStore(actor, person_id, KeyRing(tmp_path / "keys")), private
-                )
+                await build_private(PrivateStore(actor, person_id, keys), private)
                 await actor.flush()
             finally:
                 await actor.close()
@@ -149,6 +149,7 @@ def test_demo_links_reseals_seed_busy_title_without_deleting_records(tmp_path, c
         finally:
             await household.close()
         for person_id, private_seed in seed.private.items():
+            keys.ensure_key(person_id)
             actor = StoreActor(original / "private" / person_id)
             try:
                 await actor.start()

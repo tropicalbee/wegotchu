@@ -1,7 +1,9 @@
-MATCH (target:Commitment {id: $commitment_id})-[:AT]->(tl:Location)
+MATCH (target:Commitment {id: $commitment_id})
+OPTIONAL MATCH (target)-[:AT]->(tl:Location)
 MATCH (p:Person)
 WHERE p.is_dependent = false AND coalesce(p.guest, false) = false AND ($capability <> 'driver' OR p.can_drive = true)
-OPTIONAL MATCH (c:Commitment {owner_id: p.id})-[:AT]->(cl:Location)
+OPTIONAL MATCH (c:Commitment {owner_id: p.id})
+OPTIONAL MATCH (c)-[:AT]->(cl:Location)
 OPTIONAL MATCH (cl)-[ct:TRAVEL]->(tl)
 OPTIONAL MATCH (tl)-[tc:TRAVEL]->(cl)
 WITH p, target, c, coalesce(ct.minutes, 0) AS to_minutes, coalesce(tc.minutes, 0) AS from_minutes

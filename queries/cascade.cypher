@@ -1,7 +1,7 @@
 UNWIND $changed AS a
 UNWIND $effective AS b
-MATCH (ca:Commitment {id: a.id})-[:AT]->(la:Location)
-MATCH (cb:Commitment {id: b.id})-[:AT]->(lb:Location)
+OPTIONAL MATCH (:Commitment {id: a.id})-[:AT]->(la:Location)
+OPTIONAL MATCH (:Commitment {id: b.id})-[:AT]->(lb:Location)
 OPTIONAL MATCH (la)-[ab:TRAVEL]->(lb)
 OPTIONAL MATCH (lb)-[ba:TRAVEL]->(la)
 WITH a, b, coalesce(ab.minutes, 0) AS ab_minutes, coalesce(ba.minutes, 0) AS ba_minutes

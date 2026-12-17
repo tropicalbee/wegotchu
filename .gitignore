@@ -18,6 +18,10 @@ backend/.venv/
 relate-data/auth/
 relate-data/keys/
 relate-data-old/
+**/keys/
+*.key
+relate-data*/auth/
+relate-data-*/
 node_modules/
 frontend/dist/
 *.tsbuildinfo
