@@ -187,3 +187,36 @@ def test_demo_data_links_graph_to_baseline(demo_data_dir):
             await actor.close()
 
     assert asyncio.run(scenario()) == [{"graph_mode": "graph", "baseline_mode": "baseline"}]
+
+
+def test_demo_data_plan_end_states(demo_data_dir):
+    directory, run_id = demo_data_dir
+
+    async def scenario():
+        actor = StoreActor(directory / "household", read_only=True)
+        try:
+            applied = await actor.read("MATCH (p:Plan) WHERE p.applied = true RETURN p.id AS id")
+            others = await actor.read(
+                "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan) "
+                "WHERE coalesce(p.applied, false) = false "
+                "RETURN p.id AS id, p.superseded_by AS superseded_by",
+                {"id": run_id},
+            )
+            breakdowns = await actor.read(
+                "MATCH (p:Plan) WHERE p.score_breakdown_json IS NOT NULL "
+                "RETURN p.score_breakdown_json AS raw"
+            )
+            return applied, others, breakdowns
+        finally:
+            await actor.close()
+
+    applied, others, breakdowns = asyncio.run(scenario())
+    assert len(applied) == 1
+    assert others, "graph run should propose more than the applied plan"
+    assert all(row["superseded_by"] == applied[0]["id"] for row in others)
+    assert breakdowns
+    for row in breakdowns:
+        parsed = json.loads(row["raw"])
+        assert "terms" in parsed
+        keys = parsed["terms"].keys()
+        assert "move" not in keys and "drop" not in keys
