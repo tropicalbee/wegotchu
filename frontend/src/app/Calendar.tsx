@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
-import { fromSettings, keepOrigin, navigate } from "./navigation";
+import { keepOrigin, navigate, returnTo } from "./navigation";
 import { useCalendar } from "./useCalendar";
 import { OnboardingState, FieldError } from "./OnboardingState";
 
@@ -68,20 +68,20 @@ export function Calendar({ client = api }: { client?: Api }) {
   const state = useCalendar(client);
   const [url, setUrl] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const settings = fromSettings();
+  const origin = returnTo();
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
         <button
           type="button"
           aria-label="Back"
-          onClick={() => navigate(settings ? "/app/settings" : "/app/invites")}
+          onClick={() => navigate(origin ?? "/app/invites")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        {settings ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">1 of 3</span>}
+        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">1 of 3</span>}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -125,7 +125,7 @@ export function Calendar({ client = api }: { client?: Api }) {
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <Button disabled={state.pending.link || state.status === "loading" || !state.summary && !url.trim()} onClick={() => state.summary ? void state.skip() : void state.connect(url)} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{state.pending.link ? "Connecting..." : state.summary ? "Continue" : "Connect calendar"}</Button>
-        {!settings && (
+        {!origin && (
           <button type="button" disabled={state.pending.skip} onClick={() => void state.skip()} className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">
             Skip for now
           </button>

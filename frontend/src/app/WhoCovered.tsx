@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, HeartHandshake } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import api, { type Api } from "./api";
 import { Face, LaptopShell } from "./LaptopShell";
+import { load as cached, peek, register } from "./screenCache";
 import { message } from "./useOnboarding";
 
 type Person = { person_id: string | null; name: string; load: number; covered: number; total: number; overloaded: boolean };
@@ -58,14 +60,17 @@ function History({ covers }: { covers: Cover[] }) {
   );
 }
 
+export const loadCovered = (client: Api) => client.get<Ledger>("/ledger");
+register("covered", loadCovered);
+
 /** Fairness over time: who has been absorbing the family's broken plans, and who gets a break next. */
 export function WhoCovered({ client = api }: { client?: Api }) {
-  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [ledger, setLedger] = useState<Ledger | null>(() => peek<Ledger>(client, "covered") ?? null);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    client.get<Ledger>("/ledger").then(
-      (value) => { if (active) setLedger(value); },
+    cached(client, "covered", loadCovered).then(
+      (value) => { if (active) { setLedger(value); setError(""); } },
       (failure) => { if (active) setError(message(failure)); },
     );
     return () => { active = false; };
@@ -76,11 +81,11 @@ export function WhoCovered({ client = api }: { client?: Api }) {
     <LaptopShell active="Who covered" client={client} mainClassName="overflow-y-auto">
           <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
             <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Who covered</h1>
-            <p className="mt-1 max-w-[36rem] text-[0.875rem] leading-relaxed text-ink-3">
+            <div className="mt-1 max-w-[36rem] text-[0.875rem] leading-relaxed text-ink-3">
               {ledger
                 ? `The last ${ledger.window_days} days. Older covers count for less, half as much every ${ledger.half_life_days} days, so one busy week doesn’t follow anyone around.`
-                : error ? "" : "Loading the family’s covers..."}
-            </p>
+                : error ? "" : <Skeleton className="h-10 w-full max-w-[32rem]" />}
+            </div>
 
             {resting.length > 0 && (
               <p className="mt-6 flex items-start gap-2.5 rounded-xl border border-line bg-pane px-4 py-3 text-[0.875rem] text-ink-2">
@@ -93,6 +98,11 @@ export function WhoCovered({ client = api }: { client?: Api }) {
               </p>
             )}
 
+            {!ledger && !error && (
+              <div role="status" aria-busy="true" aria-label="Loading the family's covers" className="mt-6 flex flex-col gap-3">
+                {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-11 rounded-xl" />)}
+              </div>
+            )}
             {error && <p role="alert" className="mt-6 text-[0.875rem] text-ink-2">{error}</p>}
             {ledger && <Loads people={ledger.people} />}
 

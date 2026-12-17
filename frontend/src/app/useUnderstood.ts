@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import api, { type Api } from "./api";
-import { fromSettings, navigate } from "./navigation";
+import { navigate, returnTo } from "./navigation";
 import { type Me } from "./onboarding";
 import { type OwnCommitment } from "./useCalendar";
 import { useOnboarding } from "./useOnboarding";
@@ -20,7 +20,7 @@ export function useUnderstood(client: Api = api) {
   const confirm = () => state.action("confirm", async () => {
     const ids = (state.data?.proposals ?? []).filter((proposal) => proposal.kind !== "flexibility" && answers[proposal.id] === "yes").map((proposal) => proposal.id);
     if (ids.length || Object.keys(flexibility).length) await client.post("/builder/confirm", { person_id: state.data!.me.person_id, proposal_ids: ids, flexibility });
-    navigate(fromSettings() ? "/app/settings" : "/app/notes"); return true;
+    navigate(returnTo() ?? "/app/notes"); return true;
   });
   return { ...state, answers, flexibility, answer: (id: string, value: "yes" | "no") => setAnswers((old) => ({ ...old, [id]: value })), chooseFlexibility: (id: string, value: Flexibility) => setFlexibility((old) => ({ ...old, [id]: value })), confirm };
 }

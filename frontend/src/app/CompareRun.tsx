@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import { Persona } from "../landing/Persona";
@@ -106,7 +107,7 @@ export function CompareRun({ client = api, runId }: { client?: Api; runId?: stri
           <p className="text-[0.8125rem] text-ink-3">The same change, the same model, the same checks</p>
           <h1 className="mt-1.5 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">{loaded ? disruption : "Compare with flat calendar"}</h1>
         </div>
-        {loading ? <p role="status" className="px-8 py-7 text-ink-3">Loading comparison...</p> : error ? <p role="alert" className="px-8 py-7 text-ink-2">{error}</p> : !loaded ? <p className="px-8 py-7 text-ink-2">No runs yet. <a href="/app" className="underline">Open the family thread</a></p> : <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
+        {loading ? <div role="status" aria-busy="true" aria-label="Loading the comparison" className="grid grid-cols-1 gap-6 px-5 py-7 sm:px-8 md:grid-cols-2"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div> : error ? <p role="alert" className="px-8 py-7 text-ink-2">{error}</p> : !loaded ? <p className="px-8 py-7 text-ink-2">No runs yet. <a href="/app" className="underline">Open the family thread</a></p> : <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
           <div className="flex px-5 py-7 sm:px-8"><Side side={sides[0]} disruption={disruption} /></div>
           <div aria-hidden className="hidden bg-line md:block" />
           <div className="flex border-t border-line px-5 py-7 sm:px-8 md:border-t-0"><Side side={sides[1]} disruption={disruption} /></div>

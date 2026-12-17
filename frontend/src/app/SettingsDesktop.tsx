@@ -1,8 +1,11 @@
+import { useEffect } from "react";
 import { ChevronRight, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import api, { type Api } from "./api";
 import { Face, LaptopShell } from "./LaptopShell";
+import { SettingsSkeleton } from "./OnboardingState";
+import { prefetch } from "./screenCache";
 import { settingsGroups, useSettings, type SettingsRow } from "./useSettings";
 
 function Rows({ rows }: { rows: SettingsRow[] }) {
@@ -63,6 +66,7 @@ function Section({ title, about, children }: { title: string; about: string; chi
 /** Laptop Settings: your calendar in, fixes out, your agent, and where you are signed in. */
 export function SettingsDesktop({ client = api }: { client?: Api }) {
   const view = useSettings(client);
+  useEffect(() => { prefetch(client, ["my-calendar"]); }, [client]);
   const data = view.data;
   const family = data?.me.household_name || "Our family";
   return (
@@ -79,8 +83,8 @@ export function SettingsDesktop({ client = api }: { client?: Api }) {
             )}
           </div>
         </div>
-        {view.status === "loading" && <p role="status" className="text-[0.875rem] text-ink-3">Loading your settings...</p>}
-        {view.errors.load && (
+        {view.status === "loading" && !data && <SettingsSkeleton />}
+        {view.errors.load && !data && (
           <div role="alert" className="text-[0.875rem] text-ink-2">
             {view.errors.load}
             <Button variant="outline" className="ml-3 h-8 rounded-full" onClick={() => void view.retry()}>Retry</Button>

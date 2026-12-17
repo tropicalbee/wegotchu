@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Settings } from "lucide-react";
-import type { Api } from "./api";
+import api, { type Api } from "./api";
 import { Composer, chipsFor } from "./Composer";
 import { HowWeGotHere } from "./HowWeGotHere";
+import { prefetch } from "./screenCache";
 import { PlanCard } from "./PlanCard";
 import { AppFace, Bubble, Bubbles, Face, Wide } from "./ThreadBubbles";
 import { EmptyThread, ErrorState, OfflineBanner, Skeleton, TypingBubble } from "./ThreadStates";
@@ -55,14 +56,15 @@ export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: 
 export function Thread({ client }: { client?: Api }) {
   const thread = useThread(client);
   const { state, member } = thread;
+  const warm = (key: string) => ({ onPointerEnter: () => prefetch(client ?? api, [key]), onFocus: () => prefetch(client ?? api, [key]) });
   const names = [...new Set([member?.name, ...state.items.map((item) => item.kind === "message" ? item.name : item.reporter_name)].filter((name): name is string => Boolean(name)))];
   return <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
     <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5">
       <span aria-hidden className="relative size-10 shrink-0"><Face name={names[0] ?? "Family"} className="absolute top-0 left-0 size-[1.625rem]" /><Face name={names[1] ?? names[0] ?? "Family"} className="absolute right-0 bottom-0 size-[1.625rem] ring-2 ring-paper" /></span>
       <div className="min-w-0 leading-tight"><h1 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">Our family</h1><p className="truncate text-[0.75rem] text-ink-3">{names.join(", ")}</p></div>
       <span className="ml-auto flex items-center gap-1">
-        <a href="/app/settings" aria-label="Settings" className="grid size-9 place-items-center rounded-full text-ink-3 hover:bg-raised hover:text-ink"><Settings aria-hidden className="size-4" strokeWidth={1.75} /></a>
-        {member?.admin && <a href="/app/family" aria-label="Our family" className="grid size-9 place-items-center rounded-full hover:bg-raised"><ChevronDown aria-hidden className="size-4 -rotate-90 text-ink-3" strokeWidth={2} /></a>}
+        <a href="/app/settings" aria-label="Settings" {...warm("settings")} className="grid size-9 place-items-center rounded-full text-ink-3 hover:bg-raised hover:text-ink"><Settings aria-hidden className="size-4" strokeWidth={1.75} /></a>
+        {member?.admin && <a href="/app/family" aria-label="Our family" {...warm("family")} className="grid size-9 place-items-center rounded-full hover:bg-raised"><ChevronDown aria-hidden className="size-4 -rotate-90 text-ink-3" strokeWidth={2} /></a>}
       </span>
     </header>
     {state.offline && <OfflineBanner />}

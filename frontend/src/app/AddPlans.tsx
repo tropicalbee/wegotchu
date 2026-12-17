@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import { useState } from "react";
 import api, { type Api } from "./api";
-import { fromSettings, navigate } from "./navigation";
+import { navigate, returnTo } from "./navigation";
 import { clock, dayLabel } from "./runModel";
 import { useCalendar, type ManualSpec } from "./useCalendar";
 import { OnboardingState, FieldError } from "./OnboardingState";
@@ -57,7 +57,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
   const [repeat, setRepeat] = useState<ManualSpec["repeat"]>("none");
   const [place, setPlace] = useState("");
   const [dependent, setDependent] = useState("");
-  const back = () => navigate(fromSettings() ? "/app/settings" : "/app/calendar");
+  const back = () => navigate(returnTo() ?? "/app/calendar");
   const add = () => state.add({ title, start: `${state.data?.day}T${begin}`, end: `${state.data?.day}T${end}`, repeat, place_id: place || null, for_person_id: dependent || null, visibility: "shared" });
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">

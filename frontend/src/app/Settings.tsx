@@ -1,9 +1,12 @@
+import { useEffect } from "react";
 import { ChevronLeft, ChevronRight, Link2, LogOut, Users } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
 import { navigate } from "./navigation";
+import { SettingsSkeleton } from "./OnboardingState";
+import { prefetch } from "./screenCache";
 import { settingsGroups, useSettings, type SettingsRow } from "./useSettings";
 
 type Row = Pick<SettingsRow, "icon" | "label" | "value" | "hint" | "action" | "onClick" | "busy">;
@@ -38,6 +41,7 @@ function Group({ title, rows, note }: { title: string; rows: Row[]; note?: strin
 
 export function Settings({ client = api }: { client?: Api }) {
   const view = useSettings(client);
+  useEffect(() => { prefetch(client, ["my-calendar"]); }, [client]);
   const data = view.data;
   const family = data?.me.household_name || "Our family";
   return (
@@ -56,8 +60,8 @@ export function Settings({ client = api }: { client?: Api }) {
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {view.status === "loading" && <p role="status" className="mt-4 px-1 text-[0.875rem] text-ink-3">Loading your settings...</p>}
-        {view.errors.load && (
+        {view.status === "loading" && !data && <SettingsSkeleton className="mt-4" />}
+        {view.errors.load && !data && (
           <div role="alert" className="mt-4 px-1 text-[0.875rem] text-ink-2">
             {view.errors.load}
             <Button variant="outline" className="mt-2 block rounded-full" onClick={() => void view.retry()}>Retry</Button>

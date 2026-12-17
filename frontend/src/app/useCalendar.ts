@@ -1,11 +1,15 @@
 import { useCallback, useState } from "react";
 import api, { ApiError, type Api } from "./api";
-import { fromSettings, keepOrigin, navigate } from "./navigation";
+import { keepOrigin, navigate, returnTo } from "./navigation";
+import { invalidate } from "./screenCache";
 import { seen, type Checklist, type Me, type PlacesData } from "./onboarding";
 import { useOnboarding } from "./useOnboarding";
 
 export type ImportSummary = { imported: number; updated: number; removed: number; unknown_locations: string[] };
-export type OwnCommitment = { id: string; title: string; start: string; end: string; source: string };
+export type OwnCommitment = {
+  id: string; title: string; start: string; end: string; source: string;
+  visibility?: "shared" | "busy_only"; place_id?: string | null; for_person_id?: string | null; requires?: string | null;
+};
 export type ManualSpec = { title: string; start: string; end: string; repeat: "none" | "weekdays" | "weekly"; place_id: string | null; for_person_id: string | null; visibility: "shared" | "busy_only" };
 const ADDED_KEY = "plans_added";
 /** Read and clear the count handed over by add(), so the note shows once and never on a later visit. */
@@ -23,18 +27,20 @@ export function useCalendar(client: Api = api) {
   }, [client]);
   const state = useOnboarding(load);
   const connect = (url: string) => state.action("link", async () => {
-    const result = await client.put<ImportSummary>("/me/calendar-link", { url }); setSummary(result); await state.retry(); return true;
+    const result = await client.put<ImportSummary>("/me/calendar-link", { url }); setSummary(result); invalidate(client, "my-calendar"); await state.retry(); return true;
   });
   const upload = (file: File) => state.action("file", async () => {
     if (file.size > 1048576) throw new ApiError(413, "Calendar exceeds 1 MB");
-    const result = await client.upload<ImportSummary>(state.data!.me.person_id, file); setSummary(result); await state.retry(); return true;
+    const result = await client.upload<ImportSummary>(state.data!.me.person_id, file); setSummary(result); invalidate(client, "my-calendar"); await state.retry(); return true;
   });
   const add = (spec: ManualSpec) => state.action("plan", async () => {
     const result = await client.post<{ commitments: OwnCommitment[] }>("/me/commitments", spec); try { window.sessionStorage.setItem(ADDED_KEY, String(result.commitments.length)); } catch { /* storage blocked: the note is skipped */ }
-    navigate(keepOrigin("/app/calendar")); return true;
+    invalidate(client, "my-calendar");
+    navigate(returnTo() === "/app/my-calendar" ? "/app/my-calendar" : keepOrigin("/app/calendar")); return true;
   });
   const skip = async () => {
-    if (fromSettings()) { navigate("/app/settings"); return; }
+    const origin = returnTo();
+    if (origin) { navigate(origin); return; }
     const checklist = await client.get<Checklist>("/household/checklist");
     const hasCalendar = checklist.people.find((p) => p.person_id === state.data?.me.person_id)?.has_calendar;
     if (!hasCalendar) seen("calendar_skipped", true);

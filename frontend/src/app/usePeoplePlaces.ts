@@ -2,19 +2,23 @@ import { useCallback, useState } from "react";
 import api, { ApiError, type Api } from "./api";
 import { type Checklist, type Me, type PlacesData } from "./onboarding";
 import { refreshFamily } from "./LaptopShell";
+import { register } from "./screenCache";
 import { useOnboarding } from "./useOnboarding";
 
 export type PersonSpec = { name: string; role: string; can_drive?: boolean; has_agent?: boolean; is_dependent?: boolean; cared_for_by?: string[] };
+export async function loadPeoplePlaces(client: Api) {
+  if (!client.token()) return { me: null, checklist: { people: [], places_without_travel: [] } as Checklist, places: [] as PlacesData["places"], travel: [] as PlacesData["travel"], suggestions: [] as { name: string; owner_id: string | null }[] };
+  const [me, checklist, places, suggestions] = await Promise.all([
+    client.get<Me>("/me"), client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places"), client.get<{ suggestions: { name: string; owner_id: string | null }[] }>("/household/places/suggestions"),
+  ]);
+  return { me, checklist, ...places, suggestions: suggestions.suggestions };
+}
+register("places", loadPeoplePlaces);
+
 export function usePeoplePlaces(client: Api = api) {
   const [draftPeople, setDraftPeople] = useState<PersonSpec[]>([]);
-  const load = useCallback(async () => {
-    if (!client.token()) return { me: null, checklist: { people: [], places_without_travel: [] } as Checklist, places: [] as PlacesData["places"], travel: [] as PlacesData["travel"], suggestions: [] as { name: string; owner_id: string | null }[] };
-    const [me, checklist, places, suggestions] = await Promise.all([
-      client.get<Me>("/me"), client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places"), client.get<{ suggestions: { name: string; owner_id: string | null }[] }>("/household/places/suggestions"),
-    ]);
-    return { me, checklist, ...places, suggestions: suggestions.suggestions };
-  }, [client]);
-  const state = useOnboarding(load);
+  const load = useCallback(() => loadPeoplePlaces(client), [client]);
+  const state = useOnboarding(load, { key: "places", client });
   const addPerson = (spec: PersonSpec) => state.action("name", async () => {
     if (!client.token()) { setDraftPeople((old) => [...old, spec]); return true; }
     await client.post("/household/people", spec); refreshFamily(client); await state.retry(); return true;

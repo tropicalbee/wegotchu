@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
+import { Skeleton as Bone } from "@/components/ui/skeleton";
 
 export function Skeleton() {
-  return <li aria-label="Loading family thread" className="flex flex-col gap-6 motion-safe:animate-pulse"><span className="h-10 w-3/4 rounded-[1.15rem] bg-raised" /><span className="h-24 w-4/5 rounded-2xl bg-raised" /></li>;
+  return <li role="status" aria-busy="true" aria-label="Loading family thread" className="flex flex-col gap-6"><Bone className="h-10 w-3/4 rounded-[1.15rem]" /><Bone className="h-24 w-4/5 rounded-2xl" /></li>;
 }
 export function EmptyThread() {
   return <li className="text-center text-[0.9375rem] text-ink-3">Tell the family what changed</li>;

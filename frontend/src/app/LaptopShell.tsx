@@ -5,46 +5,40 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
 import { navigate } from "./navigation";
+import { invalidate, load, peek, prefetch, register } from "./screenCache";
 
 export type Member = { id: string; name: string; role: string | null; is_dependent: boolean };
 export type Family = { me: { person_id: string; name: string; admin: boolean; household_name?: string | null }; people: Member[] };
 type GraphNode = { data: { id: string; name?: string; role?: string | null; is_dependent?: boolean; type: string } };
-
-// One read per client, shared by the title bar and the sidebar; a failed read is dropped so the next mount retries.
-const families = new WeakMap<Api, Promise<Family>>();
 
 // Mounted shells re-read the family when someone edits it.
 const subscribers = new Set<(client: Api) => void>();
 
 /** Drop the cached family for this client and tell every mounted shell to read it again. */
 export function refreshFamily(client: Api) {
-  families.delete(client);
+  invalidate(client, "family");
   subscribers.forEach((notify) => notify(client));
 }
 
-function loadFamily(client: Api): Promise<Family> {
-  let flight = families.get(client);
-  if (!flight) {
-    flight = Promise.all([
-      client.get<Family["me"]>("/me"),
-      client.get<{ nodes: GraphNode[] }>("/household/graph"),
-    ]).then(([me, graph]) => ({
-      me,
-      people: graph.nodes
-        .filter((node) => node.data.type === "Person")
-        .map(({ data }) => ({ id: data.id, name: data.name ?? data.id, role: data.role ?? null, is_dependent: Boolean(data.is_dependent) })),
-    }));
-    flight.catch(() => families.delete(client));
-    families.set(client, flight);
-  }
-  return flight;
+/** The signed-in member and everyone in the household, shared by the title bar and the sidebar. */
+export function loadFamily(client: Api): Promise<Family> {
+  return Promise.all([
+    client.get<Family["me"]>("/me"),
+    client.get<{ nodes: GraphNode[] }>("/household/graph"),
+  ]).then(([me, graph]) => ({
+    me,
+    people: graph.nodes
+      .filter((node) => node.data.type === "Person")
+      .map(({ data }) => ({ id: data.id, name: data.name ?? data.id, role: data.role ?? null, is_dependent: Boolean(data.is_dependent) })),
+  }));
 }
+register("family", loadFamily);
 
 export function useFamily(client: Api = api): Family | null {
-  const [family, setFamily] = useState<Family | null>(null);
+  const [family, setFamily] = useState<Family | null>(() => peek<Family>(client, "family") ?? null);
   useEffect(() => {
     let active = true;
-    const read = () => loadFamily(client).then((value) => { if (active) setFamily(value); }, () => undefined);
+    const read = () => load(client, "family", loadFamily).then((value) => { if (active) setFamily(value); }, () => undefined);
     const changed = (which: Api) => { if (which === client) void read(); };
     subscribers.add(changed);
     void read();
@@ -66,7 +60,8 @@ export function Face({ name, fixed, className }: { name: string; fixed?: boolean
 }
 
 /** A real link (middle-click and keyboard work) that moves inside the app on a plain click. */
-function AppLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
+function AppLink({ to, current, children, prefetchKeys, client }: { to: string; current: boolean; children: ReactNode; prefetchKeys?: string[]; client?: Api }) {
+  const warm = () => { if (prefetchKeys && client) prefetch(client, prefetchKeys); };
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -76,6 +71,8 @@ function AppLink({ to, current, children }: { to: string; current: boolean; chil
     <a
       href={to}
       onClick={follow}
+      onPointerEnter={warm}
+      onFocus={warm}
       aria-current={current ? "page" : undefined}
       className={cn(
         "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.875rem]",
@@ -88,10 +85,10 @@ function AppLink({ to, current, children }: { to: string; current: boolean; chil
 }
 
 const NAV = [
-  { icon: MessagesSquare, label: "Family thread", to: "/app" },
-  { icon: Route, label: "Fixes", to: "/app/fixes" },
-  { icon: HeartHandshake, label: "Who covered", to: "/app/covered" },
-  { icon: Search, label: "Explore", to: "/app/explore" },
+  { icon: MessagesSquare, label: "Family thread", to: "/app", prefetchKeys: ["thread"] },
+  { icon: Route, label: "Fixes", to: "/app/fixes", prefetchKeys: ["fixes"] },
+  { icon: HeartHandshake, label: "Who covered", to: "/app/covered", prefetchKeys: ["covered"] },
+  { icon: Search, label: "Explore", to: "/app/explore", prefetchKeys: undefined },
 ];
 
 export function Sidebar({ active = "Family thread", client = api }: { active?: string; client?: Api }) {
@@ -99,8 +96,8 @@ export function Sidebar({ active = "Family thread", client = api }: { active?: s
   return (
     <aside className="hidden min-h-0 flex-col border-r border-line px-3 py-4 md:flex">
       <nav className="flex flex-col gap-0.5" aria-label="Main">
-        {NAV.map(({ icon: Icon, label, to }) => (
-          <AppLink key={label} to={to} current={label === active}>
+        {NAV.map(({ icon: Icon, label, to, prefetchKeys }) => (
+          <AppLink key={label} to={to} current={label === active} prefetchKeys={prefetchKeys} client={client}>
             <Icon className="size-4" strokeWidth={1.75} />
             {label}
           </AppLink>
@@ -129,13 +126,13 @@ export function Sidebar({ active = "Family thread", client = api }: { active?: s
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-3">
         {family?.me.admin && (
-          <AppLink to="/app/family" current={active === "Family"}>
+          <AppLink to="/app/family" current={active === "Family"} prefetchKeys={["family"]} client={client}>
             <Users className="size-4" strokeWidth={1.75} />
             Family
             <span className="ml-auto text-[0.75rem] text-ink-3">Admin</span>
           </AppLink>
         )}
-        <AppLink to="/app/settings" current={active === "Settings"}>
+        <AppLink to="/app/settings" current={active === "Settings"} prefetchKeys={["settings"]} client={client}>
           <Settings className="size-4" strokeWidth={1.75} />
           Settings
         </AppLink>

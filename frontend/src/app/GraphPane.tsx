@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { Check, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chosenPlan, nameOf, paneEdges, people, planTitle, planVerdict, runDay, type GraphData, type PaneEdge, type RunDetail } from "./runModel";
@@ -97,7 +98,7 @@ export function GraphPane({ graph, detail }: { graph: GraphData | null; detail: 
         <span className="text-[0.75rem] text-ink-3">Live from Relate</span>
       </div>
       <div className="h-[19rem] shrink-0 px-3 pt-3">
-        {graph ? <HouseholdGraph graph={graph} detail={detail} /> : <p role="status" className="px-1 text-[0.8125rem] text-ink-3">Loading the graph...</p>}
+        {graph ? <HouseholdGraph graph={graph} detail={detail} /> : <Skeleton role="status" aria-busy="true" aria-label="Loading the household graph" className="size-full rounded-xl" />}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-4 py-4 [scrollbar-width:none]">
         <p className="text-[0.8125rem] text-ink-3">Plans tried in a sandbox copy</p>

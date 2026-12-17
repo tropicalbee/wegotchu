@@ -16,6 +16,7 @@ import { FamilyThread } from "./app/FamilyThread";
 import { Household } from "./app/Household";
 import { Invites } from "./app/Invites";
 import { Join } from "./app/Join";
+import { MyCalendar, MyCalendarDesktop } from "./app/MyCalendar";
 import { Notes } from "./app/Notes";
 import { Places } from "./app/Places";
 import { Settings } from "./app/Settings";
@@ -23,6 +24,7 @@ import { StartFamily } from "./app/StartFamily";
 import { Understood } from "./app/Understood";
 import { WhoCovered } from "./app/WhoCovered";
 import { Landing } from "./landing/Landing";
+import { Skeleton } from "./app/ThreadStates";
 
 /** Screens that exist in a phone and a laptop form pick by width, like the family thread does. */
 function ByLayout({ phone, laptop }: { phone: ReactNode; laptop: ReactNode }) {
@@ -55,6 +57,7 @@ export default function App() {
   if (path.startsWith("/app/understood")) return <Understood />;
   if (path.startsWith("/app/notes")) return <Notes />;
   if (path.startsWith("/app/compare")) return <CompareRun runId={path.startsWith("/app/compare/") ? decodeURIComponent(path.slice("/app/compare/".length).split("#")[0]) : undefined} />;
+  if (path.startsWith("/app/my-calendar")) return <ByLayout phone={<MyCalendar />} laptop={<MyCalendarDesktop />} />;
   if (path.startsWith("/app/settings")) return <ByLayout phone={<Settings />} laptop={<SettingsDesktop />} />;
   if (path.startsWith("/app/family")) return <Household />;
   if (path.startsWith("/app/desktop")) return <Desktop />;
@@ -63,6 +66,7 @@ export default function App() {
   if (path.startsWith("/app/fixes/")) return <FixDetail runId={decodeURIComponent(path.slice("/app/fixes/".length).split("#")[0])} />;
   if (path.startsWith("/app/fixes")) return <Fixes />;
   if (path.startsWith("/app/signed-out")) return <SignedOut />;
-  if (path === "/app" && !ready) return <div role={error ? "alert" : "status"} className="mx-auto max-w-[30rem] px-5 py-7 text-ink-2">{error || "Loading your family..."}{error && <button type="button" className="mt-3 block text-ink" onClick={() => { setError(""); void chooseNext(api).then((next) => next === "/app" ? setReady(true) : navigate(next)).catch(() => setError("Can't reach wegotchu. Check your connection.")); }}>Retry</button>}</div>;
+  if (path === "/app" && !ready && !error) return <ul role="status" aria-busy="true" aria-label="Loading your family" className="mx-auto max-w-[30rem] px-5 py-7"><Skeleton /></ul>;
+  if (path === "/app" && !ready) return <div role="alert" className="mx-auto max-w-[30rem] px-5 py-7 text-ink-2">{error}{error && <button type="button" className="mt-3 block text-ink" onClick={() => { setError(""); void chooseNext(api).then((next) => next === "/app" ? setReady(true) : navigate(next)).catch(() => setError("Can't reach wegotchu. Check your connection.")); }}>Retry</button>}</div>;
   return path.startsWith("/app") ? (api.token() ? <FamilyThread /> : <Join />) : <Landing />;
 }

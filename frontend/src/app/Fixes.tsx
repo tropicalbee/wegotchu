@@ -1,6 +1,7 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowRight, CalendarClock, CircleDashed, GitBranch, Unlink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Persona } from "../landing/Persona";
 import api, { type Api } from "./api";
@@ -10,7 +11,8 @@ import { LaptopShell } from "./LaptopShell";
 import { navigate } from "./navigation";
 import { PlanCard } from "./PlanCard";
 import { breakLines, careOf, chosenPlan, clock, commitments, nameOf, people, type GraphData, type RunDetail } from "./runModel";
-import type { Card, RunItem } from "./threadModel";
+import type { Card, RunItem, ThreadItem } from "./threadModel";
+import { peek, register, store } from "./screenCache";
 import { useThread } from "./useThread";
 import { message } from "./useOnboarding";
 
@@ -59,23 +61,39 @@ export function describeFix(run: RunItem, detail: RunDetail | null, card: Card |
   };
 }
 
+type FixesData = { graph: GraphData; details: Record<string, RunDetail> };
+/** The household graph and every run's detail, for the runs on the first page of the thread. */
+export async function loadFixes(client: Api): Promise<FixesData> {
+  const page = await client.get<{ items: ThreadItem[] }>("/thread");
+  const ids = page.items.filter((item): item is RunItem => item.kind === "run").map((run) => run.run_id);
+  const [graph, ...found] = await Promise.all([client.get<GraphData>("/household/graph"), ...ids.map((id) => client.get<RunDetail>(`/runs/${encodeURIComponent(id)}`))]);
+  return { graph: graph as GraphData, details: Object.fromEntries((found as RunDetail[]).map((detail) => [detail.run_id, detail])) };
+}
+register("fixes", loadFixes);
+
 /** The thread's runs as fixes, newest first, with each run's detail and the household graph to draw them. */
 export function useFixes(client: Api) {
   const thread = useThread(client);
   const version = threadVersion(thread);
   const runs = thread.state.items.filter((item): item is RunItem => item.kind === "run");
-  const [graph, setGraph] = useState<GraphData | null>(null);
-  const [details, setDetails] = useState<Record<string, RunDetail>>({});
+  const [seed] = useState(() => peek<FixesData>(client, "fixes"));
+  const [graph, setGraph] = useState<GraphData | null>(seed?.graph ?? null);
+  const [details, setDetails] = useState<Record<string, RunDetail>>(seed?.details ?? {});
   const [error, setError] = useState("");
   const ids = runs.map((run) => run.run_id).join(",");
+  const threadReady = useRef(false);
+  threadReady.current = thread.state.status === "ready";
   useEffect(() => {
     let active = true;
     const list = ids ? ids.split(",") : [];
     Promise.all([client.get<GraphData>("/household/graph"), ...list.map((id) => client.get<RunDetail>(`/runs/${encodeURIComponent(id)}`))]).then(
       ([nextGraph, ...found]) => {
         if (!active) return;
+        const fresh = Object.fromEntries((found as RunDetail[]).map((detail) => [detail.run_id, detail]));
         setGraph(nextGraph as GraphData);
-        setDetails(Object.fromEntries((found as RunDetail[]).map((detail) => [detail.run_id, detail])));
+        setDetails(fresh);
+        // An empty id list before the thread has loaded is not an answer worth keeping.
+        if (threadReady.current) store(client, "fixes", { graph: nextGraph as GraphData, details: fresh });
         setError("");
       },
       (failure) => { if (active) setError(message(failure)); },
@@ -170,9 +188,14 @@ export function Fixes({ client = api }: { client?: Api }) {
     <LaptopShell active="Fixes" client={client} mainClassName="overflow-y-auto [scrollbar-width:none]">
       <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
         <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
-        <p className="mt-1 text-[0.875rem] text-ink-3">
-          {loading ? "Loading the family’s fixes..." : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [open.length && `${open.length} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ")}
-        </p>
+        <div className="mt-1 text-[0.875rem] text-ink-3">
+          {loading ? <Skeleton className="h-5 w-64" /> : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [open.length && `${open.length} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ")}
+        </div>
+        {loading && (
+          <div role="status" aria-busy="true" aria-label="Loading the family's fixes" className="mt-6 flex flex-col gap-3">
+            {[0, 1, 2].map((row) => <Skeleton key={row} className="h-11 rounded-xl" />)}
+          </div>
+        )}
         {error && <p role="alert" className="mt-4 text-[0.875rem] text-ink-2">{error}</p>}
 
         {open.map((fix) => (
@@ -297,7 +320,14 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
     >
       <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3.5 px-8 pt-7 pb-12 text-[0.9375rem] leading-snug">
         {error && <p role="alert" className="text-[0.875rem] text-ink-2">{error}</p>}
-        {!detail && !error && <p role="status" className="text-ink-3">Loading this fix...</p>}
+        {!detail && !error && (
+          <div role="status" aria-busy="true" aria-label="Loading this fix" className="flex flex-col gap-3.5">
+            <Skeleton className="h-6 w-3/4" />
+            <Skeleton className="h-5 w-2/3" />
+            <Skeleton className="h-28 rounded-lg" />
+            <Skeleton className="h-40 rounded-xl" />
+          </div>
+        )}
         {detail && (
           <>
             <div className="flex items-start gap-3">
@@ -342,7 +372,7 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
                 <PlanCard card={card} wide pending={thread.pending[card.plan_id] || thread.pending.download} approve={thread.approve} decline={thread.decline} apply={thread.apply} download={thread.download} />
               </div>
             ) : (
-              <p className="mt-2 text-[0.875rem] text-ink-3">{chosen ? "Loading the plan..." : "No plan worked for everyone. Ask someone directly, or change the plan by hand."}</p>
+              chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-[0.875rem] text-ink-3">No plan worked for everyone. Ask someone directly, or change the plan by hand.</p>
             )}
 
             {others.length > 0 && (

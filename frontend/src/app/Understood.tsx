@@ -1,5 +1,5 @@
 import api, { type Api } from "./api";
-import { fromSettings, navigate } from "./navigation";
+import { navigate, returnTo } from "./navigation";
 import { useUnderstood } from "./useUnderstood";
 import { clock, dayLabel } from "./runModel";
 import { OnboardingState, FieldError } from "./OnboardingState";
@@ -37,20 +37,20 @@ function YesNo({ answer, onAnswer }: { answer?: "yes" | "no"; onAnswer: (answer:
 
 export function Understood({ client = api }: { client?: Api }) {
   const state = useUnderstood(client);
-  const settings = fromSettings();
+  const origin = returnTo();
   const plans = (state.data?.commitments ?? []).map((c) => ({ ...c, when: `${dayLabel(c.start)}, ${clock(c.start)} to ${clock(c.end)}`, guesses: (state.data?.proposals ?? []).filter((p) => p.from_id === c.id && p.kind !== "flexibility"), flex: state.flexibility[c.id] }));
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
         <button
           type="button"
-          aria-label="Back" onClick={() => navigate(settings ? "/app/settings" : "/app/calendar")}
+          aria-label="Back" onClick={() => navigate(origin ?? "/app/calendar")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        {settings ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">2 of 3</span>}
+        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">2 of 3</span>}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

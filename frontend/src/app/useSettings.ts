@@ -3,13 +3,14 @@ import { CalendarCheck, Laptop, Link2, Lock, NotebookPen, RefreshCw, Smartphone 
 import api, { type Api } from "./api";
 import { refreshFamily } from "./LaptopShell";
 import { navigate } from "./navigation";
+import { register } from "./screenCache";
 import { useOnboarding } from "./useOnboarding";
 
 type Me = { person_id: string; name: string; admin: boolean; household_name?: string | null };
-type CalendarLink = { connected: boolean; host: string | null; last_synced_at: string | null; last_error: string | null };
+export type CalendarLink = { connected: boolean; host: string | null; last_synced_at: string | null; last_error: string | null };
 export type Device = { id: string; created_at: string; last_used_at: string; current: boolean };
 type Settings = {
-  me: Me; role: string | null; link: CalendarLink; byHand: number; notes: number;
+  me: Me; role: string | null; link: CalendarLink; notes: number;
   google: { configured: boolean; connected: boolean }; devices: Device[];
 };
 type GraphNode = { data: { id: string; type: string; role?: string | null } };
@@ -25,22 +26,25 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** Everything Settings shows, read from the member's own routes, plus the actions behind each row. */
+/** Everything Settings shows, read from the member's own routes. */
+export async function loadSettings(client: Api): Promise<Settings> {
+  const [me, graph, link, notes, google, devices] = await Promise.all([
+    client.get<Me>("/me"),
+    client.get<{ nodes: GraphNode[] }>("/household/graph"),
+    client.get<CalendarLink>("/me/calendar-link"),
+    client.get<{ notes: unknown[] }>("/me/notes"),
+    client.get<{ configured: boolean; connected: boolean }>("/google/status"),
+    client.get<Device[]>("/me/devices"),
+  ]);
+  const role = graph.nodes.find((node) => node.data.type === "Person" && node.data.id === me.person_id)?.data.role ?? null;
+  return { me, role, link, notes: notes.notes.length, google, devices };
+}
+register("settings", loadSettings as (client: Api) => Promise<unknown>);
+
+/** Everything Settings shows, plus the actions behind each row. */
 export function useSettings(client: Api = api) {
-  const load = useCallback(async (): Promise<Settings> => {
-    const [me, graph, link, own, notes, google, devices] = await Promise.all([
-      client.get<Me>("/me"),
-      client.get<{ nodes: GraphNode[] }>("/household/graph"),
-      client.get<CalendarLink>("/me/calendar-link"),
-      client.get<{ commitments: { source: string }[] }>("/me/commitments"),
-      client.get<{ notes: unknown[] }>("/me/notes"),
-      client.get<{ configured: boolean; connected: boolean }>("/google/status"),
-      client.get<Device[]>("/me/devices"),
-    ]);
-    const role = graph.nodes.find((node) => node.data.type === "Person" && node.data.id === me.person_id)?.data.role ?? null;
-    return { me, role, link, byHand: own.commitments.filter((c) => c.source === "manual").length, notes: notes.notes.length, google, devices };
-  }, [client]);
-  const state = useOnboarding(load);
+  const load = useCallback(() => loadSettings(client), [client]);
+  const state = useOnboarding(load, { key: "settings", client });
   // Opening Settings re-reads the family so a renamed person shows in the sidebar.
   useEffect(() => { refreshFamily(client); }, [client]);
   const [flash, setFlash] = useState<Record<string, string>>({});
@@ -49,11 +53,6 @@ export function useSettings(client: Api = api) {
     window.setTimeout(() => setFlash((old) => ({ ...old, [key]: "" })), 2500);
   };
 
-  const sync = () => state.action("sync", async () => {
-    await client.post("/me/calendar-link/sync", {});
-    const link = await client.get<CalendarLink>("/me/calendar-link");
-    state.setData((old) => old && { ...old, link });
-  });
   const connectGoogle = () => state.action("google", async () => {
     const { auth_url } = await client.get<{ auth_url: string }>("/google/connect");
     window.location.assign(auth_url);
@@ -82,7 +81,7 @@ export function useSettings(client: Api = api) {
     await client.signOut();
     navigate("/app/signed-out");
   });
-  return { ...state, flash, sync, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut };
+  return { ...state, flash, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut };
 }
 
 export type SettingsRow = {
@@ -101,10 +100,7 @@ export function settingsGroups(view: ReturnType<typeof useSettings>): SettingsGr
     : "Not linked yet";
   return [
     { title: "Your calendar", about: "Where wegotchu reads your plans from. It checks the link every hour.", rows: [
-      link.connected
-        ? { icon: Link2, label: "Calendar link", hint: view.errors.sync || linkHint, action: view.pending.sync ? "Syncing..." : "Sync now", onClick: view.sync, busy: view.pending.sync }
-        : { icon: Link2, label: "Calendar link", hint: linkHint, action: "Link", onClick: () => navigate("/app/calendar?from=settings") },
-      { icon: CalendarCheck, label: "Plans added by hand", value: String(data.byHand), action: "Add", onClick: () => navigate("/app/plans?from=settings") },
+      { icon: CalendarCheck, label: "Your calendar", hint: linkHint, onClick: () => navigate("/app/my-calendar") },
     ] },
     { title: "Send fixes back", about: "Approved fixes show up in the calendar you already use. Your plans only change after everyone affected approves.", rows: [
       ...(google.configured ? [google.connected

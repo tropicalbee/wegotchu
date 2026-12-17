@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "./api";
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { ApiError, type Api } from "./api";
+import { load as cachedLoad, peek, store } from "./screenCache";
 
 export const CONNECTION_ERROR = "Can't reach wegotchu. Check your connection.";
 export function message(error: unknown) { return error instanceof ApiError ? error.detail : CONNECTION_ERROR; }
 export type HookStatus = "loading" | "ready" | "error" | "offline";
 
-export function useOnboarding<T>(load: () => Promise<T>) {
-  const [data, setData] = useState<T | null>(null);
-  const [status, setStatus] = useState<HookStatus>("loading");
+/**
+ * With `options`, the screen's last good data shows in the first render and is refreshed behind it;
+ * a failed refresh keeps the data. Without options the screen always starts empty.
+ */
+export function useOnboarding<T>(load: () => Promise<T>, options?: { key: string; client: Api }) {
+  const client = options?.client;
+  const key = options?.key;
+  const [data, setDataState] = useState<T | null>(() => client && key ? peek<T>(client, key) ?? null : null);
+  const [status, setStatus] = useState<HookStatus>(() => data === null ? "loading" : "ready");
+  const dataRef = useRef<T | null>(data);
+  const setData = useCallback((next: SetStateAction<T | null>) => {
+    const value = typeof next === "function" ? (next as (old: T | null) => T | null)(dataRef.current) : next;
+    dataRef.current = value;
+    setDataState(value);
+    if (client && key && value !== null) store(client, key, value);
+  }, [client, key]);
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [online, setOnline] = useState(() => navigator.onLine !== false);
@@ -15,13 +29,14 @@ export function useOnboarding<T>(load: () => Promise<T>) {
   const mounted = useRef(true);
   const loading = useRef<Promise<T> | null>(null);
   const retry = useCallback(async () => {
-    setStatus("loading");
-    const flight = loading.current ?? Promise.resolve().then(load);
+    const seeded = client && key && dataRef.current !== null;
+    if (!seeded) setStatus("loading");
+    const flight = loading.current ?? Promise.resolve().then(() => client && key ? cachedLoad(client, key, () => load()) : load());
     loading.current = flight;
-    try { const value = await flight; if (mounted.current) { setData(value); setErrors((old) => ({ ...old, load: "" })); setStatus(navigator.onLine === false ? "offline" : "ready"); } }
-    catch (error) { if (mounted.current) { setErrors({ load: message(error) }); setStatus(navigator.onLine === false ? "offline" : "error"); } }
+    try { const value = await flight; if (mounted.current) { dataRef.current = value; setDataState(value); setErrors((old) => ({ ...old, load: "" })); setStatus(navigator.onLine === false ? "offline" : "ready"); } }
+    catch (error) { if (mounted.current) { setErrors({ load: message(error) }); setStatus(navigator.onLine === false ? "offline" : seeded ? "ready" : "error"); } }
     finally { if (loading.current === flight) loading.current = null; }
-  }, [load]);
+  }, [load, client, key]);
   useEffect(() => { mounted.current = true; void retry(); return () => { mounted.current = false; }; }, [retry]);
   useEffect(() => {
     const connected = () => { setOnline(true); setStatus(data ? "ready" : "error"); };

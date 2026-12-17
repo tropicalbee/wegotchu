@@ -57,6 +57,19 @@ export function createApi(options: ApiOptions = {}) {
   let tokenLoaded = false;
   let unauthorizedNotified = false;
   let memorySession: Session | null = null;
+  const sessionListeners = new Set<() => void>();
+
+  /** Tells screen caches that whoever was signed in no longer is, or that someone else is. */
+  function sessionChanged() {
+    for (const listener of [...sessionListeners]) {
+      try { listener(); } catch { /* A broken listener must not block sign-in or sign-out. */ }
+    }
+  }
+
+  function onSessionChange(listener: () => void): () => void {
+    sessionListeners.add(listener);
+    return () => { sessionListeners.delete(listener); };
+  }
 
   function token(): string | null {
     if (!tokenLoaded) {
@@ -87,6 +100,7 @@ export function createApi(options: ApiOptions = {}) {
       storeToken(null);
       memorySession = null;
       try { storage?.removeItem("wegotchu.session"); } catch { /* Storage may be blocked. */ }
+      sessionChanged();
       if (!unauthorizedNotified) {
         unauthorizedNotified = true;
         options.onUnauthorized?.();
@@ -135,6 +149,7 @@ export function createApi(options: ApiOptions = {}) {
     unauthorizedNotified = false;
     memorySession = { token: true, person_id: reply.person_id, admin: reply.admin };
     try { storage?.setItem("wegotchu.session", JSON.stringify(memorySession)); } catch { /* Keep the session in this tab. */ }
+    sessionChanged();
   }
 
   function session(): Session {
@@ -248,10 +263,11 @@ export function createApi(options: ApiOptions = {}) {
       storeToken(null);
       memorySession = null;
       try { storage?.removeItem("wegotchu.session"); } catch { /* Storage may be blocked. */ }
+      sessionChanged();
     }
   }
 
-  return { join, get, post, put, patch, remove, upload, download, stream, token, session, acceptSession, signOut };
+  return { join, get, post, put, patch, remove, upload, download, stream, token, session, acceptSession, signOut, onSessionChange };
 }
 
 export type Api = ReturnType<typeof createApi>;

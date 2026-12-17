@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import api, { ApiError, type Api } from "./api";
+import { peek, register, store } from "./screenCache";
 import { initialThreadState, threadReducer, type Card, type StepLine, type ThreadItem } from "./threadModel";
 
 type Member = { person_id: string; name: string; admin?: boolean };
@@ -8,19 +9,27 @@ type RunDetail = { messages?: { id: string; from_agent: string; kind: string; pu
 type Ledger = { person_id: string; name: string; covered: number; total: number }[];
 type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }> } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string };
 const personName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+type ThreadFirstPage = { items: ThreadItem[]; nextBefore: string | null; viewer: Member; roster: Ledger };
+/** The first page of the thread with the viewer and the household roster: what the thread screen needs to draw. */
+export async function loadThread(client: Api): Promise<ThreadFirstPage> {
+  const [page, viewer, roster] = await Promise.all([client.get<Page>("/thread"), client.get<Member>("/me"), client.get<{ people: Ledger }>("/ledger")]);
+  return { items: page.items, nextBefore: page.next_before, viewer, roster: roster.people };
+}
+register("thread", loadThread);
 const detail = (error: unknown) => error instanceof ApiError ? error.detail : "Can’t reach wegotchu. Check your connection.";
 
 export function useThread(client: Api = api) {
-  const [state, dispatch] = useReducer(threadReducer, initialThreadState);
-  const [member, setMember] = useState<Member | null>(null);
+  const [seed] = useState(() => peek<ThreadFirstPage>(client, "thread"));
+  const [state, dispatch] = useReducer(threadReducer, initialThreadState, (initial) => seed ? threadReducer(initial, { type: "loaded", items: seed.items, nextBefore: seed.nextBefore }) : initial);
+  const [member, setMember] = useState<Member | null>(seed?.viewer ?? null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const mounted = useRef(false);
   const busy = useRef(new Set<string>());
-  const me = useRef<Member | null>(null);
-  const people = useRef<Ledger>([]);
-  const [crew, setPeople] = useState<Ledger>([]);
-  const nextBefore = useRef<string | null>(null);
+  const me = useRef<Member | null>(seed?.viewer ?? null);
+  const people = useRef<Ledger>(seed?.roster ?? []);
+  const [crew, setPeople] = useState<Ledger>(seed?.roster ?? []);
+  const nextBefore = useRef<string | null>(seed?.nextBefore ?? null);
   const paged = useRef(false);
   const serial = useRef(0);
 
@@ -51,17 +60,16 @@ export function useThread(client: Api = api) {
   }, [client]);
 
   const refresh = useCallback(async () => {
-    const [page, viewer, , roster] = await Promise.all([
-      client.get<Page>("/thread"), client.get<Member>("/me"), client.get("/me/inbox"), client.get<{ people: Ledger }>("/ledger"),
-    ]);
+    const [first] = await Promise.all([loadThread(client), client.get("/me/inbox")]);
     if (!mounted.current) return;
+    const { items, viewer, roster } = first;
     me.current = viewer;
-    people.current = roster.people;
-    setPeople(roster.people);
-    if (!paged.current) nextBefore.current = page.next_before;
+    people.current = roster;
+    setPeople(roster);
+    if (!paged.current) { nextBefore.current = first.nextBefore; store(client, "thread", first); }
     setMember(viewer);
-    dispatch({ type: "loaded", items: page.items, nextBefore: nextBefore.current });
-    await loadDetails(page.items, viewer, roster.people);
+    dispatch({ type: "loaded", items, nextBefore: nextBefore.current });
+    await loadDetails(items, viewer, roster);
   }, [client, loadDetails]);
 
   useEffect(() => {
@@ -72,10 +80,10 @@ export function useThread(client: Api = api) {
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     if (!navigator.onLine) offline();
-    void refresh().catch((reason) => { if (mounted.current) { setError(detail(reason)); dispatch({ type: "failed" }); } });
+    void refresh().catch((reason) => { if (mounted.current) { setError(detail(reason)); if (!seed) dispatch({ type: "failed" }); } });
     void client.stream("/me/events", () => { void refresh().catch((reason) => { if (mounted.current) setError(detail(reason)); }); }, abort.signal).catch((reason) => { if (!abort.signal.aborted && mounted.current) setError(detail(reason)); });
     return () => { mounted.current = false; abort.abort(); window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
-  }, [client, refresh]);
+  }, [client, refresh, seed]);
 
   const action = useCallback(async (key: string, work: () => Promise<void>) => {
     if (busy.current.has(key)) return;
