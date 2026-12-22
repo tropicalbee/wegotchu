@@ -15,6 +15,12 @@ VENV = ROOT / "backend" / ".venv"
 PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def default_data_dir(settings) -> Path:
+    from backend.app.datadir import resolve_storage
+
+    return resolve_storage(settings, ROOT).data_dir
+
+
 def run(*args: str) -> None:
     subprocess.run(args, cwd=ROOT, check=True)
 
@@ -68,6 +74,7 @@ async def setup_code(directory: Path) -> None:
     from backend.app.config import Settings
     from backend.app.graph.actor import StoreActor
     from backend.app.graph.schema import initialize_auth
+    from backend.app.links import startup_app_url
     from backend.app.onboarding import setup_link
 
     actor = StoreActor(directory / "auth")
@@ -75,7 +82,7 @@ async def setup_code(directory: Path) -> None:
         await actor.start()
         await initialize_auth(actor)
         code = await AuthStore(actor, None).issue_setup_code()
-        print("wegotchu setup link: " + setup_link(Settings().public_app_url, code))
+        print("wegotchu setup link: " + setup_link(startup_app_url(Settings()), code))
     except Exception as exc:
         if "storage locked" in str(exc).lower():
             raise RuntimeError("stop the server first") from None
@@ -142,7 +149,7 @@ async def invite(person_id: str, directory: Path) -> None:
         await household.close()
 
 
-async def demo_links(directory: Path) -> list[str]:
+async def demo_links(directory: Path, host: str = "127.0.0.1") -> list[str]:
     from backend.app.auth.tokens import AuthStore
     from backend.app.config import Settings
     from backend.app.embed.embedder import get_embedder
@@ -153,6 +160,7 @@ async def demo_links(directory: Path) -> list[str]:
     from backend.app.graph.vault import KeyRing
     from backend.app.ingest.ics import expand_calendar
     from backend.app.ingest.seed import load_seed
+    from backend.app.links import startup_app_url
 
     directory.mkdir(parents=True, exist_ok=True)
     keys = KeyRing(directory / "keys")
@@ -269,14 +277,15 @@ async def demo_links(directory: Path) -> list[str]:
         await initialize_auth(auth_actor)
         auth = AuthStore(auth_actor, household)
         links = []
+        # Blank means not set: demo links follow the bind, not URLs pinned in an old .env.
+        unpinned = Settings(public_base_url="", frontend_url="", public_app_url="")
+        base = startup_app_url(unpinned, bind_host=host, port=8000)
         people = await household.read(
             "MATCH (p:Person {has_agent: true}) RETURN p.id AS id, p.name AS name ORDER BY p.seq"
         )
         for person in people:
             code = await auth.create_invite(person["id"])
-            links.append(
-                f"{person['name']}: http://localhost:5173/app/join#code={code}"
-            )
+            links.append(f"{person['name']}: {base}/app/join#code={code}")
     finally:
         await auth_actor.close()
         await household.close()
@@ -286,7 +295,10 @@ async def demo_links(directory: Path) -> list[str]:
 
 
 async def prepare_serve(settings) -> None:
-    """Initialize only fresh stores, using the same key and store lifecycle as the app."""
+    """Initialize only fresh stores, using the same key and store lifecycle as the app.
+
+    `serve` no longer calls this (it opened the lifespan twice); only test_deploy.py does.
+    """
     from backend.app.main import create_app
 
     app = create_app(settings)
@@ -303,10 +315,15 @@ def serve() -> None:
     import uvicorn
 
     from backend.app.config import Settings
+    from backend.app.datadir import DataDirError, resolve_storage
     from backend.app.main import create_app
 
     settings = Settings()
-    asyncio.run(prepare_serve(settings))
+    try:
+        resolve_storage(settings, ROOT)
+    except DataDirError as err:
+        print(str(err), file=sys.stderr)
+        raise SystemExit(1) from None
     uvicorn.run(create_app(settings), **serve_kwargs(settings))
 
 
@@ -348,6 +365,7 @@ def main() -> None:
             "PERSON",
             "EMPTY",
             "LIVE",
+            "HOST",
         ):
             parser.error(f"unknown option: {option}")
         options[key] = value
@@ -355,10 +373,10 @@ def main() -> None:
     if target in ("setup-code", "recovery-code"):
         from backend.app.config import Settings
 
-        directory = Path(options.get("DIR", str(Settings().data_dir)))
-        if not directory.is_absolute():
-            directory = ROOT / directory
         try:
+            directory = Path(options.get("DIR", str(default_data_dir(Settings()))))
+            if not directory.is_absolute():
+                directory = ROOT / directory
             asyncio.run(
                 setup_code(directory)
                 if target == "setup-code"
@@ -375,23 +393,38 @@ def main() -> None:
         person = options.get("PERSON")
         if not person:
             parser.error("invite requires PERSON=<id>")
+        from backend.app.config import Settings
+
         try:
-            asyncio.run(
-                invite(person, Path(options.get("DIR", str(ROOT / "relate-data"))))
-            )
+            directory = Path(options.get("DIR", str(default_data_dir(Settings()))))
+            asyncio.run(invite(person, directory))
         except Exception as exc:  # noqa: BLE001
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from None
         return
+    host = options.get("HOST", "127.0.0.1")
     if target == "demo":
         directory = args.out or Path(options.get("DIR", str(ROOT / "relate-data")))
         try:
-            asyncio.run(demo_links(directory))
+            asyncio.run(demo_links(directory, host))
         except Exception as exc:  # noqa: BLE001
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from None
         env = os.environ.copy()
-        env.update({"DEMO_GUESTS": "true", "DATA_DIR": str(directory.resolve())})
+        env.update(
+            {
+                "DEMO_GUESTS": "true",
+                "DATA_DIR": str(directory.resolve()),
+                "BIND_HOST": host,
+                "PORT": "8000",
+                # demo serves the committed household; START_EMPTY=true there is refused.
+                "START_EMPTY": "false",
+                # Blank beats .env and means not set, so links follow the address in use.
+                "PUBLIC_BASE_URL": "",
+                "FRONTEND_URL": "",
+                "PUBLIC_APP_URL": "",
+            }
+        )
         if options.get("LIVE") != "1":
             # LIVE=1 keeps the provider, key and embeddings from .env.
             env.update({"LLM_PROVIDER": "mock", "EMBEDDINGS": "mock"})
@@ -402,7 +435,7 @@ def main() -> None:
                 "uvicorn",
                 "app.main:app",
                 "--host",
-                "127.0.0.1",
+                host,
                 "--port",
                 "8000",
             ],
@@ -464,9 +497,24 @@ def main() -> None:
         run(str(PYTHON), "-m", "ruff", "check", "backend", "tasks.py")
         run(str(PYTHON), "-m", "ruff", "format", "--check", "backend", "tasks.py")
     elif target == "dev":
+        env = os.environ.copy()
+        env.update({"BIND_HOST": host, "PORT": "8000"})
+        # A stale frontend/dist must not take over the setup link while Vite is the app.
+        env.setdefault("PUBLIC_APP_URL", "http://localhost:5173")
+        env.setdefault("FRONTEND_URL", "http://localhost:5173")
         subprocess.run(
-            [str(PYTHON), "-m", "uvicorn", "app.main:app", "--port", "8000"],
+            [
+                str(PYTHON),
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                host,
+                "--port",
+                "8000",
+            ],
             cwd=ROOT / "backend",
+            env=env,
             check=True,
         )
     elif target == "smoke":

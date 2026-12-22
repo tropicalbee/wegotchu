@@ -12,16 +12,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from . import links
 from .api import calendar_routes, onboarding_routes
 from .api.routes import public_router, register_errors, router
 from .bodylimit import BodyLimit
 from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, SANDBOX_SWEEP_S, Settings
+from .datadir import resolve_storage
 from .embed.embedder import get_embedder
 from .ingest.seed import load_seed
 from .ingest.sources import calendar_sync_loop
 from .openstate import close_household, open_household
 from .planning.reminders import plan_reminder_loop
 from .sandbox import Sandboxes
+from .spa import mount_spa, resolve_spa
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
@@ -117,11 +120,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if not any(isinstance(item, OAuthAccessFilter) for item in access.filters):
         access.addFilter(OAuthAccessFilter())
     settings = settings or Settings()
-    data_dir = _resolve(settings.data_dir)
     seed_dir = ROOT / "seed"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        storage = resolve_storage(settings, ROOT)
+        data_dir = storage.data_dir
         seed = load_seed(seed_dir)
         embedder = get_embedder(settings)
         state = await open_household(
@@ -130,14 +134,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             seed,
             seed_dir,
             embedder,
-            imports_dir=_resolve(settings.imports_dir),
+            imports_dir=storage.imports_dir,
         )
         try:
+            if not storage.demo:
+                print("wegotchu data folder: " + str(data_dir))
             if (await state.onboarding.status())["state"] == "empty":
                 print(
                     "wegotchu setup link: "
-                    + await state.onboarding.issue_setup_link(settings.public_app_url)
+                    + await state.onboarding.issue_setup_link(links.startup_app_url(settings))
                 )
+            if app.state.spa_dir is not None and not links.is_loopback(settings.bind_host):
+                address = links.lan_ip()
+                if address:
+                    print(f"wegotchu on your network: http://{address}:{settings.port}/app")
             app.state.plan_decision_lock = state.plan_decision_lock
             # The hourly sync runs for the app's life, so it stays out of `state.tasks`, which
             # holds one-off work (Google sync after apply) that callers may wait to finish.
@@ -216,6 +226,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(public_router)
     app.include_router(router)
     register_errors(app)
+    app.state.spa_dir = resolve_spa()
+    if app.state.spa_dir is not None:
+        mount_spa(app, app.state.spa_dir)
 
     @app.exception_handler(Exception)
     async def unexpected(_request: Request, exc: Exception) -> JSONResponse:

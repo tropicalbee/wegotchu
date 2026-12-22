@@ -17,6 +17,12 @@ from backend.app.llm.client import CallLog
 from backend.app.llm.mock import MockLLM
 
 
+@pytest.fixture(autouse=True)
+def no_built_frontend(monkeypatch, tmp_path):
+    """The suite behaves the same on a machine with and without a frontend build."""
+    monkeypatch.setattr("backend.app.spa.DEFAULT_DIST", tmp_path / "no-spa")
+
+
 @pytest.fixture
 def seed_dir():
     return Path(__file__).resolve().parents[2] / "seed"

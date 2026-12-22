@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, createApi } from "./api";
+import { ApiError, apiBaseUrl, createApi } from "./api";
 
 function storage(value: string | null = "wgt_test") {
   let current = value;
@@ -243,5 +243,25 @@ describe("API download", () => {
     vi.advanceTimersByTime(60_000);
     expect(revokeObjectURL).toHaveBeenCalledOnce();
     clicked.mockRestore();
+  });
+});
+
+describe("API base URL", () => {
+  it("defaults to the dev server in a dev build and to the same origin in a production build", () => {
+    expect(apiBaseUrl({ DEV: true })).toBe("http://localhost:8000");
+    expect(apiBaseUrl({ DEV: false })).toBe("");
+  });
+
+  it("uses VITE_API_URL when it is set, even to an empty string, without a trailing slash", () => {
+    expect(apiBaseUrl({ VITE_API_URL: "https://home.example/", DEV: false })).toBe("https://home.example");
+    expect(apiBaseUrl({ VITE_API_URL: "", DEV: false })).toBe("");
+    expect(apiBaseUrl({ VITE_API_URL: "https://home.example", DEV: true })).toBe("https://home.example");
+  });
+
+  it("calls a relative path when the base URL is empty", async () => {
+    const stub = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ state: "empty" }));
+    const api = createApi({ baseUrl: "", storage: null, fetch: stub });
+    await api.get("/setup/status");
+    expect(stub.mock.calls[0][0]).toBe("/setup/status");
   });
 });

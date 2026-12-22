@@ -253,9 +253,9 @@ I picked these numbers so that the example family comes out the way a person wou
 
 ## Bringing your own calendar
 
-In the app, a family member can upload an `.ics` file, paste a calendar link (it re-reads it every hour), or add plans by hand. wegotchu suggests how the new plans connect (who each is for, who has to drive, where it happens) and the person confirms before anything is saved. Private notes go only in that person's own folder. Uploaded files are kept in `imports/`, which is not committed.
+In the app, a family member can upload an `.ics` file, paste a calendar link (it re-reads it every hour), or add plans by hand. wegotchu suggests how the new plans connect (who each is for, who has to drive, where it happens) and the person confirms before anything is saved. Private notes go only in that person's own folder. Uploaded files are kept in `imports/` (inside the data folder for a real family), which is not committed.
 
-To start a real family instead of the made-up one, set `START_EMPTY=true` in `.env`. The backend prints a one-time setup link for the first adult. See [documentation/SETUP.md](documentation/SETUP.md) for calendar feeds and the optional Google Calendar link.
+To start a real family instead of the made-up one, set `START_EMPTY=true` in `.env`. The backend prints a one-time setup link for the first adult, and your family's data goes to `relate-data-family/`, which git ignores. See [documentation/SETUP.md](documentation/SETUP.md) for calendar feeds and the optional Google Calendar link.
 
 ## More documentation
 

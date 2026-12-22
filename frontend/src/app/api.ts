@@ -49,8 +49,13 @@ function wait(delay: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** The API address: VITE_API_URL when set (even empty), the dev server in a dev build, else this origin. */
+export function apiBaseUrl(env: { VITE_API_URL?: string; DEV: boolean }): string {
+  return (env.VITE_API_URL ?? (env.DEV ? "http://localhost:8000" : "")).replace(/\/$/, "");
+}
+
 export function createApi(options: ApiOptions = {}) {
-  const baseUrl = (options.baseUrl ?? import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+  const baseUrl = (options.baseUrl ?? apiBaseUrl(import.meta.env)).replace(/\/$/, "");
   const storage = options.storage === undefined ? browserStorage() : options.storage;
   const requestFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
   let memoryToken: string | null = null;

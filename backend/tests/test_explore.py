@@ -235,7 +235,7 @@ def test_viz_ticket_needs_a_member_but_the_page_needs_only_the_ticket(tmp_path):
         async with running(tmp_path) as (_app, client):
             ticket = await client.post("/query/viz-ticket", json={"cypher": HOUSEHOLD_GRAPH})
             url = ticket.json()["url"]
-            assert url.startswith("http://localhost:8000/query/viz/")
+            assert url.startswith(str(client.base_url).rstrip("/") + "/query/viz/")
             client.headers.pop("Authorization")
             assert (
                 await client.post("/query/viz-ticket", json={"cypher": HOUSEHOLD_GRAPH})

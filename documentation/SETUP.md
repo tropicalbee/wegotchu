@@ -70,8 +70,9 @@ cp .env.example .env              # macOS / Linux (bash)
 | `LLM_DAILY_CALLS` | `400` | model calls per household per local day; `0` is unlimited; mock never counts |
 | `COORDINATOR` | `guided` | `guided` follows a fixed procedure; `llm` lets the model pick steps |
 | `RELATE_SNAPSHOT_FORMAT` | `json` | set before a store is first created |
-| `DATA_DIR`, `KEYS_DIR` | `relate-data`, `<DATA_DIR>/keys` | where stores and per-person keys live |
-| `START_EMPTY` | `false` | start a real household without the seed |
+| `DATA_DIR`, `KEYS_DIR` | `relate-data`, `<DATA_DIR>/keys` | where stores and per-person keys live; with `START_EMPTY=true` and no `DATA_DIR`, the folder is `relate-data-family` |
+| `IMPORTS_DIR` | `imports`, or `<DATA_DIR>/imports` for a real household | where uploaded `.ics` files are kept |
+| `START_EMPTY` | `false` | start a real household without the seed; refused when `DATA_DIR` is the committed `relate-data` |
 | `DEMO_GUESTS` | `false` | public guest admission; leave off for a real family |
 | `ALLOW_RESET` | `false` | enables `POST /household/reset` |
 | `PUBLIC_BASE_URL`, `FRONTEND_URL`, `PUBLIC_APP_URL` | localhost addresses | used for links, Google redirects and CORS |
@@ -91,6 +92,10 @@ With `TRUST_PROXY=false` the app sees only the address of the proxy, so every vi
 The app speaks plain http. On a home network, bearer tokens and invite codes cross the LAN unencrypted, so for phones put a TLS proxy in front and set `PUBLIC_BASE_URL` to the https address. Caddy (`reverse_proxy localhost:8000`), `tailscale serve` or a cloudflared tunnel can do this. Then set `BIND_HOST=127.0.0.1`, `TRUST_PROXY=true` and `TRUST_PROXY_HOPS=1`. When `PUBLIC_BASE_URL` starts with `https://`, the app also sends a `Strict-Transport-Security` header. The repo's tests don't cover this setup, since nothing in them starts a proxy.
 
 Signed-in devices stay signed in for 90 days after their last use, and never longer than 365 days from the day they joined. After that the member signs in again with a device link or, for an admin, the recovery code.
+
+### Opening the app from a phone
+
+The server can serve the built app itself, so a phone needs only one address. Run `npm run build` in `frontend` without `VITE_API_URL`, then start `tasks.py serve`. When a build exists, the server prints `wegotchu on your network: http://<address>:8000/app`. Open that address on a phone on the same Wi-Fi. Give the computer a fixed address in the router (a DHCP reservation) so the link keeps working. Setup links, calendar feeds and the Google redirect follow the address the phone used. An explicit `PUBLIC_BASE_URL`, `PUBLIC_APP_URL` or `FRONTEND_URL` always wins, so set `PUBLIC_BASE_URL` to the https address when a TLS proxy fronts the app. If your `.env` came from an older `.env.example`, delete its `PUBLIC_BASE_URL`, `FRONTEND_URL` and `PUBLIC_APP_URL` lines unless you are behind a proxy, or the links keep pointing at localhost. Plain http means bearer tokens cross the LAN unencrypted; see "HTTPS for a home server" above. `tasks.py demo` and `tasks.py dev` listen on this computer only; add `HOST=0.0.0.0` to let the LAN in. For `demo` that also opens guest admission to the LAN, so use it only on a network you trust.
 
 ## Mock mode
 
@@ -151,6 +156,10 @@ With a live model the wording and order of messages vary between runs.
 - Manual plans: `POST /me/commitments`.
 
 To start a real household instead of the seed, set `START_EMPTY=true`. The backend prints a one-time setup link for the first admin. If that admin loses access, stop the server and run `tasks.py recovery-code`. To invite someone from the command line: `tasks.py invite PERSON=<id>`.
+
+A real household's data goes to `relate-data-family/` in the project folder, which git ignores, and the backend prints that path at startup. Once that folder holds a household, the server keeps using it even after `START_EMPTY` goes back to false. Uploaded calendar files go in `imports/` inside the data folder, so a Docker `/data` volume keeps them too.
+
+To use another folder, set `DATA_DIR` to one outside the project or to one named `relate-data-<name>`, which git also ignores. The server refuses to start when `DATA_DIR` is the project folder itself (a blank `DATA_DIR=` line means that) or a folder inside the committed `relate-data/`, when `IMPORTS_DIR` is blank, and when `START_EMPTY=true` points at `relate-data/`. It cannot catch a real household that was set up in `relate-data/` with `START_EMPTY` left false, so keep real data out of that folder.
 
 ## Testing and validation
 

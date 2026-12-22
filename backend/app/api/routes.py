@@ -5,7 +5,7 @@ import json
 import logging
 import math
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import uuid4
@@ -75,6 +75,7 @@ from ..graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
 from ..graph.visibility import NotOwner, UnknownCommitment, reveal, set_visibility
 from ..ingest.ics import export_calendar
 from ..ingest.seed import load_seed
+from ..links import api_base_url, app_base_url, same_origin, startup_app_url
 from ..llm.budget import DailyBudgetSpent
 from ..llm.client import CallLog, LLMOutputError, MissingApiKey, get_llm
 from ..planning.apply import (
@@ -123,7 +124,6 @@ from .sse import stream_response
 
 log = logging.getLogger(__name__)
 
-DEMO_DAY = date(2026, 12, 15)
 QUERY_ROW_CAP = QUERY_MAX_LIMIT
 SEED_DIR_NAME = "seed"
 
@@ -400,7 +400,7 @@ async def create_calendar_feed(request: Request):
     deny_in_sandbox(request)
     state = get_state(request)
     token = await state.auth.create_feed(request.state.member.person_id)
-    url = f"{state.settings.public_base_url.rstrip('/')}/calendar/{token}.ics"
+    url = f"{api_base_url(state.settings, request)}/calendar/{token}.ics"
     parts = urlsplit(url)
     webcal_url = urlunsplit(("webcal", parts.netloc, parts.path, parts.query, parts.fragment))
     google_url = "https://calendar.google.com/calendar/render?" + urlencode({"cid": webcal_url})
@@ -462,7 +462,7 @@ async def google_callback(request: Request, code: str = "", state: str = ""):
             result = "connected"
     except Exception:  # noqa: BLE001 - never disclose OAuth errors to callers
         log.warning("Google connection failed")
-    frontend = get_state(request).settings.frontend_url.rstrip("/")
+    frontend = app_base_url(get_state(request).settings, request)
     return RedirectResponse(f"{frontend}/app?google={result}", status_code=302)
 
 
@@ -553,7 +553,7 @@ async def rebuild(state: AppState, seed_dir, *, empty: bool) -> list[str]:
         await state.auth.revoke_all()
         print(
             "wegotchu setup link: "
-            + await state.onboarding.issue_setup_link(state.settings.public_app_url)
+            + await state.onboarding.issue_setup_link(startup_app_url(state.settings))
         )
     else:
         seed = load_seed(seed_dir)
@@ -1793,7 +1793,18 @@ async def query_viz_ticket(body: QueryBody, request: Request):
     ticket = state.viz_tickets.issue(body.cypher)
     if state.sandbox is not None:
         ticket = f"{SANDBOX_PREFIX}{state.sandbox}_{ticket}"
-    return {"url": f"{state.settings.public_base_url.rstrip('/')}/query/viz/{ticket}"}
+    return {"url": f"{api_base_url(state.settings, request)}/query/viz/{ticket}"}
+
+
+_STORAGE_SHIM = (
+    "<script>/*wg-storage-shim*/(function(){try{window.localStorage;return}catch(e){}"
+    "function S(){var d={};return{getItem:function(k){return k in d?d[k]:null},"
+    "setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},"
+    "clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},"
+    "get length(){return Object.keys(d).length}}}"
+    "['localStorage','sessionStorage'].forEach(function(n){"
+    "Object.defineProperty(window,n,{value:S(),configurable:true})})})()</script>"
+)
 
 
 @public_router.get("/query/viz/{ticket}")
@@ -1818,15 +1829,25 @@ async def query_viz(ticket: str, request: Request):
         status, page = 400, message_page(WRITE_REFUSED)
     except relate.Error as exc:
         status, page = 400, message_page(str(exc))
-    parts = urlsplit(state.settings.frontend_url)
+    app_base = app_base_url(state.settings, request)
+    parts = urlsplit(app_base)
     origin = f"{parts.scheme}://{parts.netloc}"
+    # relate.viz needs scripts and its own storage, so the frame is sandboxed. When the app is
+    # served here, allow-same-origin would let the page read the member token (whatever the
+    # proxy or settings say about origins), so the frame gets an opaque origin instead. Only a
+    # split deploy, where the app is elsewhere, keeps it.
+    sandbox = "sandbox allow-scripts"
+    served = getattr(request.app.state, "spa_dir", None) is not None
+    if not served and not same_origin(app_base, api_base_url(state.settings, request)):
+        sandbox += " allow-same-origin"
+    else:
+        # An opaque origin makes window.localStorage throw, and the viz bundle reads it unguarded.
+        page = page.replace("<head>", "<head>" + _STORAGE_SHIM, 1)
     return HTMLResponse(
         page,
         status_code=status,
         headers={
-            # relate.viz needs scripts and its own storage, so the frame is sandboxed and is
-            # served from the backend origin, never the app's (which holds the member token).
-            "Content-Security-Policy": f"sandbox allow-scripts allow-same-origin; frame-ancestors {origin}",
+            "Content-Security-Policy": f"{sandbox}; frame-ancestors {origin}",
             "X-Frame-Options": f"ALLOW-FROM {origin}",
             "Cache-Control": "no-store",
         },
