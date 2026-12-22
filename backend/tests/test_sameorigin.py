@@ -463,7 +463,14 @@ def test_serve_opens_one_lifespan_and_keeps_the_data_dir_error(tmp_path, monkeyp
     monkeypatch.setattr(uvicorn, "run", fake)
     tasks.serve()
     expected = Settings(_env_file=None)
-    assert calls == [{"host": expected.bind_host, "port": expected.port, "proxy_headers": False}]
+    assert calls == [
+        {
+            "host": expected.bind_host,
+            "port": expected.port,
+            "proxy_headers": False,
+            "timeout_graceful_shutdown": tasks.GRACEFUL_SHUTDOWN_S,
+        }
+    ]
 
     monkeypatch.setenv("DATA_DIR", "relate-data")
     monkeypatch.setattr(tasks, "ROOT", tmp_path)

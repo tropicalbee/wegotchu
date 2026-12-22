@@ -306,9 +306,18 @@ async def prepare_serve(settings) -> None:
         pass
 
 
+# Compose and the systemd unit allow 40 s, which leaves the rest for the flush.
+GRACEFUL_SHUTDOWN_S = 20
+
+
 def serve_kwargs(settings) -> dict:
-    """Bind address and port; proxy headers stay off so the app reads the forwarded client itself."""
-    return {"host": settings.bind_host, "port": settings.port, "proxy_headers": False}
+    """Bind address, port and shutdown wait; proxy headers stay off so the app reads the client."""
+    return {
+        "host": settings.bind_host,
+        "port": settings.port,
+        "proxy_headers": False,
+        "timeout_graceful_shutdown": GRACEFUL_SHUTDOWN_S,
+    }
 
 
 def serve() -> None:

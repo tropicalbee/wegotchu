@@ -1,0 +1,25 @@
+# Linux systemd unit. Edit the marked paths and the user, then follow "Start at boot" in documentation/SETUP.md.
+# Settings (START_EMPTY, keys) come from the .env file in WorkingDirectory; the only Environment= line is PYTHONUNBUFFERED.
+[Unit]
+Description=wegotchu household server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# CHANGE: the user that owns the install folder.
+User=wegotchu
+# CHANGE: the folder where you cloned the repository.
+WorkingDirectory=/opt/wegotchu
+# CHANGE: both paths below if the repository is elsewhere.
+ExecStart=/opt/wegotchu/backend/.venv/bin/python /opt/wegotchu/tasks.py serve
+# Unbuffered output, so the one-time setup link reaches journalctl at once.
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+# The app waits up to 20 s for open requests, then flushes its stores.
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+# Needs Docker Compose 2.24 or newer (env_file with required: false).
+# Keys come from your own .env at start; nothing secret is built into the image.
+services:
+  wegotchu:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    # environment beats env_file, so a .env copied from .env.example cannot break the container.
+    environment:
+      DATA_DIR: /data
+      START_EMPTY: "true"
+      BIND_HOST: 0.0.0.0
+      PORT: "8000"
+      # Pinned: inside a container the discovered address is the Docker bridge, which phones cannot reach.
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8000}
+    volumes:
+      - wegotchu-data:/data
+    # The app waits up to 20 s for open requests, then flushes its stores.
+    stop_grace_period: 40s
+
+volumes:
+  wegotchu-data: {}

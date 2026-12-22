@@ -44,6 +44,11 @@ def lan_ip() -> str | None:
     return None if is_loopback(found) or found == "0.0.0.0" else found
 
 
+def advertise_lan(settings: Settings) -> bool:
+    """False once the app's address is pinned: the discovered one may be a container bridge."""
+    return _explicit(settings, "public_app_url") is None
+
+
 def _request_base(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 

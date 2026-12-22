@@ -7,6 +7,10 @@
 - Internet on first run with `EMBEDDINGS=local`: the embedding model downloads once
 - Optional: the Relate CLI, for `relate query` and the MCP server
 
+### Hardware
+
+The one measurement is a peak of about 273 MB for the seed household with local embeddings, on x86 Windows and not under load. Plan for at least 1 GB of RAM free on the host. Building the Docker image needs more memory than that, because `npm ci`, the TypeScript check and the Vite build run there. A Raspberry Pi and Apple Silicon are untested. A package lookup found a `relate-db` 1.6.0 wheel for Linux on aarch64 (the `manylinux2014` tag, Python 3.13). A wheel that exists is not proof that the app runs on that board.
+
 ## Install
 
 **Windows (PowerShell 5.1 or newer)**
@@ -96,6 +100,53 @@ Signed-in devices stay signed in for 90 days after their last use, and never lon
 ### Opening the app from a phone
 
 The server can serve the built app itself, so a phone needs only one address. Run `npm run build` in `frontend` without `VITE_API_URL`, then start `tasks.py serve`. When a build exists, the server prints `wegotchu on your network: http://<address>:8000/app`. Open that address on a phone on the same Wi-Fi. Give the computer a fixed address in the router (a DHCP reservation) so the link keeps working. Setup links, calendar feeds and the Google redirect follow the address the phone used. An explicit `PUBLIC_BASE_URL`, `PUBLIC_APP_URL` or `FRONTEND_URL` always wins, so set `PUBLIC_BASE_URL` to the https address when a TLS proxy fronts the app. If your `.env` came from an older `.env.example`, delete its `PUBLIC_BASE_URL`, `FRONTEND_URL` and `PUBLIC_APP_URL` lines unless you are behind a proxy, or the links keep pointing at localhost. Plain http means bearer tokens cross the LAN unencrypted; see "HTTPS for a home server" above. `tasks.py demo` and `tasks.py dev` listen on this computer only; add `HOST=0.0.0.0` to let the LAN in. For `demo` that also opens guest admission to the LAN, so use it only on a network you trust.
+
+## Run with Docker
+
+One image holds the API and the built app. You need Docker with Compose 2.24 or newer.
+
+```powershell
+Copy-Item .env.example .env       # Windows (PowerShell); use cp on macOS and Linux
+docker compose up -d --build
+docker compose logs -f
+```
+
+Put the provider and key in `.env` first (see "Live providers"). The key is read from `.env` when the container starts and is not in the image. To change it, edit `.env` and run `docker compose up -d` again. The first start prints a one-time setup link in the logs. Open `http://localhost:8000/app`. Phones use `http://<computer address>:8000/app`; give the computer a fixed address in the router. The connection is plain http, so see "HTTPS for a home server".
+
+Compose sets `PUBLIC_APP_URL` to `http://localhost:8000`, which is right on the machine itself. If the family runs the container on a separate server, set `PUBLIC_APP_URL=http://<server address>:8000` in `.env`, or the setup link will not open from other devices. Compose also fixes `START_EMPTY=true`, `DATA_DIR=/data`, `BIND_HOST` and `PORT` whatever `.env` says.
+
+The stores, the encryption keys and the uploaded calendars live in the `wegotchu-data` volume, mounted at `/data`. To back it up, run `docker compose stop`, then `docker compose cp wegotchu:/data ./wegotchu-backup`, then `docker compose start`. Copying a live store can give a broken copy. Deleting the volume deletes the family's data and the keys that unlock it.
+
+`restart: unless-stopped` restarts the app after a crash, and starts it after a reboot when Docker itself starts at boot. The container's health status comes from `/readyz`, which checks that every store answers. Docker marks a failing container `unhealthy` but does not restart it for that. `docker compose stop` sends SIGTERM and waits up to 40 seconds so the stores flush. `docker kill`, or pulling the plug, skips the flush.
+
+## Start at boot
+
+This is for a computer running the app without Docker. The repo never runs any of these commands for you.
+
+**Linux (systemd).** Copy [`deploy/wegotchu.service`](../deploy/wegotchu.service), fix the user and the paths in it, then run:
+
+```bash
+sudo cp deploy/wegotchu.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now wegotchu
+journalctl -u wegotchu -f        # logs
+```
+
+The one-time setup link appears in that `journalctl` output on the first start.
+
+**Windows (PowerShell).** Run this once, after changing both paths:
+
+```powershell
+$repo = 'C:\wegotchu'
+$action = New-ScheduledTaskAction -Execute "$repo\backend\.venv\Scripts\python.exe" -Argument "`"$repo\tasks.py`" serve" -WorkingDirectory $repo
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName wegotchu -Action $action -Trigger $trigger -Settings $settings
+```
+
+The task starts when that user signs in. Starting before sign-in needs an elevated prompt, which the repo does not script. The settings matter on a home server: Task Scheduler stops a task after 72 hours and does not start it on battery unless you say otherwise, and the lines above turn both off. Ending the task in Task Scheduler is a hard stop, which skips the flush. Before an update, press Ctrl+C in the server's console window instead.
+
+On SIGTERM the app flushes its stores. It first waits at most 20 seconds for open requests to finish.
 
 ## Mock mode
 

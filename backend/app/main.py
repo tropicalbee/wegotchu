@@ -19,6 +19,7 @@ from .bodylimit import BodyLimit
 from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, SANDBOX_SWEEP_S, Settings
 from .datadir import resolve_storage
 from .embed.embedder import get_embedder
+from .health import failing_stores
 from .ingest.seed import load_seed
 from .ingest.sources import calendar_sync_loop
 from .openstate import close_household, open_household
@@ -144,7 +145,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "wegotchu setup link: "
                     + await state.onboarding.issue_setup_link(links.startup_app_url(settings))
                 )
-            if app.state.spa_dir is not None and not links.is_loopback(settings.bind_host):
+            if (
+                app.state.spa_dir is not None
+                and not links.is_loopback(settings.bind_host)
+                and links.advertise_lan(settings)
+            ):
                 address = links.lan_ip()
                 if address:
                     print(f"wegotchu on your network: http://{address}:{settings.port}/app")
@@ -217,6 +222,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         return {"ok": True}
+
+    @app.get("/readyz")
+    async def readyz():
+        failed = await failing_stores(getattr(app.state, "wegotchu", None))
+        return JSONResponse(
+            {"ok": not failed, "failed": failed},
+            status_code=503 if failed else 200,
+            headers={"Cache-Control": "no-store"},
+        )
 
     app.include_router(onboarding_routes.public_router)
     app.include_router(onboarding_routes.router)

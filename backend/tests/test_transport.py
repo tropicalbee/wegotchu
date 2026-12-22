@@ -364,9 +364,15 @@ def test_serve_kwargs_default_and_override(monkeypatch):
         "host": "0.0.0.0",
         "port": 8000,
         "proxy_headers": False,
+        "timeout_graceful_shutdown": 20,
     }
     custom = serve_kwargs(Settings(_env_file=None, bind_host="127.0.0.1", port=9001))
-    assert custom == {"host": "127.0.0.1", "port": 9001, "proxy_headers": False}
+    assert custom == {
+        "host": "127.0.0.1",
+        "port": 9001,
+        "proxy_headers": False,
+        "timeout_graceful_shutdown": 20,
+    }
     monkeypatch.setenv("BIND_HOST", "127.0.0.1")
     assert Settings(_env_file=None).bind_host == "127.0.0.1"
 
