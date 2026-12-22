@@ -24,6 +24,13 @@ PROVIDER_KEY_ENV = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
 }
+PROVIDER_KEY_NOTICE = (
+    "A real family needs an AI provider key. With LLM_PROVIDER=mock the app only plans for "
+    "the made-up example family. Groq and Gemini both have free tiers: set "
+    f"LLM_PROVIDER=groq and {PROVIDER_KEY_ENV['groq']}, or LLM_PROVIDER=gemini and "
+    f"{PROVIDER_KEY_ENV['gemini']}, in the .env file in the project folder, then restart "
+    "the server."
+)
 
 COST_REASSIGN = 2.0
 COST_MOVE_MOVABLE = 3.0
@@ -155,6 +162,10 @@ class Settings(BaseSettings):
     @property
     def effective_model(self) -> str:
         return self.llm_model or DEFAULT_MODELS[self.llm_provider]
+
+    @property
+    def needs_provider_key(self) -> bool:
+        return self.start_empty and self.llm_provider == "mock"
 
 
 COORDINATOR_MAX_STEPS = 12
