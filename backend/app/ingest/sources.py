@@ -336,16 +336,7 @@ class CalendarSources:
             self._idle()
             if not isinstance(spec, dict):
                 raise SourceError(422, "invalid commitment")
-            title = spec.get("title")
-            if (
-                not isinstance(title, str)
-                or not 1 <= len(title.strip()) <= 80
-                or any(unicodedata.category(c).startswith("C") for c in title)
-            ):
-                raise SourceError(
-                    422, "title must be 1 to 80 characters without control characters"
-                )
-            title = title.strip()
+            title = _clean_title(spec)
             visibility = spec.get("visibility", "shared")
             repeat = spec.get("repeat", "none")
             if visibility not in ("shared", "busy_only") or repeat not in (
@@ -354,22 +345,7 @@ class CalendarSources:
                 "weekly",
             ):
                 raise SourceError(422, "invalid visibility or repeat")
-            try:
-                begin, finish = (
-                    datetime.fromisoformat(spec["start"]),
-                    datetime.fromisoformat(spec["end"]),
-                )
-                if (
-                    begin.tzinfo is not None
-                    or finish.tzinfo is not None
-                    or finish <= begin
-                    or finish.date() != begin.date()
-                ):
-                    raise ValueError
-            except (KeyError, TypeError, ValueError):
-                raise SourceError(
-                    422, "use local start and end times on the same day, with end after start"
-                ) from None
+            begin, finish = _local_span(spec)
             start, _ = self._window()
             days = [start.date() + timedelta(days=n) for n in range(7)]
             dates = [
@@ -512,6 +488,69 @@ class CalendarSources:
             )
         return rows
 
+    async def edit_manual(self, person_id, commitment_id, spec) -> dict:
+        async with self.lock:
+            self._idle()
+            if not isinstance(spec, dict):
+                raise SourceError(422, "invalid commitment")
+            title = _clean_title(spec)
+            visibility = spec.get("visibility", "shared")
+            if visibility not in ("shared", "busy_only"):
+                raise SourceError(422, "invalid visibility")
+            begin, finish = _local_span(spec)
+            start, _ = self._window()
+            if begin.date() not in [start.date() + timedelta(days=n) for n in range(7)]:
+                raise SourceError(422, "commitment must occur inside the calendar window")
+            rows = await self.household.read(
+                "MATCH (c:Commitment {id: $id, owner_id: $person, source: 'manual'}) "
+                "OPTIONAL MATCH (c)-[:AT]->(l:Location) OPTIONAL MATCH (c)-[:FOR]->(p:Person) "
+                "OPTIONAL MATCH (c)-[r:REQUIRES]->(:Person) "
+                "RETURN l.id AS place_id, p.id AS for_person_id, r.capability AS requires",
+                {"id": commitment_id, "person": person_id},
+            )
+            if not rows:
+                raise SourceError(404, "unknown commitment")
+            shown, sealed = (
+                conceal(self.keys, person_id, title) if visibility == "busy_only" else (title, None)
+            )
+            zone = self.onboarding.household_zone()
+            new_start = datetime.combine(begin.date(), begin.time(), zone).isoformat()
+            new_end = datetime.combine(finish.date(), finish.time(), zone).isoformat()
+            await self.household.transaction(
+                [
+                    (
+                        (
+                            "MATCH (c:Commitment {id: $id, owner_id: $person, source: 'manual'}) "
+                            "SET c.title = $title, c.title_sealed = $sealed, c.start = datetime($start), "
+                            "c.end = datetime($end), c.visibility = $visibility, "
+                            "c.emb = vector($embedding, 384, FLOAT32), "
+                            "c.version = coalesce(c.version, 0) + 1"
+                        ),
+                        {
+                            "id": commitment_id,
+                            "person": person_id,
+                            "title": shown,
+                            "sealed": sealed,
+                            "start": new_start,
+                            "end": new_end,
+                            "visibility": visibility,
+                            "embedding": self.embedder.embed([shown])[0],
+                        },
+                    )
+                ]
+            )
+            return {
+                "id": commitment_id,
+                "title": title,
+                "start": new_start,
+                "end": new_end,
+                "place_id": rows[0]["place_id"],
+                "for_person_id": rows[0]["for_person_id"],
+                "requires": rows[0]["requires"],
+                "visibility": visibility,
+                "source": "manual",
+            }
+
     async def delete_manual(self, person_id, commitment_id):
         async with self.lock:
             self._idle()
@@ -524,6 +563,37 @@ class CalendarSources:
             await self.household.transaction(
                 tombstone_statements([commitment_id], datetime.now(UTC))
             )
+
+
+def _clean_title(spec: dict) -> str:
+    title = spec.get("title")
+    if (
+        not isinstance(title, str)
+        or not 1 <= len(title.strip()) <= 80
+        or any(unicodedata.category(c).startswith("C") for c in title)
+    ):
+        raise SourceError(422, "title must be 1 to 80 characters without control characters")
+    return title.strip()
+
+
+def _local_span(spec: dict) -> tuple[datetime, datetime]:
+    try:
+        begin, finish = (
+            datetime.fromisoformat(spec["start"]),
+            datetime.fromisoformat(spec["end"]),
+        )
+        if (
+            begin.tzinfo is not None
+            or finish.tzinfo is not None
+            or finish <= begin
+            or finish.date() != begin.date()
+        ):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise SourceError(
+            422, "use local start and end times on the same day, with end after start"
+        ) from None
+    return begin, finish
 
 
 async def calendar_sync_loop(

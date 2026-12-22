@@ -66,6 +66,17 @@ async def list_own(request: Request):
     }
 
 
+@router.put("/me/commitments/{commitment_id}")
+async def edit_manual(commitment_id: str, request: Request):
+    """Change one plan you added by hand: title, day, times and visibility.
+
+    An edit applies to one occurrence only; a repeating plan's other days are untouched.
+    """
+    return await get_state(request).sources.edit_manual(
+        request.state.member.person_id, commitment_id, await _body(request)
+    )
+
+
 @router.delete("/me/commitments/{commitment_id}", status_code=204)
 async def delete_manual(commitment_id: str, request: Request):
     await get_state(request).sources.delete_manual(request.state.member.person_id, commitment_id)
