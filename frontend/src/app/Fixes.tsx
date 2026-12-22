@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CalendarClock, CircleDashed, GitBranch, Unlink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,7 +8,7 @@ import api, { type Api } from "./api";
 import { threadVersion, useRunPane } from "./Desktop";
 import { GraphPane } from "./GraphPane";
 import { LaptopShell } from "./LaptopShell";
-import { navigate } from "./navigation";
+import { go } from "./navigation";
 import { PlanCard } from "./PlanCard";
 import { breakLines, careOf, chosenPlan, clock, commitments, nameOf, people, type GraphData, type RunDetail } from "./runModel";
 import type { Card, RunItem, ThreadItem } from "./threadModel";
@@ -170,12 +170,6 @@ function Who({ fix }: { fix: Fix }) {
       )}
     </span>
   );
-}
-
-function go(event: MouseEvent<HTMLAnchorElement>, to: string) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  navigate(to);
 }
 
 /** /app/fixes: every fix, the open ones first as full cards, then the fixed ones as rows. */

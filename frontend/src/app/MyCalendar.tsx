@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
 import { LaptopShell } from "./LaptopShell";
-import { navigate } from "./navigation";
+import { go, navigate } from "./navigation";
 import { FieldError } from "./OnboardingState";
 import { clock } from "./runModel";
 import { Sheet } from "./Sheet";
@@ -322,7 +322,7 @@ export function MyCalendarDesktop({ client = api }: { client?: Api }) {
       active="Settings"
       client={client}
       mainClassName="overflow-y-auto [scrollbar-width:none]"
-      crumb={<><a href="/app/settings" className="text-ink-3 hover:text-ink">Settings</a><span className="text-ink-3">/</span><span className="truncate text-ink">Your calendar</span></>}
+      crumb={<><a href="/app/settings" onClick={(event) => go(event, "/app/settings")} className="text-ink-3 hover:text-ink">Settings</a><span className="text-ink-3">/</span><span className="truncate text-ink">Your calendar</span></>}
     >
       <div className="mx-auto w-full max-w-[56rem] px-8 pt-8 pb-12">
         <div className="flex items-end gap-4 pb-8">

@@ -1,6 +1,15 @@
+import type { MouseEvent } from "react";
+
 export function navigate(path: string) {
   window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+/** Plain left click navigates in place; modified or non-left clicks keep the browser's default. */
+export function go(event: MouseEvent<HTMLAnchorElement>, to: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(to);
 }
 
 export type Origin = "/app/settings" | "/app/my-calendar";

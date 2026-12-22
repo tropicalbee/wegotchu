@@ -314,6 +314,15 @@ describe("Your calendar page", () => {
     expect((await screen.findByLabelText("What") as HTMLInputElement).value).toBe("Pick up Kofi");
     noSeed();
   });
+
+  it("goes to Settings from the laptop crumb without a page load", async () => {
+    render(<MyCalendarDesktop client={client()} />);
+    await screen.findByText("Clinic shift");
+    const notPrevented = fireEvent.click(screen.getAllByRole("link", { name: "Settings" }).find((a) => !a.closest("nav"))!);
+    expect(notPrevented).toBe(false);
+    expect(location.pathname).toBe("/app/settings");
+    noSeed();
+  });
 });
 
 describe("Settings entry and plan origin", () => {
