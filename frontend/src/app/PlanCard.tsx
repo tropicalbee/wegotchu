@@ -1,40 +1,61 @@
-import { Check, HeartHandshake, ShieldCheck, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { Face } from "./LaptopShell";
+import { cardFace } from "./planFace";
+import { AnswerForSheet, CancelSheet, DeclineSheet, DetailsSheet, OUTLINE, Pair } from "./PlanSheets";
 import type { Card } from "./threadModel";
 
-type Props = { card: Card; wide?: boolean; pending?: boolean; approve: (id: string) => unknown; decline: (id: string) => unknown; apply: (id: string) => unknown; download: () => unknown };
-export function PlanCard({ card, wide, pending, approve, decline, apply, download }: Props) {
-  const waiting = card.approvals.filter((approval) => !approval.decision).length;
-  return <article className={cn("rounded-2xl border border-line-strong bg-pane", wide ? "p-5" : "mt-1 p-4")}>
-    <div className="flex items-start gap-3">
-      <div className="min-w-0">
-        <h2 className="text-[1rem] leading-snug font-semibold tracking-[-0.01em] text-ink">{card.title}</h2>
-        <p className="mt-1 text-[0.875rem] text-ink-2">{card.summary}</p>
+type Props = {
+  card: Card; viewerId: string; wide?: boolean; pending?: boolean; downloading?: boolean; failed?: boolean;
+  approve: (planId: string, personId?: string) => unknown;
+  decline: (planId: string, opts?: { reason?: string; personId?: string }) => unknown;
+  apply: (planId: string) => unknown;
+  cancel: (planId: string) => unknown;
+  download: () => unknown;
+  goTo?: (planId: string) => void;
+};
+type Sheet = null | "details" | "decline" | "answerFor" | "cancel";
+type Proxy = { person_id: string; name: string };
+
+/** The card says what you do, one line of state and the one decision of that state. The rest is in Details. */
+export function PlanCard({ card, viewerId, wide, pending, downloading, failed, approve, decline, apply, cancel, download, goTo }: Props) {
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [proxy, setProxy] = useState<Proxy | null>(null);
+  const chevron = useRef<HTMLButtonElement>(null);
+  const fromDetails = useRef(false);
+  // A sheet opened from Details leaves its opener behind, so focus goes back to the chevron when it closes.
+  useEffect(() => {
+    if (sheet === null && fromDetails.current) { fromDetails.current = false; chevron.current?.focus(); }
+  }, [sheet]);
+  const show = (next: Sheet) => { if (next) fromDetails.current = sheet === "details"; setSheet(next); };
+  const view = cardFace(card, viewerId, { pending, failed });
+  const quiet = view.tone === "quiet";
+  const busy = view.busy;
+  const spinner = view.face === "retrying" || view.face === "declined";
+  const act = (work: () => unknown) => { show(null); void work(); };
+  const id = card.plan_id;
+  const openAnswerFor = (person: Proxy) => { setProxy(person); show("answerFor"); };
+  const { action } = view;
+  return <article id={`plan-${id}`} className={`rounded-2xl border border-line bg-pane ${wide ? "p-5" : "p-4"}`}>
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <h2 className={`text-[1.0625rem] leading-snug font-semibold tracking-[-0.01em] ${quiet ? "text-ink-2" : "text-ink"}`}>{view.title}</h2>
+        {view.summary && <p className={`mt-0.5 text-[0.9375rem] leading-snug [text-wrap:pretty] ${quiet ? "text-ink-3" : "text-ink-2"}`}>{view.summary}</p>}
       </div>
-      {wide && !card.applied && waiting > 0 && <Badge variant="outline" className="ml-auto shrink-0 border-line-strong text-[0.75rem] text-ink-2">Waiting on {waiting}</Badge>}
+      {view.details && <button ref={chevron} type="button" aria-label={`Details: ${view.title}`} onClick={() => show("details")} className="-mt-2.5 -mr-3 grid size-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink active:bg-raised outline-none focus-visible:ring-2 focus-visible:ring-ink/70 disabled:opacity-50"><ChevronRight aria-hidden className="size-[1.125rem]" strokeWidth={2} /></button>}
     </div>
-    {card.steps.length > 0 && <ol className="mt-4 ml-1 border-l border-line-strong pl-4">{card.steps.map((step, index) => <li key={`${step.time}:${index}`} className="relative flex items-baseline gap-3 pb-2.5 last:pb-0"><span className="absolute top-[0.45rem] -left-[1.2rem] size-[0.4375rem] rounded-full border border-ink-3 bg-pane" /><span className="num w-10 shrink-0 text-[0.8125rem] text-ink-3">{step.time}</span><span className="text-[0.9375rem] text-ink">{step.text}</span></li>)}</ol>}
-    <div className="mt-4 flex flex-col gap-1 text-[0.75rem] text-ink-3">
-      <p className="flex items-center gap-1.5"><ShieldCheck className="size-3.5 shrink-0" strokeWidth={1.75} />{card.checked ? "Checked: no clashes" : "This plan still has clashes"}</p>
-      {card.fairness && <p className="flex items-center gap-1.5"><HeartHandshake className="size-3.5 shrink-0" strokeWidth={1.75} />Fair: you covered {card.fairness.covered} of the last {card.fairness.of}</p>}
-      {!wide && card.approvals.filter((approval) => approval.decision).map((approval) => <p key={approval.person_id} className="flex items-center gap-1.5 text-fix-ink"><Check className="size-3.5 shrink-0" strokeWidth={2.5} />{approval.name} {approval.decision === "approve" ? "approved" : "declined"}</p>)}
-    </div>
-    {wide && card.approvals.length > 0 && <ul aria-label="Who has said yes" className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4">{card.approvals.map((approval) => <li key={approval.person_id} className="flex items-center gap-2.5">
-      <Face name={approval.name} fixed={approval.decision === "approve"} />
-      <span className="text-[0.8125rem]"><span className="block text-ink">{approval.name}</span>
-        {approval.decision === "approve" ? <span className="flex items-center gap-1 text-fix-ink"><Check className="size-3.5" strokeWidth={2.5} /> Approved</span>
-          : approval.decision === "decline" ? <span className="flex items-center gap-1 text-ink-2"><X className="size-3.5" strokeWidth={2} /> Declined</span>
-          : <span className="block text-ink-3">Not answered yet</span>}</span>
-    </li>)}</ul>}
-    {(card.fairness !== null || card.my_decision || card.can_approve) && (card.applied || card.ready_to_apply || card.my_decision || card.can_approve) && <footer className="mt-4 flex items-center gap-2 border-t border-line pt-4">
-      {card.applied ? <div className="text-[0.875rem] text-fix-ink"><p className="flex items-center gap-1.5"><Check className="size-3.5" />Calendars updated</p><button type="button" onClick={() => void download()} disabled={pending} className="mt-2 underline">Download .ics</button></div>
-        : card.ready_to_apply ? <Button disabled={pending} onClick={() => void apply(card.plan_id)} className="h-10 rounded-full px-6 text-[0.875rem] active:opacity-85">{pending ? "Updating..." : "Update calendars"}</Button>
-        : card.my_decision === "approve" ? <p className="rounded-full bg-fix-soft px-3 py-2 text-[0.8125rem] text-fix-ink">You approved · waiting for others</p>
-        : card.my_decision === "decline" ? <p className="text-[0.875rem] text-ink-3">You declined this plan</p>
-        : card.can_approve ? <><Button disabled={pending} onClick={() => void approve(card.plan_id)} className="h-10 rounded-full px-6 text-[0.875rem] active:opacity-85">{pending ? "Saving..." : "Approve"}</Button><Button disabled={pending} onClick={() => void decline(card.plan_id)} variant="ghost" className="h-10 rounded-full px-4 text-[0.875rem] text-ink-2 active:bg-raised">Decline</Button></> : null}
-    </footer>}
+    <p role={view.alert ? "alert" : "status"} className={`flex items-start gap-1.5 text-[0.875rem] leading-snug [text-wrap:pretty] ${view.ended ? "mt-1" : "mt-3"} ${view.tone === "done" ? "text-fix-ink" : view.ended ? "text-ink-3" : "text-ink-2"}`}>
+      {spinner && <Loader2 aria-hidden className="mt-0.5 size-3.5 shrink-0 motion-safe:animate-spin" strokeWidth={2} />}
+      {view.tone === "done" && <Check aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.5} />}
+      <span>{view.status}</span>
+    </p>
+    {action.kind === "decide" && <div className={wide ? "mt-4 max-w-[20rem]" : "mt-4"}><Pair busy={busy} approve={() => void approve(id)} decline={() => show("decline")} /></div>}
+    {action.kind === "answerFor" && <Button variant="outline" disabled={busy} onClick={() => openAnswerFor(action)} className={`mt-4 w-full ${OUTLINE}`}>Answer for {action.name}</Button>}
+    {action.kind === "update" && <Button disabled={busy} onClick={() => void apply(id)} className="mt-4 h-11 w-full rounded-full text-[0.9375rem]">{busy ? "Updating..." : "Update calendars"}</Button>}
+    {action.kind === "next" && goTo && <Button onClick={() => goTo(action.plan_id)} className="mt-4 h-11 w-full rounded-full text-[0.9375rem]">See the next plan</Button>}
+    {sheet === "details" && <DetailsSheet card={card} viewerId={viewerId} face={view} busy={busy} downloading={Boolean(downloading)} onClose={() => show(null)} approve={() => act(() => approve(id))} decline={() => show("decline")} cancel={() => show("cancel")} answerFor={openAnswerFor} download={download} goTo={goTo} />}
+    {sheet === "decline" && <DeclineSheet onClose={() => show(null)} send={(reason) => act(() => decline(id, { reason }))} />}
+    {sheet === "answerFor" && proxy && <AnswerForSheet name={proxy.name} onClose={() => show(null)} yes={() => act(() => approve(id, proxy.person_id))} no={() => act(() => decline(id, { personId: proxy.person_id }))} />}
+    {sheet === "cancel" && <CancelSheet onClose={() => show(null)} confirm={() => act(() => cancel(id))} />}
   </article>;
 }

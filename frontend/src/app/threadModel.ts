@@ -7,13 +7,23 @@ export type RunItem = {
   summary: string | null; plan_ids: string[];
 };
 export type ThreadItem = MessageItem | RunItem;
+export type Approval = {
+  person_id: string; name: string; decision: "approve" | "decline" | null;
+  decided_by: string | null; decided_by_name: string | null; note: string | null; reason: string | null;
+};
 export type Card = {
   plan_id: string; run_id: string; title: string; summary: string;
+  mine: string | null; others: string[];
   steps: { time: string; text: string }[]; checked: boolean;
   fairness: { covered: number; of: number } | null;
-  approvals: { person_id: string; name: string; decision: string | null }[];
+  approvals: Approval[];
   my_decision: "approve" | "decline" | null; can_approve: boolean;
-  ready_to_apply: boolean; applied: boolean;
+  decide_for: { person_id: string; name: string }[];
+  ready_to_apply: boolean; applied: boolean; state: string;
+  superseded: boolean; superseded_by: string | null;
+  cancelled: boolean; cancelled_by_name: string | null; can_cancel: boolean;
+  closed: boolean; expired: boolean; closes_at: string | null; status_text: string | null;
+  next_plan_id: string | null; retrying: boolean; gave_up: boolean;
 };
 export type StepLine = {
   id: string; kind: "own" | "other" | "fairness" | "counter";
@@ -40,7 +50,7 @@ export type ThreadAction =
   | { type: "failed"; error?: string }
   | { type: "cardLoaded"; card: Card }
   | { type: "stepsLoaded"; runId: string; steps: StepLine[] }
-  | { type: "decided"; planId: string; decision: "approve" | "decline"; personId?: string }
+  | { type: "decided"; planId: string; decision: "approve" | "decline"; personId?: string; own: boolean }
   | { type: "overruled"; runId: string; messageId: string }
   | { type: "thatsRight"; messageId: string }
   | { type: "localAdded"; item: LocalItem }
@@ -63,11 +73,12 @@ export function threadReducer(state: State, action: ThreadAction): State {
     case "decided": {
       const card = state.cards[action.planId];
       if (!card) return state;
-      return { ...state, cards: { ...state.cards, [action.planId]: {
-        ...card, my_decision: action.decision, can_approve: false,
-        ready_to_apply: action.decision === "decline" ? false : card.ready_to_apply,
-        approvals: card.approvals.map((approval) => approval.person_id === action.personId ? { ...approval, decision: action.decision } : approval),
-      } } };
+      const approvals = card.approvals.map((approval) => approval.person_id === action.personId ? { ...approval, decision: action.decision } : approval);
+      // An answer for someone else leaves the viewer's own decision, rights and readiness to the refresh.
+      const next = action.own
+        ? { ...card, my_decision: action.decision, can_approve: false, ready_to_apply: action.decision === "decline" ? false : card.ready_to_apply, approvals }
+        : { ...card, approvals, decide_for: card.decide_for.filter((person) => person.person_id !== action.personId) };
+      return { ...state, cards: { ...state.cards, [action.planId]: next } };
     }
     case "overruled": return {
       ...state, hidden: new Set([...state.hidden, action.messageId]),

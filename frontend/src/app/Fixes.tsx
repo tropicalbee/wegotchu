@@ -363,7 +363,7 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
 
             {card ? (
               <div className="mt-2">
-                <PlanCard card={card} wide pending={thread.pending[card.plan_id] || thread.pending.download} approve={thread.approve} decline={thread.decline} apply={thread.apply} download={thread.download} />
+                <PlanCard card={card} viewerId={thread.member?.person_id ?? ""} wide pending={thread.pending[card.plan_id]} downloading={thread.pending.download} failed={thread.failed[card.plan_id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} />
               </div>
             ) : (
               chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-[0.875rem] text-ink-3">No plan worked for everyone. Ask someone directly, or change the plan by hand.</p>

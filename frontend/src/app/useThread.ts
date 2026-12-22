@@ -23,6 +23,7 @@ export function useThread(client: Api = api) {
   const [state, dispatch] = useReducer(threadReducer, initialThreadState, (initial) => seed ? threadReducer(initial, { type: "loaded", items: seed.items, nextBefore: seed.nextBefore }) : initial);
   const [member, setMember] = useState<Member | null>(seed?.viewer ?? null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const mounted = useRef(false);
   const busy = useRef(new Set<string>());
@@ -89,6 +90,7 @@ export function useThread(client: Api = api) {
     if (busy.current.has(key)) return;
     busy.current.add(key);
     setPending((current) => ({ ...current, [key]: true }));
+    setFailed((current) => ({ ...current, [key]: false }));
     setError("");
     try { await work(); } catch (reason) { if (mounted.current) setError(detail(reason)); }
     finally { busy.current.delete(key); if (mounted.current) setPending((current) => ({ ...current, [key]: false })); }
@@ -111,12 +113,22 @@ export function useThread(client: Api = api) {
     });
   }, [action, client, refresh]);
 
-  const decide = useCallback((planId: string, decision: "approve" | "decline") => action(planId, async () => {
-    await client.post(`/plans/${encodeURIComponent(planId)}/approve`, { person_id: me.current?.person_id, decision });
-    dispatch({ type: "decided", planId, decision, personId: me.current?.person_id });
+  const decide = useCallback((planId: string, decision: "approve" | "decline", opts?: { personId?: string; reason?: string }) => action(planId, async () => {
+    const viewer = me.current?.person_id;
+    const personId = opts?.personId ?? viewer;
+    const reason = decision === "decline" ? opts?.reason?.trim() : undefined;
+    try {
+      await client.post(`/plans/${encodeURIComponent(planId)}/approve`, { person_id: personId, decision, ...(reason ? { reason } : {}) });
+    } catch (reason) {
+      // Only a failed save is "couldn’t save your answer"; a failed refresh or apply is not.
+      if (mounted.current) setFailed((current) => ({ ...current, [planId]: true }));
+      throw reason;
+    }
+    dispatch({ type: "decided", planId, decision, personId, own: personId === viewer });
     await refresh();
   }), [action, client, refresh]);
 
+  const cancel = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/cancel`, {}); await refresh(); }), [action, client, refresh]);
   const apply = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/apply`, {}); await refresh(); }), [action, client, refresh]);
   const overrule = useCallback((runId: string, messageId: string) => action(messageId, async () => {
     await client.post(`/runs/${encodeURIComponent(runId)}/overrule`, { message_id: messageId });
@@ -133,5 +145,5 @@ export function useThread(client: Api = api) {
   }), [action, client, loadDetails]);
   const retry = useCallback(() => action("retry", refresh), [action, refresh]);
   const download = useCallback(() => action("download", async () => { if (me.current) await client.download(`/export/${encodeURIComponent(me.current.person_id)}.ics`); }), [action, client]);
-  return { state, member, people: crew, pending, error, send, approve: (id: string) => decide(id, "approve"), decline: (id: string) => decide(id, "decline"), apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
+  return { state, member, people: crew, pending, failed, error, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
 }

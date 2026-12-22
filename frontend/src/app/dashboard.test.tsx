@@ -62,9 +62,13 @@ const item: RunItem = { kind: "run", run_id: "r1", reporter_id: "priya", reporte
 function card(applied = false): Card {
   return {
     plan_id: "p1", run_id: "r1", title: "Rohan’s pickup is covered", summary: "Nikhil takes the 17:30 school pickup.",
+    mine: null, others: ["Nikhil takes the 17:30 school pickup"],
     steps: [{ time: "17:30", text: "Nikhil picks up Rohan" }], checked: true, fairness: null,
-    approvals: [{ person_id: "nikhil", name: "Nikhil", decision: applied ? "approve" : null }],
-    my_decision: null, can_approve: false, ready_to_apply: false, applied,
+    approvals: [{ person_id: "nikhil", name: "Nikhil", decision: applied ? "approve" : null, decided_by: null, decided_by_name: null, note: null, reason: null }],
+    my_decision: null, can_approve: false, decide_for: [], ready_to_apply: false, applied, state: applied ? "applied" : "open",
+    superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: false,
+    closed: false, expired: false, closes_at: "2026-12-15T17:00:00+05:30", status_text: null,
+    next_plan_id: null, retrying: false, gave_up: false,
   };
 }
 
@@ -155,8 +159,9 @@ describe("laptop dashboard", () => {
     const { api } = client({ applied: false });
     render(<Desktop client={api} />);
     expect(await screen.findByText("Rohan’s pickup is covered")).toBeTruthy();
-    expect(screen.getByText("Waiting on 1")).toBeTruthy();
-    expect(within(screen.getByRole("list", { name: "Who has said yes" })).getByText("Not answered yet")).toBeTruthy();
+    expect(screen.getByText("Waiting for Nikhil.")).toBeTruthy();
+    expect(screen.queryByText("Waiting on 1")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Who has said yes" })).toBeNull();
     const pane = screen.getByRole("complementary", { name: "Household graph" });
     expect(await within(pane).findByText("School pickup to Nikhil")).toBeTruthy();
     expect(within(pane).getByText("Unfair: leans on Amira again")).toBeTruthy();

@@ -76,8 +76,9 @@ export function Thread({ client }: { client?: Api }) {
 function RunBubbles({ item, thread, wide }: { item: Extract<ThreadApi["state"]["items"][number], { kind: "run" }>; thread: ThreadApi; wide: boolean }) {
   const mine = item.reporter_id === thread.member?.person_id;
   const reply = item.status === "running" ? <TypingBubble /> : <Bubble>{item.summary ?? "We couldn’t find a fix that works for everyone yet."}</Bubble>;
+  const goTo = (planId: string) => document.getElementById(`plan-${planId}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   const result = item.status !== "running" && <>
-    {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} wide={wide} pending={thread.pending[id] || thread.pending.download} approve={thread.approve} decline={thread.decline} apply={thread.apply} download={thread.download} /> : null)}
+    {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={goTo} /> : null)}
     {item.plan_ids.length === 0 && <p className="mt-2 text-[0.875rem] text-ink-3">Ask someone directly, or change the plan by hand.</p>}
     <HowWeGotHere runId={item.run_id} wide={wide} steps={thread.state.steps[item.run_id] ?? []} hidden={thread.state.hidden} pending={thread.pending} thatsRight={thread.thatsRight} overrule={thread.overrule} />
   </>;

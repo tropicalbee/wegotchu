@@ -5,10 +5,18 @@ import type { Card, MessageItem, RunItem } from "./threadModel";
 const message = (id: string, ts: string, text = id): MessageItem => ({ kind: "message", id, person_id: "sarah", name: "Sarah", text, ts });
 const run: RunItem = { kind: "run", run_id: "run", reporter_id: "sarah", reporter_name: "Sarah", text: "Running late", ts: "2026-12-15T15:00:00Z", status: "done", summary: "A fix is ready", plan_ids: ["plan"] };
 const card: Card = {
-  plan_id: "plan", run_id: "run", title: "William, can you cover today?", summary: "William takes pickup",
+  plan_id: "plan", run_id: "run", title: "You take pickup", summary: "Tomasz takes pickup",
+  mine: null, others: ["Tomasz takes pickup"],
   steps: [], checked: true, fairness: { covered: 1, of: 4 },
-  approvals: [{ person_id: "william", name: "William", decision: null }],
-  my_decision: null, can_approve: true, ready_to_apply: false, applied: false,
+  approvals: [
+    { person_id: "tomasz", name: "Tomasz", decision: null, decided_by: null, decided_by_name: null, note: null, reason: null },
+    { person_id: "ravi", name: "Ravi", decision: null, decided_by: null, decided_by_name: null, note: null, reason: null },
+  ],
+  my_decision: null, can_approve: true, decide_for: [{ person_id: "ravi", name: "Ravi" }],
+  ready_to_apply: false, applied: false, state: "open",
+  superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: true,
+  closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", status_text: null,
+  next_plan_id: null, retrying: false, gave_up: false,
 };
 
 describe("threadReducer", () => {
@@ -28,14 +36,27 @@ describe("threadReducer", () => {
 
   it("updates only the decided card without mutating the previous approval", () => {
     const state = threadReducer(initialThreadState, { type: "cardLoaded", card });
-    const decided = threadReducer(state, { type: "decided", planId: "plan", personId: "william", decision: "approve" });
+    const decided = threadReducer(state, { type: "decided", planId: "plan", personId: "tomasz", decision: "approve", own: true });
     expect(decided.cards.plan.my_decision).toBe("approve");
     expect(decided.cards.plan.can_approve).toBe(false);
     expect(decided.cards.plan.approvals[0].decision).toBe("approve");
+    expect(decided.cards.plan.approvals[1].decision).toBeNull();
     expect(state.cards.plan.approvals[0].decision).toBeNull();
-    const declined = threadReducer({ ...state, cards: { plan: { ...card, ready_to_apply: true } } }, { type: "decided", planId: "plan", decision: "decline" });
+    const declined = threadReducer({ ...state, cards: { plan: { ...card, ready_to_apply: true } } }, { type: "decided", planId: "plan", decision: "decline", own: true });
     expect(declined.cards.plan.ready_to_apply).toBe(false);
-    expect(threadReducer(state, { type: "decided", planId: "unknown", decision: "approve" })).toBe(state);
+    expect(threadReducer(state, { type: "decided", planId: "unknown", decision: "approve", own: true })).toBe(state);
+  });
+
+  it("an answer for someone else updates only that approval and leaves the viewer's own state", () => {
+    const state = threadReducer(initialThreadState, { type: "cardLoaded", card: { ...card, ready_to_apply: false } });
+    const proxied = threadReducer(state, { type: "decided", planId: "plan", personId: "ravi", decision: "approve", own: false });
+    expect(proxied.cards.plan.approvals.map((approval) => approval.decision)).toEqual([null, "approve"]);
+    expect(proxied.cards.plan.decide_for).toEqual([]);
+    expect(proxied.cards.plan.my_decision).toBeNull();
+    expect(proxied.cards.plan.can_approve).toBe(true);
+    expect(state.cards.plan.decide_for).toHaveLength(1);
+    const ready = threadReducer({ ...state, cards: { plan: { ...card, ready_to_apply: true } } }, { type: "decided", planId: "plan", personId: "ravi", decision: "decline", own: false });
+    expect(ready.cards.plan.ready_to_apply).toBe(true);
   });
 
   it("hides acknowledged controls and marks an overruled run running again", () => {

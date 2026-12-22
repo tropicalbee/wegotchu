@@ -103,7 +103,7 @@ def test_plan_cards_approval_apply_and_unaffected_viewer(tmp_path):
             response = await client.get(f"/plans/{plan_id}/card")
             assert response.status_code == 200
             card = response.json()
-            assert card["title"] == "William, can you cover today?"
+            assert card["title"].startswith("You take ")
             assert card["can_approve"] is True and card["checked"] is True
             assert card["my_decision"] is None and card["ready_to_apply"] is False
             assert card["steps"] and card["fairness"] is not None
@@ -128,7 +128,7 @@ def test_plan_cards_approval_apply_and_unaffected_viewer(tmp_path):
             assert (await client.get(f"/plans/{plan_id}/card")).json()["title"] == "Here's the fix"
             await use_member(app, client, "ellie")
             moved = (await client.get(f"/plans/{plan_id}/card")).json()["title"]
-            assert moved.startswith("Ellie, can you move ") and moved.endswith("?")
+            assert moved.startswith("You move ")
             assert any(
                 row["person_id"] == "william" and row["decision"] == "approve"
                 for row in unaffected["approvals"]
@@ -236,3 +236,214 @@ def test_existing_store_gets_thread_schema_idempotently(tmp_path, monkeypatch):
                 assert rows == [{"n": 1}]
 
     asyncio.run(scenario())
+
+
+def _row(kind, title, owner, start, change, original=None):
+    return {
+        "title": title,
+        "owner_id": owner,
+        "start": start,
+        "kind": kind,
+        "original": original or {"owner_id": owner},
+        "change": change,
+    }
+
+
+def test_change_lines_wording_for_reassign_move_drop_and_none():
+    from zoneinfo import ZoneInfo
+
+    from backend.app.thread import _change_lines
+
+    zone = ZoneInfo("America/Los_Angeles")
+    names = {"priya": "Priya", "kofi": "Kofi", "ravi": "Ravi"}
+    at = datetime(2026, 12, 15, 23, 30, tzinfo=UTC)  # 15:30 in Los Angeles
+    later = datetime(2026, 12, 16, 1, 45, tzinfo=UTC)  # 17:45 in Los Angeles
+    pickup = _row("reassign", "Arun pickup", "kofi", at, {"to_person_id": "priya"})
+    swim = _row("move", "Swim club", "priya", later, {"new_start": later.isoformat()})
+    gym = _row("drop", "Gym", "priya", later, {})
+    handed = _row("reassign", "Arun pickup", "priya", at, {"to_person_id": "ravi"})
+    moved = _row("move", "Clinic", "ravi", later, {"new_start": later.isoformat()})
+    reassigned = _row(
+        "reassign",
+        "Late pickup",
+        "kofi",
+        at,
+        {"to_person_id": "priya", "new_start": later.isoformat()},
+    )
+
+    assert _change_lines([pickup], "priya", names, zone) == (
+        "Take Arun pickup at 15:30",
+        [],
+    )
+    assert _change_lines([reassigned], "priya", names, zone)[0] == "Take Late pickup at 17:45"
+    assert _change_lines([swim], "priya", names, zone) == ("Move Swim club to 17:45", [])
+    assert _change_lines([gym], "priya", names, zone) == ("Skip Gym", [])
+    assert _change_lines([handed], "priya", names, zone) == ("Hand Arun pickup to Ravi", [])
+    assert _change_lines([handed], "ravi", names, zone)[0] == "Take Arun pickup at 15:30"
+    mine, others = _change_lines([pickup, swim], "priya", names, zone)
+    assert mine == "Take Arun pickup at 15:30. Move Swim club to 17:45" and others == []
+    # A viewer with no change gets none of their own, and every change in others.
+    mine, others = _change_lines([pickup, moved, gym], "arun", names, zone)
+    assert mine is None
+    assert others == ["Priya takes Arun pickup", "Clinic moves to 17:45", "Gym is dropped"]
+    # Each change is in exactly one of mine or others.
+    mine, others = _change_lines([pickup, moved], "ravi", names, zone)
+    assert mine == "Move Clinic to 17:45" and others == ["Priya takes Arun pickup"]
+    assert _change_lines([], "priya", names, zone) == (None, [])
+
+
+async def _fix_plan(client):
+    """A finished graph run and its first valid plan, with the commitment titles the API shows."""
+    run_id, _ = await run_to_done(client)
+    plans = (await client.get(f"/runs/{run_id}")).json()["plans"]
+    plan = next(p for p in plans if p["valid"] and not p["rejected_for"])
+    graph = (await client.get("/household/graph")).json()
+    titles = {n["data"]["title"] for n in graph["nodes"] if n["data"].get("type") == "Commitment"}
+    return run_id, plan["plan_id"], titles
+
+
+async def _reassigned(client, run_id, plan_id):
+    """The reassigned commitment's own title and start time (household clock), from the API."""
+    from zoneinfo import ZoneInfo
+
+    plan = next(
+        p for p in (await client.get(f"/runs/{run_id}")).json()["plans"] if p["plan_id"] == plan_id
+    )
+    change = next(c for c in plan["changes"] if c["kind"] == "reassign")
+    graph = (await client.get("/household/graph")).json()
+    node = next(n["data"] for n in graph["nodes"] if n["data"]["id"] == change["commitment_id"])
+    start = change["new_start"] or node["start"]
+    at = datetime.fromisoformat(start).astimezone(ZoneInfo("America/Los_Angeles"))
+    return node["title"], f"{at:%H:%M}", change["to_person_id"]
+
+
+def test_card_mine_and_others_through_the_route(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            run_id, plan_id, titles = await _fix_plan(client)
+            title, clock, taker = await _reassigned(client, run_id, plan_id)
+            cards = {}
+            for person in ("william", "ellie", "sarah", "emma"):
+                await use_member(app, client, person)
+                cards[person] = (await client.get(f"/plans/{plan_id}/card")).json()
+            assert taker == "william"
+            took = f"Take {title} at {clock}"
+            assert took in cards["william"]["mine"].split(". ")
+            assert cards["ellie"]["mine"].startswith("Move ")
+            assert any(title in cards["ellie"]["mine"] for title in titles)
+            handed = cards["sarah"]["mine"]
+            assert handed.startswith("Hand ") and any(title in handed for title in titles)
+            assert cards["emma"]["mine"] is None
+            # An unaffected viewer sees every change in others; an affected one sees theirs apart.
+            assert len(cards["emma"]["others"]) == len(cards["william"]["others"]) + len(
+                cards["william"]["mine"].split(". ")
+            )
+            assert took not in cards["william"]["others"]
+
+    asyncio.run(scenario())
+
+
+def test_card_title_uses_you_wording(tmp_path):
+    from backend.app.thread import _card_title
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            _run_id, plan_id, titles = await _fix_plan(client)
+            await use_member(app, client, "william")
+            taken = (await client.get(f"/plans/{plan_id}/card")).json()["title"]
+            assert taken.startswith("You take ") and taken.removeprefix("You take ") in titles
+            await use_member(app, client, "ellie")
+            moved = (await client.get(f"/plans/{plan_id}/card")).json()["title"]
+            assert moved.startswith("You move ") and moved.removeprefix("You move ") in titles
+            for person in ("sarah", "emma"):
+                await use_member(app, client, person)
+                assert (await client.get(f"/plans/{plan_id}/card")).json()["title"] == (
+                    "Here's the fix"
+                )
+
+    asyncio.run(scenario())
+    drop = [{"kind": "drop", "title": "Gym", "owner_id": "p1", "original": {}, "change": {}}]
+    assert _card_title(drop, "p1", {}, applied=False) == "You skip Gym"
+    assert _card_title(drop, "p2", {}, applied=False) == "Here's the fix"
+    assert _card_title(drop, "p1", {}, applied=True) == "Gym is covered"
+
+
+def test_card_cancelled_by_name_and_can_cancel(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            _run_id, plan_id, _titles = await _fix_plan(client)
+            ledger = (await client.get("/ledger")).json()["people"]
+            name_of = {row["person_id"]: row["name"] for row in ledger}
+            await use_member(app, client, "ellie")
+            before = (await client.get(f"/plans/{plan_id}/card")).json()
+            assert before["cancelled_by_name"] is None and before["can_cancel"] is True
+            await use_member(app, client, "emma")
+            outsider = (await client.get(f"/plans/{plan_id}/card")).json()
+            assert outsider["can_cancel"] is False
+            await use_member(app, client, "william")
+            assert (await client.post(f"/plans/{plan_id}/cancel")).status_code == 200
+            await use_member(app, client, "ellie")
+            after = (await client.get(f"/plans/{plan_id}/card")).json()
+            assert after["cancelled"] is True
+            assert after["cancelled_by_name"] == name_of["william"]
+            assert after["can_cancel"] is False
+
+    asyncio.run(scenario())
+
+
+def test_card_approvals_include_pending_people(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            run_id, plan_id, _titles = await _fix_plan(client)
+            affected = next(
+                p["affected_people"]
+                for p in (await client.get(f"/runs/{run_id}")).json()["plans"]
+                if p["plan_id"] == plan_id
+            )
+            await use_member(app, client, "ellie")
+            first = (await client.get(f"/plans/{plan_id}/card")).json()["approvals"]
+            assert sorted(row["person_id"] for row in first) == sorted(affected)
+            assert all(row["decision"] is None for row in first)
+            assert all(
+                {"decided_by", "decided_by_name", "note", "reason"} <= set(row) for row in first
+            )
+            await use_member(app, client, "william")
+            body = {"person_id": "william", "decision": "approve"}
+            assert (await client.post(f"/plans/{plan_id}/approve", json=body)).status_code == 200
+            rows = (await client.get(f"/plans/{plan_id}/card")).json()["approvals"]
+            assert len(rows) == len(affected)
+            assert rows[0]["person_id"] == "william" and rows[0]["decision"] == "approve"
+            assert all(row["decision"] is None for row in rows[1:])
+
+    asyncio.run(scenario())
+
+
+def test_card_can_cancel_in_declined_and_applied_states(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            _run_id, plan_id, _titles = await _fix_plan(client)
+            await use_member(app, client, "william")
+            body = {"person_id": "william", "decision": "decline"}
+            assert (await client.post(f"/plans/{plan_id}/approve", json=body)).status_code == 200
+            state = app.state.wegotchu
+            while state.tasks or any(not r.finished for r in state.runs.values()):
+                await asyncio.sleep(0.05)
+            declined = (await client.get(f"/plans/{plan_id}/card")).json()
+            assert declined["state"] == "declined" and declined["can_cancel"] is True
+            await use_member(app, client, "emma")
+            assert (await client.get(f"/plans/{plan_id}/card")).json()["can_cancel"] is False
+
+    asyncio.run(scenario())
+
+    async def applied_case():
+        (tmp_path / "applied").mkdir()
+        async with running(tmp_path / "applied") as (app, client):
+            run_id, plan_id, _titles = await _fix_plan(client)
+            await approve_all(app, client, run_id)
+            assert (await client.post(f"/plans/{plan_id}/apply")).status_code == 200
+            for person in ("william", "ellie"):
+                await use_member(app, client, person)
+                card = (await client.get(f"/plans/{plan_id}/card")).json()
+                assert card["state"] == "applied" and card["can_cancel"] is False
+
+    asyncio.run(applied_case())

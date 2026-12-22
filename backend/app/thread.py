@@ -174,23 +174,60 @@ async def timeline(household, records, *, before=None, limit=30, now=None):
     return {"items": items, "next_before": items[0]["ts"] if more else None}
 
 
+def _change_sentence(row: dict, names: dict, zone: ZoneInfo) -> str | None:
+    """One change in the third person: the wording the card summary and `others` share."""
+    title, change = row["title"], row["change"]
+    if row["kind"] == "reassign":
+        return f"{names.get(change['to_person_id'], change['to_person_id'])} takes {title}"
+    if row["kind"] == "move":
+        return f"{title} moves to {instant(change['new_start']).astimezone(zone):%H:%M}"
+    if row["kind"] == "drop":
+        return f"{title} is dropped"
+    return None
+
+
+def _change_lines(
+    changes: list[dict], viewer_id: str, names: dict, zone: ZoneInfo
+) -> tuple[str | None, list[str]]:
+    """Split a plan's changes into what the viewer does and what everyone else does."""
+    mine, others = [], []
+    for row in changes:
+        title, change = row["title"], row["change"]
+        owner = row["original"].get("owner_id") or row["owner_id"]
+        line = None
+        if row["kind"] == "reassign" and change.get("to_person_id") == viewer_id:
+            at = instant(change.get("new_start") or row["start"]).astimezone(zone)
+            line = f"Take {title} at {at:%H:%M}"
+        elif owner == viewer_id and row["kind"] == "reassign":
+            to = change["to_person_id"]
+            line = f"Hand {title} to {names.get(to, to)}"
+        elif owner == viewer_id and row["kind"] == "move":
+            line = f"Move {title} to {instant(change['new_start']).astimezone(zone):%H:%M}"
+        elif owner == viewer_id and row["kind"] == "drop":
+            line = f"Skip {title}"
+        if line:
+            mine.append(line)
+        elif sentence := _change_sentence(row, names, zone):
+            others.append(sentence)
+    return (". ".join(mine) or None), others
+
+
 def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bool) -> str:
     """The card asks the viewer only what the plan asks of them; once applied it says what is covered."""
-    first = names.get(viewer_id, viewer_id).split()[0]
     if applied:
         covered = next((row for row in changes if row["kind"] == "reassign"), None)
         return f"{(covered or changes[0])['title']} is covered" if changes else "Here's the fix"
     for row in changes:
         if row["kind"] == "reassign" and row["change"].get("to_person_id") == viewer_id:
-            return f"{first}, can you cover today?"
+            return f"You take {row['title']}"
     for row in changes:
         owner = row["original"].get("owner_id") or row["owner_id"]
         if owner != viewer_id:
             continue
         if row["kind"] == "move":
-            return f"{first}, can you move {row['title']}?"
+            return f"You move {row['title']}"
         if row["kind"] == "drop":
-            return f"{first}, can you skip {row['title']}?"
+            return f"You skip {row['title']}"
     return "Here's the fix"
 
 
@@ -210,7 +247,7 @@ async def plan_card(
     rows = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) "
         "RETURN r.id AS run_id, p.valid AS valid, p.applied AS applied, "
-        "p.superseded_by AS superseded_by",
+        "p.superseded_by AS superseded_by, p.cancelled_by AS cancelled_by",
         {"id": plan_id},
     )
     if not rows:
@@ -244,19 +281,8 @@ async def plan_card(
     for row in changes:
         row["original"] = json.loads(row["original"] or "{}")
         row["change"] = json.loads(row["change"])
-    summary = []
-    for row in changes:
-        title, change = row["title"], row["change"]
-        if row["kind"] == "reassign":
-            summary.append(
-                f"{names.get(change['to_person_id'], change['to_person_id'])} takes {title}"
-            )
-        elif row["kind"] == "move":
-            summary.append(
-                f"{title} moves to {instant(change['new_start']).astimezone(zone):%H:%M}"
-            )
-        elif row["kind"] == "drop":
-            summary.append(f"{title} is dropped")
+    summary = [line for row in changes if (line := _change_sentence(row, names, zone))]
+    mine, others = _change_lines(changes, viewer_id, names, zone)
     open_for_decisions = state in ("open", "declined")
     decide_for, can_answer = [], False
     if signed_in is not None and open_for_decisions:
@@ -288,15 +314,31 @@ async def plan_card(
             "note": f"{names.get(decider, decider)} decided for {name}" if decider else None,
         }
 
+    recorded = [approval_row(row) for row in approval_rows]
+    pending = [
+        {
+            "person_id": person,
+            "name": names.get(person, person),
+            "decision": None,
+            "decided_by": None,
+            "decided_by_name": None,
+            "note": None,
+            "reason": None,
+        }
+        for person in affected
+        if person not in decisions
+    ]
     card = {
         "plan_id": plan_id,
         "run_id": plan["run_id"],
         "title": _card_title(changes, viewer_id, names, applied=bool(plan["applied"])),
         "summary": " and ".join(summary),
+        "mine": mine,
+        "others": others,
         "steps": [],
         "checked": bool(plan["valid"]),
         "fairness": None,
-        "approvals": [approval_row(row) for row in approval_rows],
+        "approvals": recorded + pending,
         "my_decision": decisions.get(viewer_id),
         "decide_for": decide_for,
         "can_approve": viewer_id in affected and open_for_decisions and viewer_id not in decisions,
@@ -308,6 +350,10 @@ async def plan_card(
         "superseded": state == "superseded",
         "superseded_by": plan["superseded_by"],
         "cancelled": state == "cancelled",
+        "cancelled_by_name": names.get(plan["cancelled_by"], plan["cancelled_by"])
+        if state == "cancelled" and plan["cancelled_by"]
+        else None,
+        "can_cancel": viewer_id in affected and state in ("open", "declined"),
         "closed": state == "closed",
         "expired": state == "closed",
         "closes_at": close_at.astimezone(zone).isoformat(),
