@@ -158,6 +158,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
         <p className="mt-2 text-[0.9375rem] text-ink-2">
           Add everyone who shares pickups, rides and appointments. Kids too.
         </p>
+        {setup.data?.provider_key_notice && <p role="note" className="mt-4 rounded-xl border border-line bg-pane px-3.5 py-3 text-[0.8125rem] leading-relaxed text-ink-2">{setup.data.provider_key_notice}</p>}
         <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
 
         <label htmlFor="family" className="mt-7 block text-[0.8125rem] text-ink-2">

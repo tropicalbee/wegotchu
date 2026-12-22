@@ -23,7 +23,7 @@ One late meeting shouldn't become someone else's bad day.
 
 </div>
 
-When a family plan breaks, wegotchu finds what else breaks, asks each person's helper what they can do, and changes the calendars only after everyone affected says yes. It is built on [Relate](https://relatedb.ai) and runs with no API key; see [Quickstart](#quickstart).
+When a family plan breaks, wegotchu finds what else breaks, asks each person's helper what they can do, and changes the calendars only after everyone affected says yes. It is built on [Relate](https://relatedb.ai) and runs with no API key for the example family. A real family needs a Groq or Gemini key (both have free tiers); see [Using a real AI model](#using-a-real-ai-model).
 
 Try it live at [wegotchu-frontend.onrender.com](https://wegotchu-frontend.onrender.com/): choose "No invitation? Try as a new member" to join the example family. The hosted version uses the built-in practice model, not a live AI provider, so it needs no key and gives the same result every run. To try a live model, run it locally with your own key (see [Using a real AI model](#using-a-real-ai-model)). It runs on Render's free plan, so the first load can take up to a minute, and a restart resets the family.
 
@@ -73,7 +73,7 @@ What this comparison is, and what it isn't: the baseline stands in for a simple 
 
 ## Quickstart
 
-You need Python 3.11 or newer and Node.js 20.19+ or 22.12+. You do not need an API key for this first run.
+You need Python 3.11 or newer and Node.js 20.19+ or 22.12+. You do not need an API key for this first run. That first run plans only for the example family.
 
 **Windows (PowerShell)**
 
@@ -92,7 +92,7 @@ python3 tasks.py setup                # creates backend/.venv and installs the b
 cd frontend && npm install && cd ..   # installs the web app
 ```
 
-Run it with the built-in practice model, which needs no key. Use two terminals.
+Run it with the built-in practice model, which needs no key and plans only for the example family. Use two terminals.
 
 **Windows (PowerShell)**
 
@@ -113,6 +113,8 @@ Open one of the join links printed in the first terminal (they look like `http:/
 After `setup`, run every other `tasks.py` command with the project's own Python, not the global one: `backend\.venv\Scripts\python.exe tasks.py ...` on Windows, `backend/.venv/bin/python tasks.py ...` on macOS and Linux. The global Python does not have the backend packages. If `py` is missing on Windows, use `python` for `setup`.
 
 ### Using a real AI model
+
+A family that sets up its own household (`START_EMPTY=true`) needs this step: the practice model only knows the example family. Groq and Gemini both have free tiers; `groq` and `gemini` are in the table below.
 
 Copy [`.env.example`](.env.example) to `.env` in the main folder. Put your key in that file and nowhere else. `.env` is never committed.
 

@@ -148,7 +148,9 @@ def test_setup_single_use_hash_and_status(tmp_path):
     async def scenario():
         async with empty_app(tmp_path) as (app, client):
             before = (await client.get("/setup/status")).json()
-            assert before == {"state": "empty"}
+            assert {k: v for k, v in before.items() if k != "provider_key_notice"} == {
+                "state": "empty"
+            }
             code = await app.state.wegotchu.onboarding.issue_setup_code()
             body = {
                 "setup_code": "wrong",
@@ -161,7 +163,9 @@ def test_setup_single_use_hash_and_status(tmp_path):
             response = await client.post("/setup", json=body)
             assert response.status_code == 200 and response.json()["admin"] is True
             after = (await client.get("/setup/status")).json()
-            assert after == {"state": "ready"}
+            assert {k: v for k, v in after.items() if k != "provider_key_notice"} == {
+                "state": "ready"
+            }
             assert (await app.state.wegotchu.onboarding.status())[
                 "household_name"
             ] == "First family"

@@ -14,6 +14,7 @@ from ..config import (
     DEVICE_LINK_WINDOW_S,
     GUEST_CALLS_PER_WINDOW,
     GUEST_WINDOW_S,
+    PROVIDER_KEY_NOTICE,
     RECOVER_CALLS_PER_WINDOW,
     RECOVER_WINDOW_S,
     SETUP_CALLS_PER_WINDOW,
@@ -129,8 +130,12 @@ def register_errors(app: FastAPI):
 
 @public_router.get("/setup/status")
 async def status(request: Request):
-    result = await get_state(request).onboarding.status()
-    return {key: value for key, value in result.items() if key != "household_name"}
+    state = get_state(request)
+    result = await state.onboarding.status()
+    body = {key: value for key, value in result.items() if key != "household_name"}
+    if state.settings.needs_provider_key:
+        body["provider_key_notice"] = PROVIDER_KEY_NOTICE
+    return body
 
 
 @public_router.post("/setup")

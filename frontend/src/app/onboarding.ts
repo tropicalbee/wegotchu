@@ -4,7 +4,7 @@ import { navigate } from "./navigation";
 export type Route = `/app${string}`;
 export type Person = { person_id: string; name: string; has_agent: boolean; is_dependent: boolean; joined: boolean | null; has_calendar: boolean; builder_confirmed: boolean; role?: string; can_drive?: boolean };
 export type Checklist = { people: Person[]; places_without_travel: { id: string; name: string }[]; places_count?: number };
-export type SetupStatus = { state: string; household_name?: string | null };
+export type SetupStatus = { state: string; household_name?: string | null; provider_key_notice?: string | null };
 export type Place = { id: string; name: string; owner_id: string | null };
 export type PlacesData = { places: Place[]; travel: { from_id: string; to_id: string; minutes: number }[] };
 export type Me = { person_id: string; name: string; admin: boolean; can_drive?: boolean; role?: string };
