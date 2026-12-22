@@ -16,7 +16,13 @@ from . import links
 from .api import calendar_routes, onboarding_routes
 from .api.routes import public_router, register_errors, router
 from .bodylimit import BodyLimit
-from .config import MAX_JSON_BODY_BYTES, MAX_UPLOAD_BODY_BYTES, SANDBOX_SWEEP_S, Settings
+from .config import (
+    MAX_JSON_BODY_BYTES,
+    MAX_UPLOAD_BODY_BYTES,
+    PROVIDER_KEY_NOTICE,
+    SANDBOX_SWEEP_S,
+    Settings,
+)
 from .datadir import resolve_storage
 from .embed.embedder import get_embedder
 from .health import failing_stores
@@ -140,6 +146,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             if not storage.demo:
                 print("wegotchu data folder: " + str(data_dir))
+            if settings.needs_provider_key:
+                print("wegotchu: " + PROVIDER_KEY_NOTICE)
             if (await state.onboarding.status())["state"] == "empty":
                 print(
                     "wegotchu setup link: "

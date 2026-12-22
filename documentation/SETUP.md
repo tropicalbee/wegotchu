@@ -66,7 +66,7 @@ cp .env.example .env              # macOS / Linux (bash)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LLM_PROVIDER` | `mock` | `mock`, `nvidia`, `groq` or `gemini` |
+| `LLM_PROVIDER` | `mock` | `mock`, `nvidia`, `groq` or `gemini`; `mock` only plans for the example family, a real household needs a live provider |
 | `NVIDIA_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | empty | key for the chosen provider |
 | `LLM_MODEL` | empty | empty uses the provider default |
 | `EMBEDDINGS` | `local` | `local` (fastembed, no key) or `mock` |
@@ -150,7 +150,7 @@ On SIGTERM the app flushes its stores. It first waits at most 20 seconds for ope
 
 ## Mock mode
 
-Mock mode needs no key and no network once dependencies are installed.
+Mock mode needs no key and no network once dependencies are installed. It plans only for the made-up example family and is what the tests use.
 
 **Windows (PowerShell)**: two terminals.
 
@@ -172,7 +172,7 @@ Each disruption also runs the flat-calendar baseline with the same model, checke
 
 ## Live providers
 
-Set the provider and key in `.env`, then run `backend\.venv\Scripts\python.exe tasks.py demo LIVE=1` (Windows) or `backend/.venv/bin/python tasks.py demo LIVE=1` (macOS and Linux). That keeps the provider, key and embeddings from `.env`.
+A real family uses one of these; the table below lists the key variable for each. Set the provider and key in `.env`, then run `backend\.venv\Scripts\python.exe tasks.py demo LIVE=1` (Windows) or `backend/.venv/bin/python tasks.py demo LIVE=1` (macOS and Linux). That keeps the provider, key and embeddings from `.env`.
 
 | Provider | Key variable | Default model | Endpoint |
 |---|---|---|---|
@@ -206,7 +206,7 @@ With a live model the wording and order of messages vary between runs.
 - Google sync (optional): set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` in `.env`. Google must be able to reach `PUBLIC_BASE_URL`, so localhost works only if your OAuth client allows it. The flow starts at `/google/connect`.
 - Manual plans: `POST /me/commitments`.
 
-To start a real household instead of the seed, set `START_EMPTY=true`. The backend prints a one-time setup link for the first admin. If that admin loses access, stop the server and run `tasks.py recovery-code`. To invite someone from the command line: `tasks.py invite PERSON=<id>`.
+To start a real household instead of the seed, set `START_EMPTY=true`. The backend prints a one-time setup link for the first admin. If that admin loses access, stop the server and run `tasks.py recovery-code`. To invite someone from the command line: `tasks.py invite PERSON=<id>`. A real household also needs a live provider (Groq and Gemini have free tiers): with `START_EMPTY=true` and `LLM_PROVIDER=mock` the server prints a notice at start and the family setup screen shows it.
 
 A real household's data goes to `relate-data-family/` in the project folder, which git ignores, and the backend prints that path at startup. Once that folder holds a household, the server keeps using it even after `START_EMPTY` goes back to false. Uploaded calendar files go in `imports/` inside the data folder, so a Docker `/data` volume keeps them too.
 
