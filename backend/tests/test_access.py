@@ -432,7 +432,7 @@ def test_budget_blocks_runs_and_chat_with_429_and_survives_a_restart(tmp_path, m
             assert (await usage(client))["used"] == 3
             blocked = await client.post("/runs", json={"text": DISRUPTION})
             assert blocked.status_code == 429 and blocked.json() == {"detail": SPENT}
-            chat = await client.post("/chat", json={"text": "Who is picking up Sophie today?"})
+            chat = await client.post("/chat", json={"text": "@wegotchu Sophie has a fever"})
             assert chat.status_code == 429 and chat.json() == {"detail": SPENT}
             assert (await usage(client))["used"] == 3
 
@@ -452,7 +452,7 @@ def test_budget_count_is_persisted_after_a_chat_answer(tmp_path, monkeypatch):
 
     async def scenario():
         async with running(tmp_path, llm_daily_calls=50) as (_app, client):
-            response = await client.post("/chat", json={"text": "good morning everyone"})
+            response = await client.post("/chat", json={"text": "hello wegotchu"})
             assert response.status_code == 200, response.text
             assert (await usage(client))["used"] == 1
 

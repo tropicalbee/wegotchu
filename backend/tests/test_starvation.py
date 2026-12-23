@@ -729,7 +729,8 @@ def test_a_stalled_run_hits_the_deadline_and_frees_the_household(tmp_path, monke
             assert await until(lambda: state.runs[run_id].finished, 3)
             assert not routes._running(state)
             assert baseline_cancelled == [True]
-            assert not any(not task.done() for task in state.tasks)
+            # The run no longer counts as running; its task then looks for a waiting re-run.
+            assert await until(lambda: all(task.done() for task in state.tasks), 3)
             assert (await client.get(f"/runs/{run_id}")).json()["status"] == "error"
             assert await run_status(app, run_id) == ["error"]
             events = parse_sse((await client.get(f"/runs/{run_id}/stream")).text)

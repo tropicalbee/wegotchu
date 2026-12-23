@@ -81,6 +81,12 @@ STOPWORDS = frozenset(
 RRF_K = 60
 
 
+CLOCK = re.compile(
+    r"(?<!\d)([01]?\d|2[0-3]):[0-5]\d(?!\d)(?:\s?[ap]m\b)?|(?<!\d)(1[0-2]|0?[1-9])\s?(am|pm)\b",
+    re.IGNORECASE,
+)
+
+
 class NoMatch(ValueError):
     """No matching commitment on the requested day."""
 
@@ -88,7 +94,8 @@ class NoMatch(ValueError):
 def clean_text(text: str) -> str:
     """Drop links and control characters; a link names no commitment and should not reach the LLM."""
     text = LINK.sub(" ", text)
-    text = "".join(ch for ch in text if not unicodedata.category(ch).startswith("C"))
+    # Line breaks and tabs count as control characters but separate words, so they stay.
+    text = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch)[0] != "C")
     return " ".join(text.split())
 
 
@@ -99,13 +106,13 @@ def has_words(text: str) -> bool:
 
 def has_clock_time(text: str) -> bool:
     """Recognise a clock time after removing links and control characters."""
-    return bool(
-        re.search(
-            r"(?<!\d)([01]?\d|2[0-3]):[0-5]\d(?!\d)|(?<!\d)(1[0-2]|0?[1-9])\s?(am|pm)\b",
-            clean_text(text),
-            re.IGNORECASE,
-        )
-    )
+    return bool(CLOCK.search(clean_text(text)))
+
+
+def is_bare_time(text: str) -> bool:
+    """A clock time and no other word, in any script."""
+    rest, found = CLOCK.subn("", clean_text(text))
+    return bool(found) and not any(ch.isalpha() for ch in rest)
 
 
 def _terms(text: str) -> set[str]:

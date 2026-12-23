@@ -342,6 +342,11 @@ async def retry_waiting(state, hooks: RerunHooks) -> None:
         if row["run_id"] in seen:
             continue
         seen.add(row["run_id"])
-        if await next_plan_id(household, row["plan_id"], now):
-            continue
-        await start_retry(state, row["run_id"], row["plan_id"], row["person"], row["reason"], hooks)
+        try:
+            if await next_plan_id(household, row["plan_id"], now):
+                continue
+            await start_retry(
+                state, row["run_id"], row["plan_id"], row["person"], row["reason"], hooks
+            )
+        except Exception as exc:  # noqa: BLE001 - one bad plan must not stop the others
+            log.warning("retry for plan %s failed: %s", row["plan_id"], type(exc).__name__)

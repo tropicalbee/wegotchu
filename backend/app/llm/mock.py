@@ -282,7 +282,7 @@ def _chat_sort(text: str) -> dict:
         kind = "question"
     else:
         change = re.search(
-            r"\b(late|till|until|cancel(?:led|ed)?|can't|cannot|sick|moved|delay(?:ed)?|stuck|running)\b",
+            r"\b(sick|ill|fever|late|till|until|cancel(?:led|ed)?|can't|cannot|moved|delay(?:ed)?|stuck|running)\b",
             normalized,
         )
         subject = re.search(

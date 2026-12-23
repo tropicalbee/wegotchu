@@ -333,6 +333,12 @@ async def notes(request: Request):
     return await get_state(request).onboarding.notes(request.state.member)
 
 
+@router.delete("/me/notes/{note_id}", status_code=204)
+async def remove_note(note_id: str, request: Request):
+    await get_state(request).onboarding.remove_note(request.state.member, note_id)
+    return Response(status_code=204)
+
+
 @router.get("/household/checklist")
 async def checklist(request: Request):
     return await get_state(request).onboarding.checklist()

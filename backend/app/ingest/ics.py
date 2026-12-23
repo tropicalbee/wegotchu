@@ -1,6 +1,7 @@
 """Expand calendar occurrences into stable, timezone-aware records."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -71,6 +72,30 @@ def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
             raise ValueError("calendar is too large to expand")
 
 
+def occurrence_ids(
+    records: list[CommitmentRecord], stored: Mapping[str, datetime]
+) -> list[CommitmentRecord]:
+    """``uid|date`` for one occurrence a day, ``uid|date|HHMM`` for the others.
+
+    ``stored`` maps the ids already saved to their start, so an id stays with its occurrence
+    when another one on that day is added or dropped. New ones: the earliest takes the bare id.
+    """
+    days: dict[str, list[CommitmentRecord]] = {}
+    for record in sorted(records, key=lambda record: record.start):
+        days.setdefault(f"{record.uid}|{record.start.date().isoformat()}", []).append(record)
+    result = []
+    for bare, group in days.items():
+        timed = [f"{bare}|{record.start:%H%M}" for record in group]
+        free = [i for i, name in enumerate(timed) if name not in stored]
+        if free:
+            keeper = free[0]
+            if bare in stored:  # nearest, not equal: an applied plan may have moved it
+                keeper = min(free, key=lambda i: abs(group[i].start - stored[bare]))
+            timed[keeper] = bare
+        result.extend(replace(record, id=name) for record, name in zip(group, timed, strict=True))
+    return sorted(result, key=lambda record: (record.start, record.id))
+
+
 def expand_calendar(
     ics_bytes: bytes,
     owner_id: str,
@@ -117,7 +142,7 @@ def expand_calendar(
         kind = str(categories.cats[0]).lower() if categories and categories.cats else "event"
         records.append(
             CommitmentRecord(
-                id=f"{uid}|{begin.date().isoformat()}",
+                id=f"{uid}|{begin.date().isoformat()}|{begin:%H%M}",
                 uid=uid,
                 title=str(event.get("SUMMARY", "Untitled event")),
                 start=begin,
@@ -129,7 +154,7 @@ def expand_calendar(
         )
     if len({record.id for record in records}) != len(records):
         raise ValueError("calendar contains duplicate occurrence ids")
-    return sorted(records, key=lambda record: (record.start, record.id))
+    return occurrence_ids(records, {})
 
 
 DEFAULT_ZONE = "America/Los_Angeles"  # only for a store that has no Household node (the seed)
@@ -176,8 +201,9 @@ async def export_calendar(
         start = _as_datetime(row["start"]).astimezone(zone)
         end = _as_datetime(row["end"]).astimezone(zone)
         event = Event()
-        # Recurring series share a uid, so each occurrence gets its date as a suffix.
-        event.add("UID", uid if uid_counts[uid] == 1 else f"{uid}-{str(row['id']).split('|')[-1]}")
+        # Occurrences share a uid, so each one gets its date (and time) as a suffix.
+        suffix = str(row["id"]).removeprefix(f"{uid}|").replace("|", "-")
+        event.add("UID", uid if uid_counts[uid] == 1 else f"{uid}-{suffix}")
         event.add("DTSTAMP", stamp)
         event.add("DTSTART", start)
         event.add("DTEND", end)

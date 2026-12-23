@@ -28,9 +28,9 @@ async def load_target(household, run_id: str, message_id: str, person_id: str) -
     rows = await household.read(
         "MATCH (r:Run {id: $run})-[:HAS_MESSAGE]->(m:Message {id: $message}) "
         "MATCH (r)-[:TRIGGERED_BY]->(d:Disruption) "
-        "OPTIONAL MATCH (m)-[:ABOUT]->(c:Commitment) "
+        "OPTIONAL MATCH (m)-[:ABOUT]->(c) WHERE c:Commitment OR c:RemovedCommitment "
         "RETURN m.from_agent AS agent, m.kind AS kind, c.id AS commitment_id, "
-        "d.text AS text, d.reported_by AS reported_by",
+        "c:RemovedCommitment AS removed, d.text AS text, d.reported_by AS reported_by",
         {"run": run_id, "message": message_id},
     )
     if not rows:
@@ -40,6 +40,8 @@ async def load_target(household, run_id: str, message_id: str, person_id: str) -
         raise OverruleError(403, "only your own agent can be overruled")
     if row["kind"] not in ("accept", "counter") or not row["commitment_id"]:
         raise OverruleError(422, "only an acceptance or counter can be overruled")
+    if row["removed"]:
+        raise OverruleError(409, "That plan is no longer on the calendar.")
     return OverruleTarget(
         run_id, message_id, person_id, row["commitment_id"], row["text"], row["reported_by"]
     )

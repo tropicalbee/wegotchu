@@ -205,8 +205,9 @@ class Sandboxes:
         for sid, entry in entries:
             try:
                 await close_household(entry.state)
-            except Exception:
-                log.exception("closing an expired demo failed")
+            except Exception as err:  # noqa: BLE001 - keep closing the rest
+                # Class name only: an engine message may quote private data.
+                log.error("closing an expired demo failed (%s)", type(err).__name__)
             await asyncio.to_thread(self.remove_directory, self.root / sid)
         for path in stale:
             await asyncio.to_thread(self.remove_directory, path)
@@ -223,8 +224,9 @@ class Sandboxes:
         for entry in entries:
             try:
                 await close_household(entry.state)
-            except Exception:
-                log.exception("closing a demo failed")
+            except Exception as err:  # noqa: BLE001 - keep closing the rest
+                # Class name only: an engine message may quote private data.
+                log.error("closing a demo failed (%s)", type(err).__name__)
 
     def remove_directory(self, path: Path) -> None:
         """Remove one sandbox directory, only when it sits directly under the root."""

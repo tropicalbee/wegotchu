@@ -27,7 +27,7 @@ from ..graph.tombstone import tombstone_statements
 from ..graph.visibility import conceal, reveal
 from ..net import FetchError, fetch_calendar, normalize_calendar_url
 from ..ratelimit import RateLimiter
-from .ics import expand_calendar
+from .ics import expand_calendar, occurrence_ids
 
 log = logging.getLogger(__name__)
 
@@ -116,6 +116,12 @@ class CalendarSources:
             )
             if not known:
                 raise SourceError(404, "unknown person")
+            saved = await self.household.read(
+                "MATCH (c:Commitment {owner_id: $id, source: 'ics'}) WHERE c.uid IN $uids "
+                "RETURN c.id AS id, c.uid AS uid, c.start AS start, c.visibility AS visibility",
+                {"id": person_id, "uids": sorted({record.uid for record in records})},
+            )
+            records = occurrence_ids(records, {row["id"]: _datetime(row["start"]) for row in saved})
             existing = await self.household.read(
                 "MATCH (c:Commitment) WHERE c.id IN $ids "
                 "OPTIONAL MATCH (c)-[:AT]->(l:Location) "
@@ -143,20 +149,26 @@ class CalendarSources:
                     if loc["id"] == own_work:
                         location_ids[loc["name"].casefold()] = own_work
             previous = {row["id"]: row for row in existing}
-            unknown_locations = []
-            shown_titles = [
-                "Busy"
-                if previous.get(record.id, {}).get("visibility") == "busy_only"
-                else record.title
+            # A new occurrence of a series with a private one stays private too.
+            private_uids = {row["uid"] for row in saved if row["visibility"] == "busy_only"}
+            busy = {
+                record.id
                 for record in records
-            ]
+                if (
+                    previous[record.id]["visibility"] == "busy_only"
+                    if record.id in previous
+                    else record.uid in private_uids
+                )
+            }
+            unknown_locations = []
+            shown_titles = ["Busy" if record.id in busy else record.title for record in records]
             vectors = self.embedder.embed(shown_titles) if records else []
             rows = []
             for record, vector in zip(records, vectors, strict=True):
                 old = previous.get(record.id)
                 row = asdict(record)
                 row["title_sealed"] = None
-                if old and old["visibility"] == "busy_only":
+                if record.id in busy:
                     row["title"], row["title_sealed"] = conceal(self.keys, person_id, record.title)
                     row["visibility"] = "busy_only"
                 key = (record.location_name or "").casefold()

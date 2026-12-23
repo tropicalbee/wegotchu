@@ -48,6 +48,7 @@ def test_admin_shape_joined_signed_in_privacy_and_places(tmp_path):
                     "signed_in",
                     "admin",
                     "you",
+                    "invite",
                 }
                 for person in body["people"]
             )
@@ -127,5 +128,34 @@ def test_joined_survives_sign_out_but_not_a_household_reset(tmp_path):
             await auth.revoke_all()
             # The next household may reuse the slug; it must start unjoined.
             assert "william" not in await auth.joined_ids()
+
+    asyncio.run(scenario())
+
+
+def test_admin_says_only_what_it_knows_about_invites(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            auth = app.state.wegotchu.auth
+            clock = [datetime.now(UTC)]
+            auth.now = lambda: clock[0]
+            await auth.create_invite("emma")
+            clock[0] += timedelta(hours=25)
+            code = await auth.create_invite("ellie")
+
+            async def invites():
+                response = await client.get("/household/admin")
+                assert response.status_code == 200, response.text
+                assert "wgi_" not in response.text and code not in response.text
+                assert "code_hash" not in response.text
+                return {p["id"]: p["invite"] for p in response.json()["people"]}
+
+            seen = await invites()
+            assert (seen["william"], seen["ellie"], seen["emma"]) == ("none", "waiting", "expired")
+            # a joined person, and a dependent with no phone, have nothing to say
+            assert (seen["sarah"], seen["sophie"]) == (None, None)
+            clock[0] += timedelta(hours=25)
+            assert (await invites())["ellie"] == "expired"
+            await auth.revoke_all()
+            assert await auth.invite_states() == {}
 
     asyncio.run(scenario())

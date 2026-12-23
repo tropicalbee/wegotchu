@@ -14,7 +14,7 @@ from backend.tests.test_api import running, use_member
 from backend.tests.test_e2e import DISRUPTION, run_to_done
 
 
-@pytest.mark.parametrize("text", ["I'm running late, till 18:30", "18:30"])
+@pytest.mark.parametrize("text", ["@wegotchu I'm running late, till 18:30", "18:30"])
 def test_time_only_chat_asks_without_run(tmp_path, text):
     async def scenario():
         async with running(tmp_path) as (app, client):
@@ -44,7 +44,7 @@ def test_wordless_chat_without_time_rejected(tmp_path):
     asyncio.run(scenario())
 
 
-def test_non_latin_greeting_reaches_sorter(tmp_path, monkeypatch):
+def test_non_latin_greeting_is_posted_without_the_sorter(tmp_path, monkeypatch):
     from backend.app.api import routes
 
     original = routes.sort_message
@@ -61,7 +61,7 @@ def test_non_latin_greeting_reaches_sorter(tmp_path, monkeypatch):
             response = await client.post("/chat", json={"text": "नमस्ते"})
             assert response.status_code == 200
             assert response.json()["kind"] == "message"
-            assert seen == ["नमस्ते"]
+            assert seen == []
 
     asyncio.run(scenario())
 
@@ -101,7 +101,8 @@ def test_worded_change_still_sorted(tmp_path, monkeypatch):
     async def scenario():
         async with running(tmp_path) as (_app, client):
             text = "My weekly sync is running till 18:30"
-            response = await client.post("/chat", json={"text": text})
+            called = f"@wegotchu {text}"
+            response = await client.post("/chat", json={"text": called})
             assert response.status_code == 200
             assert response.json()["kind"] == "change"
             await client.get(f"/runs/{response.json()['run_id']}/stream")
@@ -256,9 +257,9 @@ def test_chat_change_reporter_and_concurrent_guard(tmp_path, monkeypatch):
                 routes, "get_llm", lambda settings, log: GatedLLM(original(settings, log))
             )
             await use_member(app, client, "ellie")
-            first = await client.post("/chat", json={"text": DISRUPTION})
+            first = await client.post("/chat", json={"text": "@wegotchu " + DISRUPTION})
             assert first.status_code == 200 and first.json()["kind"] == "change"
-            second = await client.post("/chat", json={"text": DISRUPTION})
+            second = await client.post("/chat", json={"text": "@wegotchu " + DISRUPTION})
             assert second.status_code == 409
             gate.set()
             run_id = first.json()["run_id"]
@@ -340,7 +341,9 @@ def test_chat_reports_a_provider_failure_instead_of_crashing(tmp_path, monkeypat
     async def scenario():
         async with running(tmp_path) as (app, client):
             await use_member(app, client, "sarah")
-            response = await client.post("/chat", json={"text": "who covered most?"})
+            response = await client.post(
+                "/chat", json={"text": "@wegotchu My weekly sync is running late"}
+            )
             assert response.status_code == 502, response.text
             assert "AI provider" in response.json()["detail"]
             assert "410" in response.json()["detail"]
@@ -352,7 +355,9 @@ def test_vague_change_returns_question_without_graph_run(tmp_path):
     async def scenario():
         async with running(tmp_path) as (app, client):
             await use_member(app, client, "sarah")
-            response = await client.post("/chat", json={"text": "My meeting is running till 18:30"})
+            response = await client.post(
+                "/chat", json={"text": "@wegotchu My meeting is running till 18:30"}
+            )
             assert response.status_code == 200
             assert response.json()["kind"] == "answer"
             assert (

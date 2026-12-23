@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -17,7 +18,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
-from ..agents.chat import answer_question, sort_message
+from ..agents.chat import (
+    answer_question,
+    chat_route,
+    graph_question,
+    plan_words,
+    sort_message,
+    without_name,
+)
 from ..agents.coordinator import RunContext, run_graph
 from ..agents.disruption import (
     NoMatch,
@@ -25,6 +33,7 @@ from ..agents.disruption import (
     clean_text,
     has_clock_time,
     has_words,
+    is_bare_time,
     which_plan_question,
 )
 from ..agents.graph_builder import ForeignTarget, confirm, propose
@@ -143,6 +152,7 @@ class OverruleBody(BaseModel):
 
 class ChatBody(BaseModel):
     text: str = Field(min_length=1, max_length=500)
+    find_fix: bool = False
 
 
 class ApprovalBody(BaseModel):
@@ -599,7 +609,11 @@ async def reset(request: Request, empty: int = 0):
         raise HTTPException(status_code=403, detail="reset is disabled; set ALLOW_RESET=true")
     if _running(state):
         raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
-    retained = await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
+    try:
+        retained = await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
+    except Exception as err:  # noqa: BLE001 - the catch-all would log the engine message
+        log.error("reset failed (%s)", type(err).__name__)
+        raise HTTPException(status_code=500, detail="internal error") from None
     return {"status": "reset", "empty": bool(empty), "retained": retained}
 
 
@@ -786,6 +800,21 @@ async def _notification_plans(household, run_id=None):
     return rows
 
 
+def _log_unreadable(plan_id: str, err: Exception) -> None:
+    # Id and class name only: the stored text may quote private data.
+    log.error("plan %s has an unreadable stored change (%s)", plan_id, type(err).__name__)
+
+
+@contextmanager
+def _reading_plan(plan_id: str):
+    """A stored change that is not JSON fails its own plan with a 409, not a 500."""
+    try:
+        yield
+    except json.JSONDecodeError as err:
+        _log_unreadable(plan_id, err)
+        raise HTTPException(status_code=409, detail="this plan cannot be read") from None
+
+
 def affected_from_rows(row):
     """Apply the plan membership rule to the inbox's single graph result."""
     candidates = set()
@@ -870,41 +899,44 @@ async def inbox(request: Request):
         return {k: v for k, v in text.items() if taker or not k.startswith("taker_")}
 
     for row in await _notification_plans(state.household):
-        if len(items) >= 20:
-            break
-        if declined := _decline_item(row, person, now, zone):
-            items.append({**declined, **words(row)})
-            continue
-        approved = person in row["approvals"]
-        # All affected members have approved before apply; those records preserve the
-        # membership even when the apply changes a REQUIRES relationship.
-        affected = approved if row["applied"] else person in affected_from_rows(row)
-        if not affected:
-            continue
-        if row["applied"]:
-            applied_at = row["applied_at"]
-            if not row["recent"]:
+        try:
+            if len(items) >= 20:
+                break
+            if declined := _decline_item(row, person, now, zone):
+                items.append({**declined, **words(row)})
                 continue
-            items.append(
-                {
-                    "kind": "plan_applied",
-                    "run_id": row["run_id"],
-                    "plan_id": row["plan_id"],
-                    "applied_at": _zone_iso(applied_at, zone),
-                    **words(row, taker=True),
-                }
-            )
-        elif not approved and (plan := row_plan_state(row, now, zone))[0] == "open":
-            items.append(
-                {
-                    "kind": "approval_requested",
-                    "run_id": row["run_id"],
-                    "plan_id": row["plan_id"],
-                    "created_at": _iso(row["started_at"]),
-                    "closes_at": plan[1].astimezone(zone).isoformat(),
-                    **words(row),
-                }
-            )
+            approved = person in row["approvals"]
+            # All affected members have approved before apply; those records preserve the
+            # membership even when the apply changes a REQUIRES relationship.
+            affected = approved if row["applied"] else person in affected_from_rows(row)
+            if not affected:
+                continue
+            if row["applied"]:
+                applied_at = row["applied_at"]
+                if not row["recent"]:
+                    continue
+                items.append(
+                    {
+                        "kind": "plan_applied",
+                        "run_id": row["run_id"],
+                        "plan_id": row["plan_id"],
+                        "applied_at": _zone_iso(applied_at, zone),
+                        **words(row, taker=True),
+                    }
+                )
+            elif not approved and (plan := row_plan_state(row, now, zone))[0] == "open":
+                items.append(
+                    {
+                        "kind": "approval_requested",
+                        "run_id": row["run_id"],
+                        "plan_id": row["plan_id"],
+                        "created_at": _iso(row["started_at"]),
+                        "closes_at": plan[1].astimezone(zone).isoformat(),
+                        **words(row),
+                    }
+                )
+        except (ValueError, TypeError, KeyError, AttributeError) as err:
+            _log_unreadable(row["plan_id"], err)
     running = next((r.run_id for r in state.runs.values() if not r.finished), None)
     return {"items": items, "running_run_id": running}
 
@@ -1256,44 +1288,53 @@ async def start_run(body: RunBody, request: Request):
 async def chat(body: ChatBody, request: Request):
     state = get_state(request)
     person = request.state.member.person_id
-    _guest_run_quota(request)
     state.limiter.hit("chat", person, limit=CHAT_CALLS_PER_MINUTE, window_s=CHAT_WINDOW_S)
-    _spend_quota(state, "chat")
-    chat_settings, _ai = choose_ai(state)
-    try:
-        llm = get_llm(chat_settings, _call_log(state))
-    except (MissingApiKey, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-    try:
-        if not has_words(body.text) and has_clock_time(body.text):
-            kind = "change"
-        elif not has_words(body.text) and not any(ch.isalpha() for ch in clean_text(body.text)):
+    day = state.onboarding.household_day()
+    if body.find_fix:  # the sender tapped the offer: nothing to route or sort
+        route = "change"
+    else:
+        route = chat_route(body.text, await plan_words(state.household, day))
+    text = without_name(body.text) if route == "called" else body.text
+    if route != "change":
+        if is_bare_time(text):
+            route = "change"  # start_run asks which plan
+        elif not has_words(text) and not any(ch.isalpha() for ch in clean_text(text)):
             raise HTTPException(
                 status_code=422,
                 detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
             )
-        else:
-            kind = await sort_message(body.text, llm)
-        if kind == "change":
-            try:
-                result = await start_run(RunBody(text=body.text), request)
-            except HTTPException as exc:
-                if exc.status_code != 422 or not (
-                    has_words(body.text) or has_clock_time(body.text)
-                ):
-                    raise
-                return {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
-            return {"kind": "change", **result}
-        if kind == "question":
-            answer = await answer_question(
-                body.text,
-                request.state.member,
-                state.household,
-                llm,
-                state.embedder,
-                day=state.onboarding.household_day(),
-            )
-            return _safe({"kind": "answer", **answer.model_dump()})
+
+    async def answer(llm):
+        return await answer_question(
+            text, request.state.member, state.household, llm, state.embedder, day=day
+        )
+
+    reply = None
+    try:
+        if route == "answer" or route == "called" and graph_question(text):
+            reply = await answer(None)  # these shapes never reach the AI
+        elif route in ("called", "change"):
+            # Only now does the message cost anything: guest, demo and daily AI allowances.
+            _guest_run_quota(request)
+            _spend_quota(state, "chat")
+            kind = "change"
+            if route == "called":
+                chat_settings, _ai = choose_ai(state)
+                try:
+                    llm = get_llm(chat_settings, _call_log(state))
+                except (MissingApiKey, ValueError) as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from None
+                kind = await sort_message(text, llm)
+            if kind == "change":
+                try:
+                    result = await start_run(RunBody(text=text), request)
+                except HTTPException as exc:
+                    if exc.status_code != 422 or not (has_words(text) or has_clock_time(text)):
+                        raise
+                    return {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
+                return {"kind": "change", **result}
+            if kind == "question":
+                reply = await answer(llm)
     except DailyBudgetSpent as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from None
     except (openai.APIError, LLMOutputError) as exc:
@@ -1301,12 +1342,16 @@ async def chat(body: ChatBody, request: Request):
         raise HTTPException(status_code=502, detail=_provider_error(exc)) from None
     finally:
         await _persist_budget(state)
+    # Asked of wegotchu stays private; a question it cannot answer otherwise is for the family.
+    if reply and (reply.found or route == "called"):
+        return _safe({"kind": "answer", **reply.model_dump()})
     message = await post_message(state.household, person, body.text)
     try:
         state.notifier.publish(None, {"kind": "message_posted", "run_id": None, "plan_id": None})
     except Exception:
         log.exception("message notification failed")
-    return {"kind": "message", "message": message}
+    posted = {"kind": "message", "message": message}
+    return {**posted, "offer": True} if route == "offer" else posted
 
 
 @router.get("/thread")
@@ -1328,15 +1373,16 @@ async def family_thread(request: Request, before: datetime | None = None, limit:
 @router.get("/plans/{plan_id}/card")
 async def card(plan_id: str, request: Request):
     state = get_state(request)
-    return await plan_card(
-        state.household,
-        plan_id,
-        request.state.member.person_id,
-        zone=state.onboarding.household_zone(),
-        now=state.onboarding.household_now(),
-        signed_in=await state.auth.signed_in_ids(),
-        busy=_running(state),
-    )
+    with _reading_plan(plan_id):
+        return await plan_card(
+            state.household,
+            plan_id,
+            request.state.member.person_id,
+            zone=state.onboarding.household_zone(),
+            now=state.onboarding.household_now(),
+            signed_in=await state.auth.signed_in_ids(),
+            busy=_running(state),
+        )
 
 
 @router.post("/runs/{run_id}/overrule", status_code=202)
@@ -1431,41 +1477,44 @@ async def _plan_rows(household, run_id: str) -> list[dict]:
     )
     rows = []
     for plan in plans:
-        pid = plan["plan_id"]
-        changes = await household.read(
-            "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(c:Change) RETURN c.to_value AS to_value",
-            {"id": pid},
-        )
-        violations = await household.read(
-            "MATCH (:Plan {id: $id})-[:VIOLATES]->(v:Violation) "
-            "RETURN v.rule AS rule, v.message AS message",
-            {"id": pid},
-        )
-        rejected = await household.read(
-            "MATCH (:Plan {id: $id})-[r:REJECTED_FOR]->(p:Person) "
-            "RETURN r.reason AS reason, p.id AS person_id",
-            {"id": pid},
-        )
-        approvals = await household.read(
-            "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval) "
-            "RETURN a.person_id AS person_id, a.decision AS decision",
-            {"id": pid},
-        )
-        rows.append(
-            {
-                "plan_id": pid,
-                "score": plan["score"],
-                "valid": plan["valid"],
-                "applied": bool(plan["applied"]),
-                "score_breakdown": json.loads(plan["breakdown"]),
-                "changes": [json.loads(c["to_value"]) for c in changes],
-                "violations": violations,
-                "rejected_for": rejected[0]["reason"] if rejected else None,
-                "rejected_person": rejected[0]["person_id"] if rejected else None,
-                "approvals": approvals,
-                "affected_people": await affected_people(household, pid),
-            }
-        )
+        try:
+            pid = plan["plan_id"]
+            changes = await household.read(
+                "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(c:Change) RETURN c.to_value AS to_value",
+                {"id": pid},
+            )
+            violations = await household.read(
+                "MATCH (:Plan {id: $id})-[:VIOLATES]->(v:Violation) "
+                "RETURN v.rule AS rule, v.message AS message",
+                {"id": pid},
+            )
+            rejected = await household.read(
+                "MATCH (:Plan {id: $id})-[r:REJECTED_FOR]->(p:Person) "
+                "RETURN r.reason AS reason, p.id AS person_id",
+                {"id": pid},
+            )
+            approvals = await household.read(
+                "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval) "
+                "RETURN a.person_id AS person_id, a.decision AS decision",
+                {"id": pid},
+            )
+            rows.append(
+                {
+                    "plan_id": pid,
+                    "score": plan["score"],
+                    "valid": plan["valid"],
+                    "applied": bool(plan["applied"]),
+                    "score_breakdown": json.loads(plan["breakdown"]),
+                    "changes": [json.loads(c["to_value"]) for c in changes],
+                    "violations": violations,
+                    "rejected_for": rejected[0]["reason"] if rejected else None,
+                    "rejected_person": rejected[0]["person_id"] if rejected else None,
+                    "approvals": approvals,
+                    "affected_people": await affected_people(household, pid),
+                }
+            )
+        except (ValueError, TypeError, KeyError, AttributeError) as err:
+            _log_unreadable(plan["plan_id"], err)
     rows.sort(
         key=lambda r: (r["rejected_for"] is not None, not r["valid"], r["score"], r["plan_id"])
     )
@@ -1566,7 +1615,8 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
     # Someone who has joined decides for themselves, whatever the plan.
     if body.person_id != caller and await is_joined(household, signed_in, body.person_id):
         raise HTTPException(status_code=403, detail="person scope denied")
-    affected = await affected_people(household, plan_id)
+    with _reading_plan(plan_id):
+        affected = await affected_people(household, plan_id)
     if body.person_id not in affected:
         raise HTTPException(status_code=422, detail="person is not affected by this plan")
     decided_by = None
@@ -1599,22 +1649,38 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
             now=state.onboarding.household_now(),
             decided_by=decided_by,
         )
+    if body.decision == "approve":
+        # A decline sends its own; without this, other devices keep showing the request.
+        try:
+            rows = await household.read(
+                "MATCH (r:Run)-[:PROPOSED]->(:Plan {id: $id}) RETURN r.id AS id", {"id": plan_id}
+            )
+            state.notifier.publish(
+                affected, {"kind": "run_updated", "run_id": rows[0]["id"], "plan_id": plan_id}
+            )
+        except Exception:
+            log.exception("approval notification failed")
     if body.decision == "decline":
-        await handle_decline(
-            state,
-            plan_id,
-            body.person_id,
-            reason,
-            hooks=_rerun_hooks(state),
-            fresh=not any(row["decision"] == "decline" for row in previous),
-        )
+        try:
+            await handle_decline(
+                state,
+                plan_id,
+                body.person_id,
+                reason,
+                hooks=_rerun_hooks(state),
+                fresh=not any(row["decision"] == "decline" for row in previous),
+            )
+        except json.JSONDecodeError as err:
+            # The decline is saved; an unreadable sibling plan only stops the follow-up.
+            _log_unreadable(plan_id, err)
     return {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
 
 
 @router.post("/plans/{plan_id}/cancel")
 async def cancel(plan_id: str, request: Request):
     state = get_state(request)
-    affected = await affected_people(state.household, plan_id)
+    with _reading_plan(plan_id):
+        affected = await affected_people(state.household, plan_id)
     if not request.state.member.admin and request.state.member.person_id not in affected:
         raise HTTPException(status_code=403, detail="person scope denied")
     async with _plan_decision_lock(request):
@@ -1634,7 +1700,8 @@ async def cancel(plan_id: str, request: Request):
 @router.post("/plans/{plan_id}/apply")
 async def apply(plan_id: str, request: Request):
     state = get_state(request)
-    affected = await affected_people(state.household, plan_id)
+    with _reading_plan(plan_id):
+        affected = await affected_people(state.household, plan_id)
     if not request.state.member.admin and request.state.member.person_id not in affected:
         raise HTTPException(status_code=403, detail="person scope denied")
     async with _plan_decision_lock(request):
@@ -1685,6 +1752,14 @@ async def apply(plan_id: str, request: Request):
 # ---- ledger, export, query -------------------------------------------------------------
 
 
+LEDGER_ROWS = (
+    "MATCH (a:Person)-[c:COVERED_FOR]->(b:Person) {where}"
+    "OPTIONAL MATCH (:Run {{id: c.run_id}})-[:TRIGGERED_BY]->(d:Disruption) "
+    "RETURN toString(c.date) AS date, a.id AS by_id, a.name AS by, b.id AS for_id, "
+    "b.name AS for, d.text AS reason ORDER BY date DESC, by_id, for_id LIMIT $limit"
+)
+
+
 @router.get("/ledger")
 async def ledger(request: Request):
     state = get_state(request)
@@ -1716,12 +1791,10 @@ async def ledger(request: Request):
                 "declined": declined.get(person["id"], 0),
             }
         )
-    history = await household.read(
-        "MATCH (a:Person)-[c:COVERED_FOR]->(b:Person) "
-        "OPTIONAL MATCH (:Run {id: c.run_id})-[:TRIGGERED_BY]->(d:Disruption) "
-        "RETURN toString(c.date) AS date, a.id AS by_id, a.name AS by, b.id AS for_id, "
-        "b.name AS for, d.text AS reason ORDER BY date DESC, by_id, for_id LIMIT $limit",
-        {"limit": LEDGER_HISTORY_ROWS},
+    history = await household.read(LEDGER_ROWS.format(where=""), {"limit": LEDGER_HISTORY_ROWS})
+    mine = await household.read(
+        LEDGER_ROWS.format(where="WHERE a.id = $me OR b.id = $me "),
+        {"me": request.state.member.person_id, "limit": 3},
     )
     return {
         "day": day.isoformat(),
@@ -1729,6 +1802,7 @@ async def ledger(request: Request):
         "half_life_days": LEDGER_HALF_LIFE_DAYS,
         "people": result,
         "history": history,
+        "mine": mine,
     }
 
 

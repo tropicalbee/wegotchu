@@ -598,6 +598,21 @@ class AuthStore:
         )
         return {r["person_id"] for r in rows}
 
+    async def invite_states(self) -> dict[str, str]:
+        """Per invited person: "waiting" while an unused invite can still be used, else "expired"."""
+        rows = await self.auth.read(
+            "MATCH (i:Invite) WHERE coalesce(i.household_reset, false) = false "
+            "RETURN i.person_id AS person_id, i.used_at AS used_at, i.expires_at AS expires_at"
+        )
+        now = self.now()
+        states: dict[str, str] = {}
+        for row in rows:
+            if row["used_at"] is None and _as_datetime(row["expires_at"]) > now:
+                states[row["person_id"]] = "waiting"
+            else:
+                states.setdefault(row["person_id"], "expired")
+        return states
+
     async def signed_in_ids(self) -> set[str]:
         rows = await self.auth.read(
             "MATCH (t:Token) WHERE t.revoked_at IS NULL "
@@ -619,6 +634,7 @@ class AuthStore:
                 ),
                 # Old tokens stay for the record but no longer count as joined: slugs get reused.
                 ("MATCH (t:Token) SET t.household_reset = true", {}),
+                ("MATCH (i:Invite) SET i.household_reset = true", {}),
                 (
                     "MATCH (i:Invite) WHERE i.used_at IS NULL SET i.used_at = $now",
                     {"now": self.now()},

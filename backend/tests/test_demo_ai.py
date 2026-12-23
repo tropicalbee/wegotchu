@@ -114,9 +114,13 @@ def test_chat_quota_stops_message_n_plus_one(tmp_path, monkeypatch):
         async with running(tmp_path, demo_chats_per_sandbox=2) as (_app, client):
             token = (await visit(client))["token"]
             for _ in range(2):
-                ok = await client.post("/chat", json={"text": "hello"}, headers=bearer(token))
+                ok = await client.post(
+                    "/chat", json={"text": "hello wegotchu"}, headers=bearer(token)
+                )
                 assert ok.status_code == 200, ok.text
-            blocked = await client.post("/chat", json={"text": "hello"}, headers=bearer(token))
+            blocked = await client.post(
+                "/chat", json={"text": "hello wegotchu"}, headers=bearer(token)
+            )
             assert blocked.status_code == 429
             assert blocked.json()["detail"] == (
                 "this demo allows 2 chat messages; start a new demo to try more"
@@ -134,17 +138,21 @@ def test_a_chat_that_starts_a_run_spends_a_chat_and_a_run(tmp_path, monkeypatch)
             client,
         ):
             token = (await visit(client))["token"]
-            started = await client.post("/chat", json={"text": CHANGE}, headers=bearer(token))
+            started = await client.post(
+                "/chat", json={"text": "@wegotchu " + CHANGE}, headers=bearer(token)
+            )
             assert started.status_code == 200 and started.json()["kind"] == "change"
             await finish(app, token)
             # One chat is left, so a plain message still goes through.
-            ok = await client.post("/chat", json={"text": "hello"}, headers=bearer(token))
+            ok = await client.post("/chat", json={"text": "hello wegotchu"}, headers=bearer(token))
             assert ok.status_code == 200, ok.text
             # The run allowance went with the first chat.
             run = await post_run(client, token)
             assert run.status_code == 429 and "1 runs" in run.json()["detail"]
             # And the second chat used the last chat.
-            chat = await client.post("/chat", json={"text": "hello"}, headers=bearer(token))
+            chat = await client.post(
+                "/chat", json={"text": "hello wegotchu"}, headers=bearer(token)
+            )
             assert chat.status_code == 429 and "2 chat messages" in chat.json()["detail"]
 
     asyncio.run(scenario())

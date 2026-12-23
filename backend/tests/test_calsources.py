@@ -752,3 +752,100 @@ def test_manual_checklist_and_source_equivalent_cascade(tmp_path):
             )
 
     asyncio.run(scenario())
+
+
+def medicine_bytes(day, *hours):
+    calendar = Calendar()
+    calendar.add("version", "2.0")
+    event = Event()
+    event.add("uid", "med@test")
+    event.add("summary", "Medicine")
+    zone = ZoneInfo("America/Los_Angeles")
+    event.add("dtstart", datetime.combine(day, time(hours[0]), zone))
+    event.add("dtend", datetime.combine(day, time(hours[0], 30), zone))
+    event.add("rrule", {"freq": "daily", "byhour": list(hours), "count": len(hours)})
+    calendar.add_component(event)
+    return calendar.to_ical()
+
+
+def test_two_a_day_keeps_each_id_across_syncs(tmp_path):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            state = app.state.wegotchu
+            day = state.onboarding.household_day()
+            morning, afternoon = f"med@test|{day}", f"med@test|{day}|1500"
+
+            async def sync(*times):
+                return await state.sources.ingest(
+                    "sarah", medicine_bytes(day, *times), replace=True, keep_copy=False
+                )
+
+            async def stored():
+                rows = await state.household.read(
+                    "MATCH (c:Commitment {uid: 'med@test'}) "
+                    "RETURN c.id AS id, c.version AS version ORDER BY c.id"
+                )
+                return {row["id"]: row["version"] for row in rows}
+
+            # A store written before this change holds only the bare id.
+            assert (await sync(9))["imported"] == 1
+            assert await stored() == {morning: 1}
+            # A private constraint is kept by uid, so the uid must survive every sync below.
+            notes = state.private["sarah"]
+            await notes.write(
+                "CREATE (:Constraint {id: 'sarah:med@test', commitment_uid: 'med@test', "
+                "flexibility: 'fixed', alternatives_json: $alternatives, private_text: $text})",
+                {"alternatives": notes.seal("[]"), "text": notes.seal("with food")},
+            )
+
+            async def constraint_reaches():
+                kept = await notes.read(
+                    "MATCH (c:Constraint {id: 'sarah:med@test'}) "
+                    "RETURN c.commitment_uid AS uid, c.private_text AS text"
+                )
+                assert [row["text"] for row in kept] == ["with food"]
+                rows = await state.household.read(
+                    "MATCH (c:Commitment {uid: $uid}) RETURN c.id AS id ORDER BY c.id",
+                    {"uid": kept[0]["uid"]},
+                )
+                return [row["id"] for row in rows]
+
+            again = await sync(9)
+            assert (again["imported"], again["updated"], again["removed"]) == (0, 0, 0)
+
+            assert (await sync(9, 15))["imported"] == 1
+            assert await stored() == {morning: 1, afternoon: 1}
+            again = await sync(9, 15)
+            assert (again["imported"], again["updated"], again["removed"]) == (0, 0, 0)
+
+            exported = Calendar.from_ical((await client.get("/export/sarah.ics")).content)
+            uids = sorted(
+                str(event["UID"])
+                for event in exported.walk("VEVENT")
+                if str(event["UID"]).startswith("med@test")
+            )
+            assert uids == [f"med@test-{day}", f"med@test-{day}-1500"]
+
+            private = await client.patch(
+                f"/me/commitments/{afternoon}", json={"visibility": "busy_only"}
+            )
+            assert private.status_code == 200
+            kept = (await stored())[afternoon]
+            dropped = await sync(15)
+            assert (dropped["imported"], dropped["updated"], dropped["removed"]) == (0, 0, 1)
+            assert await stored() == {afternoon: kept}
+            assert await constraint_reaches() == [afternoon]
+            sealed = await state.household.read(
+                "MATCH (c:Commitment {id: $id}) RETURN c.visibility AS v, c.title AS title",
+                {"id": afternoon},
+            )
+            assert sealed == [{"v": "busy_only", "title": "Busy"}]
+
+            # An earlier time added later does not take the id the 15:00 plan holds.
+            assert (await sync(7, 15))["imported"] == 1
+            assert await stored() == {morning: 1, afternoon: kept}
+            assert (await sync(5, 7, 15))["imported"] == 1
+            assert await stored() == {morning: 1, f"{morning}|0500": 1, afternoon: kept}
+            assert await constraint_reaches() == [morning, f"{morning}|0500", afternoon]
+
+    asyncio.run(scenario())

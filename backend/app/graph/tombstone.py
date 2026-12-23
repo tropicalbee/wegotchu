@@ -12,6 +12,16 @@ LIVE_EDGES = (
     "MATCH (c:Commitment) WHERE c.id IN $ids "
     "MATCH (c)-[r:ATTENDS|AT|REQUIRES|FOR|DEPENDS_ON]-() DELETE r"
 )
+# The id may have been removed before and come back: the old tombstone's history moves to the
+# commitment about to be retired, so one id never has two tombstones.
+_OLD = "MATCH (old:RemovedCommitment) WHERE old.id IN $ids MATCH (new:Commitment {id: old.id}) "
+MOVE_HISTORY = (
+    _OLD + "MATCH (x)-[r:BROKE]->(old) CREATE (x)-[:BROKE {hop: r.hop, reason: r.reason}]->(new)",
+    _OLD + "MATCH (x)-[r:AFFECTS]->(old) CREATE (x)-[:AFFECTS {kind: r.kind, "
+    "new_start: r.new_start, new_end: r.new_end, version: r.version}]->(new)",
+    _OLD + "MATCH (x)-[:ABOUT]->(old) CREATE (x)-[:ABOUT]->(new)",
+    _OLD + "DETACH DELETE old",
+)
 RETIRE = (
     "MATCH (c:Commitment) WHERE c.id IN $ids "
     "REMOVE c:Commitment SET c:RemovedCommitment, c.removed_at = datetime($now), "
@@ -28,6 +38,7 @@ def tombstone_statements(
     ids = sorted(set(ids))
     return [
         (LIVE_EDGES, {"ids": ids}),
+        *((cypher, {"ids": ids}) for cypher in MOVE_HISTORY),
         (RETIRE, {"ids": ids, "now": now.isoformat(), "plan": plan_id}),
     ]
 

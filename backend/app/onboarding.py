@@ -452,6 +452,16 @@ class Onboarding:
             await store.flush()
             return {"id": note_id, "kind": kind, "text": text}
 
+    async def remove_note(self, member, note_id):
+        async with self._lock:
+            # Only the caller's own store is ever opened, so another member's id is simply unknown.
+            store = self.registry.get(member.person_id)
+            match = "MATCH (n) WHERE (n:Preference OR n:Limit) AND n.id = $id"
+            if store is None or not await store.read(f"{match} RETURN n.id AS id", {"id": note_id}):
+                raise OnboardingError(404, "note not found")
+            await store.write(f"{match} DETACH DELETE n", {"id": note_id})
+            await store.flush()
+
     async def notes(self, member):
         store = self.registry.get(member.person_id)
         if store is None:
@@ -492,6 +502,7 @@ class Onboarding:
         if viewer is None or not viewer["admin"]:
             raise OnboardingError(403, "admin required")
         signed_in = await self.auth.signed_in_ids()
+        invites = await self.auth.invite_states()
         places = await self.places()
         families = await self.household.read(
             "MATCH (h:Household {id: 'household'}) RETURN h.name AS name"
@@ -511,6 +522,10 @@ class Onboarding:
                     "signed_in": person["id"] in signed_in if person["has_agent"] else None,
                     "admin": person["admin"],
                     "you": person["id"] == viewer_id,
+                    # Only for someone with a phone who has not joined.
+                    "invite": invites.get(person["id"], "none")
+                    if person["has_agent"] and not person["joined"]
+                    else None,
                 }
                 for person in people
             ],

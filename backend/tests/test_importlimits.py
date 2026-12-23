@@ -169,7 +169,7 @@ def test_allowed_rules_import(tmp_path, rule, count):
     asyncio.run(scenario())
 
 
-def test_multiple_daily_hours_pass_preflight_but_keep_duplicate_id_limit(tmp_path):
+def test_multiple_daily_hours_import_every_occurrence(tmp_path):
     from backend.app.ingest.ics import _check_expansion_bounds
     from icalendar import Calendar
 
@@ -177,12 +177,9 @@ def test_multiple_daily_hours_pass_preflight_but_keep_duplicate_id_limit(tmp_pat
     _check_expansion_bounds(Calendar.from_ical(data), DAY + timedelta(days=7))
 
     async def scenario():
-        async with running(tmp_path, imports_dir=tmp_path / "imports") as (app, client):
-            before = await snapshot(app)
-            # Multiple same-UID occurrences on one date still collide in the existing id scheme.
+        async with running(tmp_path, imports_dir=tmp_path / "imports") as (_app, client):
             response = await upload(client, data)
-            assert response.status_code == 422 and response.json()["detail"] == "invalid calendar"
-            assert await snapshot(app) == before
+            assert response.status_code == 200 and response.json()["imported"] == 14
 
     asyncio.run(scenario())
 

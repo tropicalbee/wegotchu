@@ -655,7 +655,8 @@ async def apply_plan(
     statements.append(
         (
             (
-                "MATCH (:Run {id: $run})-[:PROPOSED]->(o:Plan) "
+                # Retries of the same message, earlier and later, answer the same question.
+                "MATCH (:Run {id: $run})-[:RETRY_OF*0..]-(:Run)-[:PROPOSED]->(o:Plan) "
                 "WHERE o.id <> $id AND coalesce(o.applied, false) = false "
                 "AND o.superseded_by IS NULL "
                 "SET o.superseded_by = $id, o.superseded_at = datetime($now)"

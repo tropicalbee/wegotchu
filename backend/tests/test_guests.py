@@ -110,13 +110,13 @@ def test_guest_run_quota_shared_without_double_charging_chat(tmp_path, monkeypat
             admitted = await guest(client)
             client.headers["Authorization"] = "Bearer " + admitted["token"]
             text = "Sarah's weekly sync is running till 18:30"
-            for path in ("/runs", "/chat", "/runs"):
-                response = await client.post(path, json={"text": text})
+            for path, said in (("/runs", text), ("/chat", "@wegotchu " + text), ("/runs", text)):
+                response = await client.post(path, json={"text": said})
                 assert response.status_code in (200, 202), response.text
                 await client.get(f"/runs/{response.json()['run_id']}/stream")
             before = await app.state.wegotchu.household.read("MATCH (r:Run) RETURN count(r) AS n")
             for path, body in (
-                ("/chat", {"text": "hi"}),
+                ("/chat", {"text": "hi wegotchu"}),
                 ("/runs", {"text": text}),
                 ("/runs/unknown/overrule", {"message_id": "unknown"}),
             ):

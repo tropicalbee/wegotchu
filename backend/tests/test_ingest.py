@@ -25,6 +25,43 @@ def test_calendar_expands_weekdays_and_meeting():
     assert meeting.start.utcoffset().total_seconds() == -28800
 
 
+def medicine(*extra):
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:med@test",
+        "DTSTART:20261215T090000Z",
+        "DTEND:20261215T093000Z",
+        "RRULE:FREQ=DAILY;BYHOUR=9,15;COUNT=2",
+        "END:VEVENT",
+        *extra,
+        "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines).encode()
+
+
+def test_several_occurrences_on_one_day_get_distinct_ids():
+    records = expand_calendar(medicine(), "sarah", date(2026, 12, 14))
+    assert [(item.id, item.start.hour) for item in records] == [
+        ("med@test|2026-12-15", 9),
+        ("med@test|2026-12-15|1500", 15),
+    ]
+
+
+def test_two_occurrences_at_the_same_time_are_still_refused():
+    moved_onto_the_first = (
+        "BEGIN:VEVENT",
+        "UID:med@test",
+        "RECURRENCE-ID:20261215T150000Z",
+        "DTSTART:20261215T090000Z",
+        "DTEND:20261215T094500Z",
+        "END:VEVENT",
+    )
+    with pytest.raises(ValueError, match="duplicate occurrence ids"):
+        expand_calendar(medicine(*moved_onto_the_first), "sarah", date(2026, 12, 14))
+
+
 @pytest.mark.parametrize("mutation, expected", [("unknown", "unexpected"), ("location", "travel")])
 def test_load_seed_rejects_unknown_fields_and_references(tmp_path, mutation, expected):
     target = tmp_path / "seed"

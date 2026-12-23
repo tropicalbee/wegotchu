@@ -59,7 +59,10 @@ async def _declined_summary(household, run_id, plans, now, busy):
     for plan in plans:
         if plan["applied"] or plan["id"] not in declined_ids:
             continue
-        view = await decline_view(household, plan["id"], now, busy=busy)
+        try:
+            view = await decline_view(household, plan["id"], now, busy=busy)
+        except json.JSONDecodeError:
+            continue  # an unreadable stored change costs this line only
         if view is None:
             continue
         names = await household.read(
@@ -294,6 +297,15 @@ def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
     }
 
 
+def _day_time(at: datetime, now: datetime) -> str:
+    """ "09:00" today, "Thu 09:00" within six days, else "9 Jan 09:00", as the app writes it."""
+    days = (at.date() - now.astimezone(at.tzinfo).date()).days
+    if not days:
+        return f"{at:%H:%M}"
+    day = f"{at:%a}" if 0 < days <= 6 else f"{at.day} {at:%b}"
+    return f"{day} {at:%H:%M}"
+
+
 async def plan_card(
     household,
     plan_id,
@@ -364,7 +376,7 @@ async def plan_card(
     elif state == "open" and signed_in is not None and not can_answer:
         status_text = (
             "No one in this household can answer for this plan. "
-            f"It closes at {close_at.astimezone(zone):%H:%M}."
+            f"It closes at {_day_time(close_at.astimezone(zone), now or datetime.now(zone))}."
         )
 
     def approval_row(row):
@@ -425,7 +437,10 @@ async def plan_card(
         "retrying": False,
         "gave_up": False,
     }
-    view = await decline_view(household, plan_id, now, busy=busy)
+    try:
+        view = await decline_view(household, plan_id, now, busy=busy)
+    except json.JSONDecodeError:
+        view = None  # an unreadable sibling plan: this card goes without the next step
     if view:
         card.update(next_plan_id=view.next_plan_id, retrying=view.retrying, gave_up=view.gave_up)
     if viewer_id not in affected or not changes:
