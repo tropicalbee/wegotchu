@@ -19,7 +19,7 @@ PRIVATE_CONSTRAINTS = [
 
 AUTH_CONSTRAINTS = [
     f"CREATE CONSTRAINT IF NOT EXISTS FOR (n:{label}) REQUIRE n.id IS UNIQUE"
-    for label in ("Invite", "Token", "Feed", "SetupCode")
+    for label in ("Invite", "Token", "Feed", "SetupCode", "PushAddress")
 ]
 AUTH_CONSTRAINTS += [
     "CREATE CONSTRAINT IF NOT EXISTS FOR (n:Invite) REQUIRE n.code_hash IS UNIQUE",

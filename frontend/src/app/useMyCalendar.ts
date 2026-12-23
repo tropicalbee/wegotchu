@@ -14,6 +14,7 @@ export type MyCalendarData = {
   places: Place[];
   people: Member[];
   day: string;
+  timezone?: string | null;
 };
 export type PlanEdit = { title: string; day: string; from: string; to: string; visibility: "shared" | "busy_only" };
 export type WeekDay = { key: string; label: string; today: boolean; plans: OwnCommitment[] };
@@ -81,7 +82,7 @@ export async function loadMyCalendar(client: Api): Promise<MyCalendarData> {
     client.get<{ day: string }>("/ledger"),
     cachedLoad(client, "family", loadFamily),
   ]);
-  return { link, commitments: own.commitments, placesWithoutTravel: checklist.places_without_travel, places: places.places, people: family.people, day: ledger.day };
+  return { link, commitments: own.commitments, placesWithoutTravel: checklist.places_without_travel, places: places.places, people: family.people, day: ledger.day, timezone: family.me.timezone };
 }
 register("my-calendar", loadMyCalendar as (client: Api) => Promise<unknown>);
 
@@ -112,7 +113,7 @@ export function useMyCalendar(client: Api = api) {
   const refresh = async () => { invalidate(client, "my-calendar"); invalidate(client, "settings"); await state.retry(); };
   const sync = () => state.action("sync", async () => { await client.post("/me/calendar-link/sync", {}); await refresh(); return true; });
   const save = (id: string, edit: PlanEdit) => state.action("save", async () => {
-    await client.put(`/me/commitments/${encodeURIComponent(id)}`, { title: edit.title.trim(), start: `${edit.day}T${edit.from}:00`, end: `${edit.day}T${edit.to}:00`, visibility: edit.visibility });
+    await client.put(`/me/commitments/${encodeURIComponent(id)}`, { title: edit.title.trim(), start: `${edit.day}T${edit.from}:00`, end: `${edit.to < edit.from ? addDays(edit.day, 1) : edit.day}T${edit.to}:00`, visibility: edit.visibility });
     await refresh(); return true;
   });
   const remove = (id: string) => state.action("remove", async () => { await client.remove(`/me/commitments/${encodeURIComponent(id)}`); await refresh(); return true; });

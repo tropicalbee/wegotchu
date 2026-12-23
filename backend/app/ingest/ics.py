@@ -108,6 +108,7 @@ def expand_calendar(
     *,
     default_tz: ZoneInfo | None = None,
     skip_all_day: bool = False,
+    all_day: list | None = None,
 ) -> list[CommitmentRecord]:
     if days <= 0:
         raise ValueError("days must be positive")
@@ -125,6 +126,8 @@ def expand_calendar(
             end = begin + timedelta(minutes=DEFAULT_EVENT_MINUTES)
         if not isinstance(begin, datetime) or not isinstance(end, datetime):
             if skip_all_day and not isinstance(begin, datetime) and not isinstance(end, datetime):
+                if all_day is not None:
+                    all_day.append(str(event["UID"]))
                 continue
             raise TypeError("calendar events must have datetime start and end")
         if default_tz is not None:

@@ -49,6 +49,8 @@ export function useHousehold(client: Api) {
   const copyTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => copyTimers.current.forEach(clearTimeout), []);
   const revoke = (personId: string) => state.action("revoke", () => guard(async () => { await client.post(`/household/people/${encodeURIComponent(personId)}/revoke-tokens`, {}); await state.retry(); return true; }));
+  const setAdmin = (personId: string, admin: boolean) => state.action("admin", () => guard(async () => { await client.patch(`/household/people/${encodeURIComponent(personId)}`, { admin }); refreshFamily(client); await state.retry(); return true; }));
+  const removePerson = (personId: string) => state.action("remove", () => guard(async () => { await client.remove(`/household/people/${encodeURIComponent(personId)}`); refreshFamily(client); await state.retry(); return true; }));
   const save = (person: Member | null, spec: PersonSpec) => state.action("save", () => guard(async () => {
     if (person) {
       const patch: Record<string, unknown> = {};
@@ -76,6 +78,6 @@ export function useHousehold(client: Api) {
     setLinksByPerson((old) => ({ ...old, [person.id]: url }));
   }));
   const rotateRecovery = () => state.action("recovery", () => guard(async () => { const reply = await client.post<{ recovery_code: string }>("/me/recovery-code", {}); setRecovery(reply.recovery_code); }));
-  const clearErrors = () => state.setErrors((old) => ({ ...old, save: "", send: "", revoke: "" }));
-  return { ...state, clearErrors, revoke, save, send, linksByPerson, copiedByPerson, recovery, closeRecovery: () => setRecovery(""), rotateRecovery };
+  const clearErrors = () => state.setErrors((old) => ({ ...old, save: "", send: "", revoke: "", admin: "", remove: "" }));
+  return { ...state, clearErrors, revoke, save, setAdmin, removePerson, send, linksByPerson, copiedByPerson, recovery, closeRecovery: () => setRecovery(""), rotateRecovery };
 }

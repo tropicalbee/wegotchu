@@ -6,6 +6,10 @@ import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
 import { navigate } from "./navigation";
 import { Sheet } from "./Sheet";
+import { OUTLINE, SheetTop } from "./PlanSheets";
+import { ReachNote } from "./ReachNote";
+import { SwitchRow } from "./Switch";
+import { Button } from "@/components/ui/button";
 import { AddPerson } from "./StartFamily";
 import { RecoveryCode } from "./Access";
 import { FieldError, OnboardingState } from "./OnboardingState";
@@ -121,8 +125,36 @@ export function SignOutEverywhere({ person, state, onDone }: { person: Member; s
   );
 }
 
+/** Whether this adult can manage the family, and the quiet way out of it. Never shown for yourself. */
+export function ManagePerson({ person, state, onRemove }: { person: Member; state: ReturnType<typeof useHousehold>; onRemove: () => void }) {
+  if (person.you) return null;
+  return (
+    <>
+      {person.has_agent && !person.is_dependent && (
+        <SwitchRow className="mt-3" label="Can manage the family" on={person.admin} disabled={state.pending.admin} onChange={() => void state.setAdmin(person.id, !person.admin)} />
+      )}
+      <FieldError message={state.errors.admin} />
+      <button type="button" onClick={onRemove} className="mt-4 h-control w-full rounded-full text-body text-ink-3 hover:text-ink active:bg-raised">Remove from the family</button>
+    </>
+  );
+}
+
+export function RemoveAsk({ person, state, onClose }: { person: Member; state: ReturnType<typeof useHousehold>; onClose: () => void }) {
+  return (
+    <Sheet title={`Remove ${person.name}?`} onClose={onClose}>
+      <SheetTop title={`Remove ${person.name}?`} onClose={onClose} />
+      <p className="mt-2 text-body text-ink-2 [text-wrap:pretty]">Their plans leave the calendar, they are signed out, and their private notes can never be read again. What they did for the family stays.</p>
+      <FieldError message={state.errors.remove} />
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <Button variant="outline" onClick={onClose} className={OUTLINE}>Keep {person.name}</Button>
+        <Button disabled={state.pending.remove} onClick={async () => { if (await state.removePerson(person.id)) onClose(); }} className="h-control rounded-full text-body">Remove</Button>
+      </div>
+    </Sheet>
+  );
+}
+
 /** One person's admin actions on a phone. */
-function PersonSheet({ person, onClose, onEdit, state }: { person: Member; onClose: () => void; onEdit: () => void; state: ReturnType<typeof useHousehold> }) {
+function PersonSheet({ person, onClose, onEdit, onRemove, state }: { person: Member; onClose: () => void; onEdit: () => void; onRemove: () => void; state: ReturnType<typeof useHousehold> }) {
   return (
     <Sheet title={person.name} onClose={onClose}>
         <span aria-hidden className="mx-auto block h-1 w-9 rounded-full bg-line-strong" />
@@ -172,6 +204,8 @@ function PersonSheet({ person, onClose, onEdit, state }: { person: Member; onClo
         {person.has_agent && isSignedIn(person) && <p className="mt-3 text-caption text-ink-2">{signedInLine(person.name)}</p>}
         <LinkTrouble person={person} state={state} />
         <SignOutEverywhere person={person} state={state} onDone={onClose} />
+        {person.has_agent && !isSignedIn(person) && <ReachNote />}
+        <ManagePerson person={person} state={state} onRemove={onRemove} />
     </Sheet>
   );
 }
@@ -184,6 +218,7 @@ export function Household({ client = api }: { client?: Api }) {
   const open = opened && (state.data?.people.find((p) => p.id === opened.id) ?? opened);
   const [editing, setEditing] = useState<Member | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Member | null>(null);
   const usage = state.data?.usage;
   const share = usage?.limit ? Math.min(1, usage.used / usage.limit) : 0;
   if (state.recovery) return <RecoveryCode code={state.recovery} onSaved={state.closeRecovery} />;
@@ -284,7 +319,8 @@ export function Household({ client = api }: { client?: Api }) {
         />
       </main>
 
-      {open && <PersonSheet person={open} state={state} onClose={() => setOpen(null)} onEdit={() => { state.clearErrors(); setEditing(open); setOpen(null); }} />}
+      {open && <PersonSheet person={open} state={state} onClose={() => setOpen(null)} onEdit={() => { state.clearErrors(); setEditing(open); setOpen(null); }} onRemove={() => { state.clearErrors(); setRemoving(open); setOpen(null); }} />}
+      {removing && <RemoveAsk person={removing} state={state} onClose={() => setRemoving(null)} />}
       {(editing || adding) && <AddPerson initial={editing ?? undefined} onClose={() => { setEditing(null); setAdding(false); }} adults={(state.data?.people ?? []).filter((p) => !p.is_dependent).map((p) => ({ id: p.id, name: p.name }))} onSave={(spec) => state.save(editing, spec)} pending={state.pending.save} error={state.errors.save} />}
     </div>
   );

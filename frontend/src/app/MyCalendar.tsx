@@ -7,6 +7,7 @@ import api, { type Api } from "./api";
 import { LaptopShell } from "./LaptopShell";
 import { go, navigate } from "./navigation";
 import { FieldError } from "./OnboardingState";
+import { FamilyTime } from "./familyTime";
 import { clock } from "./runModel";
 import { Sheet } from "./Sheet";
 import type { OwnCommitment } from "./useCalendar";
@@ -129,7 +130,7 @@ function SheetHeader({ title, about, onClose }: { title: string; about?: string;
 
 function EditSheet({ plan, data, view, onRemove, onClose }: { plan: OwnCommitment; data: MyCalendarData; view: View; onRemove: () => void; onClose: () => void }) {
   const [draft, setDraft] = useState<PlanEdit>({ title: plan.title, day: plan.start.slice(0, 10), from: clock(plan.start), to: clock(plan.end), visibility: plan.visibility ?? "shared" });
-  const valid = draft.title.trim().length > 0 && draft.title.trim().length <= 80 && Boolean(draft.from) && Boolean(draft.to) && draft.to > draft.from;
+  const valid = draft.title.trim().length > 0 && draft.title.trim().length <= 80 && Boolean(draft.from) && Boolean(draft.to) && draft.to !== draft.from;
   const set = (change: Partial<PlanEdit>) => setDraft((old) => ({ ...old, ...change }));
   const submit = async () => { if (await view.save(plan.id, draft)) onClose(); };
   return (
@@ -161,6 +162,7 @@ function EditSheet({ plan, data, view, onRemove, onClose }: { plan: OwnCommitmen
           <input id="plan-to" type="time" value={draft.to} onChange={(event) => set({ to: event.target.value })} className={`num ${FIELD}`} />
         </div>
       </div>
+      {draft.from && draft.to && draft.to < draft.from && <p className="mt-1.5 text-caption text-ink-3">Ends the next day</p>}
       <p className="mt-4 text-caption text-ink-3">Saving changes it for everyone. A fix still waiting on it will need to be worked out again.</p>
       <FieldError message={view.errors.save} />
       <Button disabled={!valid || view.pending.save} onClick={() => void submit()} className="mt-3 h-control w-full rounded-full text-body">{view.pending.save ? "Saving..." : "Save"}</Button>
@@ -225,6 +227,7 @@ export function MyCalendar({ client = api }: { client?: Api }) {
         )}
         {data && row && (
           <>
+            <FamilyTime zone={data.timezone} className="mt-3 px-1" />
             <section className="mt-4">
               <h2 className="px-1 text-caption text-ink-3">Where your plans come from</h2>
               <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-pane">
@@ -329,6 +332,7 @@ export function MyCalendarDesktop({ client = api }: { client?: Api }) {
           <div className="min-w-0 flex-1">
             <h1 className="text-heading font-semibold tracking-[-0.02em] text-ink">Your calendar</h1>
             <p className="text-body text-ink-3">Your agent plans with what you see on this page.</p>
+            <FamilyTime zone={data?.timezone} />
           </div>
           {data && (
             <Button onClick={() => navigate("/app/plans?from=my-calendar")} className="h-control-sm shrink-0 rounded-full px-4 text-caption">

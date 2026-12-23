@@ -1,6 +1,7 @@
 """Conceal busy-only titles at storage time and reveal them only to their owner."""
 
 from .actor import GuardFailed
+from .vault import SealError
 
 
 class NotOwner(PermissionError):
@@ -18,7 +19,10 @@ def conceal(keys, owner_id, title) -> tuple[str, str]:
 def reveal(keys, owner_id, row, viewer_id) -> str:
     if row.get("visibility") == "busy_only" or row.get("title_sealed"):
         if viewer_id == owner_id and keys is not None and row.get("title_sealed"):
-            return keys.unseal(owner_id, row["title_sealed"])
+            try:
+                return keys.unseal(owner_id, row["title_sealed"])
+            except SealError:  # taken over: still sealed under the previous owner's key
+                return "Busy"
         return "Busy"
     return row["title"]
 

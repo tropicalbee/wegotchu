@@ -1,6 +1,7 @@
 .env
 imports/
 exports/
+backups/
 **/.relate.lock
 **/.relate.writer
 .scratch/

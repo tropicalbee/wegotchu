@@ -11,6 +11,7 @@ from .config import Settings
 from .gcal import GoogleCalendar
 from .graph.actor import StoreActor
 from .graph.household import build_household
+from .graph.migrate import migrate
 from .graph.private import PrivateRegistry, PrivateStore
 from .graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema, initialize_auth
 from .graph.vault import KeyRing
@@ -18,6 +19,7 @@ from .ingest.sources import CalendarSources
 from .llm.budget import DailyBudget
 from .onboarding import Onboarding
 from .planning.provenance import mark_interrupted_runs
+from .push import Push
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ async def open_household(
         household = StoreActor(household_path)
         actors.append(household)
         await household.start()
+        await migrate(household, fresh=fresh)
         if fresh:
             if settings.start_empty:
                 await apply_schema(household, HOUSEHOLD_CONSTRAINTS)
@@ -81,12 +84,17 @@ async def open_household(
         state.onboarding = Onboarding(household, state.auth, registry, keys, data_dir)
         state.onboarding.demo_guests = settings.demo_guests
         await state.onboarding.load()
+        state.onboarding.imports_dir = Path(imports_dir)
         state.budget = DailyBudget(
             auth_actor, settings.llm_daily_calls, state.onboarding.household_zone
         )
         await state.budget.load()
         await mark_interrupted_runs(household)
         state.google = GoogleCalendar(settings, state.auth, household, keys)
+        state.onboarding.google = state.google
+        if sandbox is None:
+            state.notifier.push = Push(state.auth, keys, settings.public_base_url)
+        await state.onboarding.finish_removals()
         state.sources = CalendarSources(
             household,
             state.auth,
@@ -113,6 +121,8 @@ async def close_household(state: AppState, extra_tasks: Iterable[asyncio.Task] =
     for task in running:
         task.cancel()
     await asyncio.gather(*running, return_exceptions=True)
+    if state.notifier.push is not None:
+        await state.notifier.push.close()
     if state.budget is not None:
         try:
             await state.budget.persist()

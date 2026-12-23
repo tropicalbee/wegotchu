@@ -8,6 +8,7 @@ import { scrollToPlan } from "./ForYouSheet";
 import { HowWeGotHere } from "./HowWeGotHere";
 import { prefetch } from "./screenCache";
 import { PlanCard } from "./PlanCard";
+import { PlanNotes } from "./PlanNotes";
 import { useThreadIntent } from "./threadIntent";
 import { AppFace, Bubble, Bubbles, Face, Wide } from "./ThreadBubbles";
 import { EmptyThread, ErrorState, OfflineBanner, Skeleton, TypingBubble } from "./ThreadStates";
@@ -34,7 +35,7 @@ type ThreadApi = ReturnType<typeof useThread>;
 function Choices({ item, choose }: { item: LocalItem; choose: ThreadApi["choose"] }) {
   if (!item.choices?.length) return null;
   return <div role="group" aria-label="Which plan?" className="flex flex-wrap gap-2 py-1">
-    {item.choices.map((choice) => <button key={choice.id} type="button" onClick={() => { document.getElementById("say")?.focus(); void choose(item, choice.id); }} className="h-control-sm rounded-full border border-line-strong px-3.5 text-caption text-ink-2 hover:bg-raised hover:text-ink">{choice.title}</button>)}
+    {item.choices.map((choice) => <button key={choice.id} type="button" onClick={() => { document.getElementById("say")?.focus(); void choose(item, choice.id); }} className="h-control-sm rounded-full border border-line-strong px-3.5 text-caption text-ink-2 hover:bg-raised hover:text-ink">{choice.when ? `${choice.title}, ${choice.when}` : choice.title}</button>)}
   </div>;
 }
 
@@ -152,7 +153,7 @@ function RunBubbles({ item, thread, wide }: { item: Extract<ThreadApi["state"]["
   const mine = item.reporter_id === thread.member?.person_id;
   const reply = item.status === "running" ? <TypingBubble client={thread.client} runId={item.run_id} /> : <Bubble>{item.summary ?? "We couldn’t find a fix that works for everyone yet."}</Bubble>;
   const result = item.status !== "running" && <>
-    {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={scrollToPlan} /> : null)}
+    {item.plan_ids.map((id) => thread.state.cards[id] ? <Fragment key={id}><PlanCard timezone={thread.member?.timezone} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={scrollToPlan} /><PlanNotes client={thread.client} leftOut={thread.leftOut === id} nudge={thread.nudge === id} /></Fragment> : null)}
     {item.plan_ids.length === 0 && !nothingToAsk(item) && <p className="mt-2 text-body text-ink-3">Ask someone directly, or change the plan by hand.</p>}
     <HowWeGotHere runId={item.run_id} wide={wide} steps={thread.state.steps[item.run_id] ?? []} hidden={thread.state.hidden} pending={thread.pending} thatsRight={thread.thatsRight} overrule={thread.overrule} />
   </>;

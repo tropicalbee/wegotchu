@@ -6,7 +6,7 @@ import logging
 import math
 import time
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import uuid4
@@ -29,10 +29,14 @@ from ..agents.chat import (
     without_name,
 )
 from ..agents.coordinator import RunContext, run_graph
+from ..agents.dayword import DAYS_AHEAD
 from ..agents.disruption import (
+    TOO_FAR,
     NoMatch,
+    TooFar,
     check_hash_match,
     clean_text,
+    fix_day,
     has_clock_time,
     has_words,
     is_bare_time,
@@ -448,6 +452,7 @@ async def me(request: Request):
         "name": rows[0]["name"],
         "admin": member.admin,
         "household_name": families[0]["name"] if families else None,
+        "timezone": get_state(request).onboarding.household_zone().key,
     }
 
 
@@ -573,12 +578,16 @@ async def revoke_member_tokens(person_id: str, request: Request):
     )
     if not known:
         raise HTTPException(status_code=404, detail="unknown person")
-    return {"revoked": await state.auth.revoke_tokens(person_id)}
+    revoked = await state.auth.revoke_tokens(person_id)
+    state.notifier.end(person_id)
+    return {"revoked": revoked}
 
 
 @router.post("/auth/logout", status_code=204)
 async def auth_logout(request: Request):
-    await get_state(request).auth.revoke(request.state.token)
+    state = get_state(request)
+    await state.auth.revoke(request.state.token)
+    state.notifier.end(request.state.member.person_id)
     return Response(status_code=204)
 
 
@@ -838,7 +847,7 @@ async def _notification_plans(household, run_id=None):
         "AS declines, "
         "collect(DISTINCT CASE WHEN approval.decision = 'decline' "
         "THEN {person_id: approval.person_id, ts: approval.ts} END) AS decline_times "
-        "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->(:Person) "
+        "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
         "RETURN r.id AS run_id, r.started_at AS started_at, p.id AS plan_id, "
         "p.valid AS valid, p.applied AS applied, p.applied_at AS applied_at, "
         "p.cancelled_at IS NOT NULL AS cancelled, p.superseded_by AS superseded_by, "
@@ -984,7 +993,7 @@ async def inbox(request: Request):
     items = []
 
     def words(row, *, taker=False):
-        text = inbox_text(row, person, zone)
+        text = inbox_text(row, person, zone, now)
         return {k: v for k, v in text.items() if taker or not k.startswith("taker_")}
 
     for row in await _notification_plans(state.household):
@@ -1113,7 +1122,7 @@ def _error_text(exc: Exception) -> str:
 
 
 async def _run_baseline(
-    state: AppState, record: RunRecord, text: str, llm_factory, about: str | None = None
+    state: AppState, record: RunRecord, text: str, llm_factory, about: str | None, day: date
 ) -> dict:
     try:
         from ..agents.baseline import run_baseline
@@ -1130,7 +1139,7 @@ async def _run_baseline(
             log=log_,
             about=about,
         )
-        result = await run_baseline(ctx, text, day=state.onboarding.household_day())
+        result = await run_baseline(ctx, text, day=day)
         plan = result.plans[0] if result.plans else None
         record.baseline_run_id = result.run_id
         return {
@@ -1170,12 +1179,19 @@ async def _finish_thread_run(state, record, status):
         "model": state.settings.effective_model,
     }
     if not rows:
-        await state.household.write(
-            "CREATE (r:Run {id: $id, mode: 'graph', started_at: datetime($started), "
-            "status: $status, llm_provider: $provider, llm_model: $model}) "
-            "CREATE (d:Disruption {id: $disruption, text: $text, reported_by: $person, "
-            "created_at: datetime($started)}) CREATE (r)-[:TRIGGERED_BY]->(d)",
-            params,
+        await state.household.transaction(
+            [
+                (
+                    (
+                        "CREATE (r:Run {id: $id, mode: 'graph', started_at: datetime($started), "
+                        "status: $status, llm_provider: $provider, llm_model: $model}) "
+                        "CREATE (d:Disruption {id: $disruption, text: $text, reported_by: $person, "
+                        "created_at: datetime($started)}) CREATE (r)-[:TRIGGERED_BY]->(d)"
+                    ),
+                    params,
+                ),
+                ("MATCH (p:PendingRun {id: $id}) DELETE p", {"id": record.run_id}),
+            ]
         )
     else:
         await state.household.write(
@@ -1203,6 +1219,7 @@ async def _execute(
     overrule_reasons: dict[str, str] | None = None,
     ai: str | None = None,
     about: str | None = None,
+    day: date | None = None,
 ) -> None:
     reporter_token = reporter_context.set(reported_by)
     retry_token = retry_context.set(retry_of)
@@ -1212,20 +1229,23 @@ async def _execute(
         # Everything a run does, so one deadline bounds all of it.
         status = "ok"
         baseline_task = None
-        picked = about
+        picked, run_day = about, day
+        today = state.onboarding.household_day()
         if picked is None and retry_of is not None:  # a re-run is about the same plan
             rows = await state.household.read(
                 "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c:Commitment) "
                 "RETURN c.id AS id, c.start AS start",
                 {"id": retry_of},
             )
-            if rows and instant(rows[0]["start"]).date() == state.onboarding.household_day():
-                picked = rows[0]["id"]
+            if rows and 0 <= (instant(rows[0]["start"]).date() - today).days <= DAYS_AHEAD:
+                picked, run_day = rows[0]["id"], instant(rows[0]["start"]).date()
+        if run_day is None:
+            run_day = await fix_day(state.household, text, today=today, reporter=reported_by)
         if ai is not None:
             await record.publish("start", {"run_id": record.run_id, "ai": ai})
         if mode in ("baseline", "both"):
             baseline_task = asyncio.create_task(
-                _run_baseline(state, record, text, llm_factory, picked)
+                _run_baseline(state, record, text, llm_factory, picked, run_day)
             )
             baseline_tasks.append(baseline_task)
         if mode in ("graph", "both"):
@@ -1248,7 +1268,7 @@ async def _execute(
                     ctx,
                     text,
                     run_id=record.run_id,
-                    day=state.onboarding.household_day(),
+                    day=run_day,
                     status="running",
                 )
                 try:
@@ -1333,13 +1353,18 @@ async def _execute(
             log.exception("starting a waiting re-run failed")
 
 
-async def _require_plan(state: AppState, about: str) -> None:
-    plans = await visible_plans(state.household, state.onboarding.household_day())
-    if about not in {plan["id"] for plan in plans}:
-        raise HTTPException(status_code=422, detail=PLAN_ERRORS[PlanNotFound][1])
+async def _require_plan(state: AppState, about: str) -> date:
+    """The day of a picked plan, which must be one of the next seven."""
+    plans = await visible_plans(
+        state.household, state.onboarding.household_day(), days=DAYS_AHEAD + 1
+    )
+    for plan in plans:
+        if plan["id"] == about:
+            return instant(plan["start"]).date()
+    raise HTTPException(status_code=422, detail=PLAN_ERRORS[PlanNotFound][1])
 
 
-async def _require_change(state: AppState, text: str, about: str, llm_factory) -> None:
+async def _require_change(state: AppState, text: str, about: str, llm_factory, day: date) -> None:
     """For a picked plan, ask before starting a run that could not read what changed."""
     try:
         await _in_time(
@@ -1349,7 +1374,7 @@ async def _require_change(state: AppState, text: str, about: str, llm_factory) -
                 state.embedder,
                 llm_factory(_call_log(state)),
                 text,
-                day=state.onboarding.household_day(),
+                day=day,
                 about=about,
             ),
         )
@@ -1381,8 +1406,15 @@ async def start_run(body: RunBody, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    today, now = state.onboarding.household_day(), state.onboarding.household_now()
+    reporter = request.state.member.person_id
     if body.about is not None:
-        await _require_plan(state, body.about)
+        day = await _require_plan(state, body.about)
+    else:
+        try:
+            day = await fix_day(state.household, body.text, today=today, reporter=reporter)
+        except TooFar:
+            raise HTTPException(status_code=422, detail=TOO_FAR) from None
     if not has_words(body.text) and not (body.about and has_clock_time(body.text)):
         if has_clock_time(body.text) and request.state.member.person_id:
             raise HTTPException(
@@ -1390,8 +1422,9 @@ async def start_run(body: RunBody, request: Request):
                 detail=await which_plan_question(
                     state.household,
                     request.state.member.person_id,
-                    day=state.onboarding.household_day(),
+                    day=day,
                     text=body.text,
+                    now=now,
                 ),
             )
         raise HTTPException(
@@ -1399,15 +1432,16 @@ async def start_run(body: RunBody, request: Request):
             detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
         )
     if body.about is not None:
-        await _require_change(state, body.text, body.about, llm_factory)
+        await _require_change(state, body.text, body.about, llm_factory, day)
     else:
         try:
             await check_hash_match(
                 state.household,
                 state.embedder,
                 body.text,
-                day=state.onboarding.household_day(),
-                reporter=request.state.member.person_id,
+                day=day,
+                reporter=reporter,
+                now=now,
             )
         except NoMatch as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -1416,6 +1450,22 @@ async def start_run(body: RunBody, request: Request):
     record = RunRecord(run_id=uuid4().hex)
     _thread_metadata(record, body.text, request.state.member.person_id, body.mode)
     state.runs[record.run_id] = record
+    if body.mode != "baseline":
+        # Kept until the run is written, so a restart cannot lose the message.
+        try:
+            await state.household.write(
+                "CREATE (:PendingRun {id: $id, text: $text, person_id: $person, "
+                "ts: datetime($ts)})",
+                {
+                    "id": record.run_id,
+                    "text": body.text,
+                    "person": reporter,
+                    "ts": record.started_at.isoformat(),
+                },
+            )
+        except BaseException:
+            record.finished = True
+            raise
     try:
         state.notifier.publish(
             None, {"kind": "run_started", "run_id": record.run_id, "plan_id": None}
@@ -1432,6 +1482,7 @@ async def start_run(body: RunBody, request: Request):
             request.state.member.person_id,
             ai=ai,
             about=body.about,
+            day=day,
         )
     )
     state.tasks.add(task)
@@ -1469,6 +1520,7 @@ async def _chat(body: ChatBody, request: Request):
     person = request.state.member.person_id
     state.limiter.hit("chat", person, limit=CHAT_CALLS_PER_MINUTE, window_s=CHAT_WINDOW_S)
     day = state.onboarding.household_day()
+    now = state.onboarding.household_now()
     if body.about is not None:
         await _require_plan(state, body.about)
     if body.find_fix or body.about:  # the sender tapped the offer: nothing to route or sort
@@ -1487,7 +1539,7 @@ async def _chat(body: ChatBody, request: Request):
 
     async def answer(llm):
         call = answer_question(
-            text, request.state.member, state.household, llm, state.embedder, day=day
+            text, request.state.member, state.household, llm, state.embedder, day=day, now=now
         )
         return await (call if llm is None else _in_time(state, call))
 
@@ -1516,7 +1568,11 @@ async def _chat(body: ChatBody, request: Request):
                     answered = {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
                     if exc.detail.startswith("Which plan changed"):
                         answered["choices"] = await plan_choices(
-                            state.household, person, day=day, text=text
+                            state.household,
+                            person,
+                            day=await fix_day(state.household, text, today=day, reporter=person),
+                            text=text,
+                            now=now,
                         )
                     return answered
                 return {"kind": "change", **result}
@@ -1678,7 +1734,7 @@ async def _plan_rows(household, run_id: str) -> list[dict]:
                 {"id": pid},
             )
             rejected = await household.read(
-                "MATCH (:Plan {id: $id})-[r:REJECTED_FOR]->(p:Person) "
+                "MATCH (:Plan {id: $id})-[r:REJECTED_FOR]->(p) "
                 "RETURN r.reason AS reason, p.id AS person_id",
                 {"id": pid},
             )
@@ -1785,11 +1841,13 @@ async def get_run(run_id: str, request: Request):
 
 @router.get("/runs/{run_id}/why/{person_id}")
 async def run_why(run_id: str, person_id: str, request: Request):
-    household = get_state(request).household
+    state = get_state(request)
+    household = state.household
     runs = await household.read("MATCH (r:Run {id: $id}) RETURN r.id AS id", {"id": run_id})
     if not runs:
         raise HTTPException(status_code=404, detail="unknown run")
-    return _safe((await why_not(household, run_id, person_id)).model_dump())
+    answer = await why_not(household, run_id, person_id, now=state.onboarding.household_now())
+    return _safe(answer.model_dump())
 
 
 # ---- plans -----------------------------------------------------------------------------
@@ -1814,7 +1872,7 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
         if caller not in await who_may_decide_for(household, signed_in, body.person_id):
             raise HTTPException(status_code=403, detail="person scope denied")
         decided_by = caller
-    reason = None
+    reason, left_out = None, False
     if body.reason is not None:
         if body.decision != "decline":
             raise HTTPException(status_code=422, detail="a reason is only for a decline")
@@ -1823,7 +1881,10 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         # What the decider's own notes say never leaves their store through this box.
+        written = reason
         reason = await guard_reason(state.private.get(body.person_id), reason)
+        # Told only to the notes' owner: anyone else could use it to probe them.
+        left_out = bool(written) and reason is None and decided_by is None
     previous = await household.read(
         "MATCH (:Plan {id: $id})-[:APPROVED_BY]->(a:Approval {person_id: $person}) "
         "RETURN a.decision AS decision",
@@ -1862,7 +1923,8 @@ async def approve(plan_id: str, body: ApprovalBody, request: Request):
         except json.JSONDecodeError as err:
             # The decline is saved; an unreadable sibling plan only stops the follow-up.
             _log_unreadable(plan_id, err)
-    return {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
+    reply = {"plan_id": plan_id, "person_id": body.person_id, "decision": body.decision}
+    return {**reply, "reason_left_out": True} if left_out else reply
 
 
 @router.post("/plans/{plan_id}/cancel")
@@ -1942,7 +2004,7 @@ async def apply(plan_id: str, request: Request):
 
 
 LEDGER_ROWS = (
-    "MATCH (a:Person)-[c:COVERED_FOR]->(b:Person) {where}"
+    "MATCH (a)-[c:COVERED_FOR]->(b) {where}"
     "OPTIONAL MATCH (:Run {{id: c.run_id}})-[:TRIGGERED_BY]->(d:Disruption) "
     "RETURN toString(c.date) AS date, a.id AS by_id, a.name AS by, b.id AS for_id, "
     "b.name AS for, d.text AS reason ORDER BY date DESC, by_id, for_id LIMIT $limit"

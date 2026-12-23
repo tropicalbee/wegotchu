@@ -170,3 +170,24 @@ async def fetch_calendar(url: str, *, transport=None, resolver=None) -> bytes:
         raise FetchError("timeout") from None
     except Exception:  # noqa: BLE001 - transports can put calendar credentials in exception text.
         raise FetchError("network") from None
+
+
+async def post_public(
+    url: str, content: bytes, headers: dict, *, transport=None, resolver=None
+) -> int:
+    """POST to a checked, pinned public address without following redirects; return the status."""
+    target = httpx.URL(url)
+    addresses = await resolve_public(target.host, resolver)
+    request = httpx.Request(
+        "POST",
+        target.copy_with(host=addresses[0]),
+        headers={**headers, "Host": target.netloc.decode("ascii")},
+        content=content,
+        extensions={"sni_hostname": target.host},
+    )
+    async with httpx.AsyncClient(
+        follow_redirects=False, transport=transport, trust_env=False
+    ) as client:
+        response = await client.send(request, stream=True)
+        await response.aclose()
+        return response.status_code

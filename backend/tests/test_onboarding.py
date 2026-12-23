@@ -501,6 +501,7 @@ def test_checklist_join_import_builder_and_place_travel(tmp_path):
                 "has_agent": True,
                 "is_dependent": False,
                 "joined": False,
+                "admin": False,
                 "has_calendar": False,
                 "builder_confirmed": False,
             }

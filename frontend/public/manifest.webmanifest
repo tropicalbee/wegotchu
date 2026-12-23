@@ -1,0 +1,12 @@
+{
+  "name": "wegotchu",
+  "short_name": "wegotchu",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#08090a",
+  "theme_color": "#08090a",
+  "icons": [
+    { "src": "/icons/logo-dark-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/logo-dark-1024.png", "sizes": "1024x1024", "type": "image/png" }
+  ]
+}

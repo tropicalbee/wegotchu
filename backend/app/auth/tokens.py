@@ -127,6 +127,40 @@ class AuthStore:
             for r in rows
         )
 
+    async def live_token_ids(self, person_id: str) -> set[str]:
+        rows = await self.auth.read(
+            "MATCH (t:Token {person_id: $person}) WHERE t.revoked_at IS NULL "
+            "RETURN t.id AS id, t.created_at AS created_at, t.expires_at AS expires_at",
+            {"person": person_id},
+        )
+        now = self.now()
+        return {
+            r["id"]
+            for r in rows
+            if _token_expiry(_as_datetime(r["created_at"]), _as_datetime(r["expires_at"])) > now
+        }
+
+    async def token_id(self, token: str) -> str:
+        rows = await self.auth.read(
+            "MATCH (t:Token {token_hash: $hash}) RETURN t.id AS id", {"hash": _digest(token)}
+        )
+        return rows[0]["id"]
+
+    async def end_person(self, person_id: str) -> None:
+        """End every way in and every outside link of a removed person; safe to repeat."""
+        await self.revoke_tokens(person_id)
+        await self.remove_calendar_link(person_id)
+        await self.remove_google_link(person_id)
+        await self.auth.transaction(
+            [
+                ("MATCH (r:RecoveryCode {person_id: $person}) DELETE r", {"person": person_id}),
+                (
+                    "MATCH (a:PushAddress {person_id: $person}) SET a.sealed = NULL",
+                    {"person": person_id},
+                ),
+            ]
+        )
+
     async def create_device_link(self, person_id: str) -> tuple[str, datetime]:
         """A short-lived ordinary invite for the same person; joining adds a device."""
         return await self.issue_invite(person_id, ttl=timedelta(minutes=DEVICE_LINK_TTL_MINUTES))
@@ -554,6 +588,14 @@ class AuthStore:
             "SET l.removed_at = $now, l.url_sealed = NULL",
             {"person": person_id, "now": self.now()},
         )
+
+    async def calendar_link_removed_at(self, person_id: str):
+        """When this person's calendar link was removed, or None."""
+        rows = await self.auth.read(
+            "MATCH (l:CalendarLink {person_id: $person}) RETURN l.removed_at AS removed_at",
+            {"person": person_id},
+        )
+        return rows[0]["removed_at"] if rows else None
 
     async def calendar_link_people(self) -> list[str]:
         rows = await self.auth.read(

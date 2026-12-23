@@ -1,6 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Check, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { box, placeLabels } from "./labels";
 import { chosenPlan, nameOf, paneEdges, people, planTitle, planVerdict, runDay, type GraphData, type PaneEdge, type RunDetail } from "./runModel";
 
 const W = 360;
@@ -27,32 +28,38 @@ export function HouseholdGraph({ graph, detail }: { graph: GraphData; detail: Ru
   const at = new Map(list.map((p, i) => [p.id, spots(list.length)[i]]));
   const lit = new Set(edges.filter((e) => e.state === "fixed").flatMap((e) => [e.from, e.to]));
   const label = "font-mono text-[10.5px]";
+  const drawn = edges.filter((e) => at.has(e.from) && at.has(e.to));
+  const words = drawn.map((e) => (e.state === "broken" ? `${e.label}, broken` : e.label));
+  // Circles and names are taken first; 6.6 is a generous width for one 12px letter.
+  const taken = list.flatMap((p) => {
+    const [x, y] = at.get(p.id)!;
+    return [box(x, y, 40, 40), box(x, y + 33, p.name.length * 6.6 + 4, 14)];
+  });
+  const places = placeLabels(drawn.map((e, i) => ({ from: at.get(e.from)!, to: at.get(e.to)!, text: words[i] })), taken, W, H, 10.5);
   return (
     <figure className="m-0 h-full">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" aria-hidden>
-        {edges.map((edge) => {
-          const a = at.get(edge.from);
-          const b = at.get(edge.to);
-          if (!a || !b) return null;
+        {drawn.map((edge) => {
+          const a = at.get(edge.from)!;
+          const b = at.get(edge.to)!;
           const fixed = edge.state === "fixed";
-          // Labels run along their edge (never upside down), so two edges from one person don't overprint.
-          let angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-          if (angle > 90) angle -= 180;
-          if (angle < -90) angle += 180;
-          const mx = (a[0] + b[0]) / 2;
-          const my = (a[1] + b[1]) / 2;
           return (
-            <g key={edge.key}>
-              <line
-                x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
-                stroke={fixed ? "var(--fix)" : edge.state === "broken" ? "var(--ink-2)" : edge.state === "planned" ? "var(--ink-2)" : "var(--line-strong)"}
-                strokeWidth={fixed ? 2.25 : edge.state === "broken" ? (edge.hop && edge.hop > 1 ? 2 : 1.5) : 1.25}
-                strokeDasharray={edge.state === "broken" ? "5 5" : undefined}
-              />
-              <text x={mx} y={my - 5} textAnchor="middle" transform={`rotate(${angle.toFixed(1)} ${mx} ${my})`} stroke="var(--window)" strokeWidth={4} paintOrder="stroke" className={cn(label, fixed ? "fill-fix-ink" : "fill-ink-3")}>
-                {edge.state === "broken" ? `${edge.label}, broken` : edge.label}
-              </text>
-            </g>
+            <line
+              key={edge.key}
+              x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}
+              stroke={fixed ? "var(--fix)" : edge.state === "broken" ? "var(--ink-2)" : edge.state === "planned" ? "var(--ink-2)" : "var(--line-strong)"}
+              strokeWidth={fixed ? 2.25 : edge.state === "broken" ? (edge.hop && edge.hop > 1 ? 2 : 1.5) : 1.25}
+              strokeDasharray={edge.state === "broken" ? "5 5" : undefined}
+            />
+          );
+        })}
+        {/* Words come after every line, so a crossing line never strikes one through. */}
+        {drawn.map((edge, i) => {
+          const spot = places[i];
+          return spot && (
+            <text key={edge.key} x={spot.x} y={spot.y} textAnchor="middle" dominantBaseline="central" transform={`rotate(${spot.angle.toFixed(1)} ${spot.x} ${spot.y})`} stroke="var(--window)" strokeWidth={3} paintOrder="stroke" className={cn(label, edge.state === "fixed" ? "fill-fix-ink" : "fill-ink-3")}>
+              {words[i]}
+            </text>
           );
         })}
         {list.map((p) => {

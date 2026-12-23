@@ -61,8 +61,10 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
   // Only an answer can fail to save, so only a face that still asks for one shows it.
   const failed = Boolean(ctx.failed) && (action.kind === "decide" || action.kind === "answerFor");
   if (failed) status = "Couldn’t save your answer. Check your connection and try again.";
+  const noPart = !card.mine && !card.can_approve && !card.my_decision && !card.decide_for.length && !card.approvals.some((approval) => approval.person_id === viewerId);
+  const off = noPart && (face === "cancelled" || face === "outdated" || face === "superseded");
   return {
-    face, title: card.title, status, action, ended,
+    face, title: off ? "This plan is off" : card.title, status, action, ended,
     summary: ended ? null : lines.length ? `${lines.join(". ")}.` : card.summary,
     busy: Boolean(ctx.pending), alert: failed,
     // Only while another way is still being looked for.

@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import api, { type Api } from "./api";
 import { SignOutAsk } from "./Access";
+import { AlertsRow } from "./AlertsRow";
+import { ReachNote } from "./ReachNote";
 import { Face, LaptopShell, Section } from "./LaptopShell";
 import { SettingsSkeleton } from "./OnboardingState";
 import { prefetch } from "./screenCache";
@@ -98,8 +100,14 @@ export function SettingsDesktop({ client = api }: { client?: Api }) {
               </div>
             )}
             {group.title === "Signed in" && view.uncopied["device-link"] && <p className="mt-2 select-all break-all px-4 text-caption text-ink-2">{view.uncopied["device-link"]}</p>}
+            {group.title === "Signed in" && <ReachNote className="px-4" />}
           </Section>
         ))}
+        {data && (
+          <Section title="This computer" about="Alerts are set for each device on its own.">
+            <AlertsRow client={client} />
+          </Section>
+        )}
         {data && (
           <div className="border-t border-line pt-6">
             <Button

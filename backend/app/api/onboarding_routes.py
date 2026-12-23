@@ -24,6 +24,7 @@ from ..config import (
     STATUS_WINDOW_S,
 )
 from ..onboarding import OnboardingError
+from ..push import BadSubscription
 from ..ratelimit import client_key
 from ..sandbox import SandboxError
 from .deps import current_member, deny_in_sandbox, get_state, main_state
@@ -78,6 +79,22 @@ class PersonPatch(Body):
     # Admin only. A person id names who decides for this person when they have not joined;
     # the empty string removes the proxy.
     proxy_id: str | None = Field(default=None, max_length=64)
+    # Admin only: make an adult with their own phone an admin, or stop.
+    admin: bool | None = None
+
+
+class PushKeys(Body):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=64)
+
+
+class PushBody(Body):
+    endpoint: str = Field(min_length=1, max_length=2048)
+    keys: PushKeys
+
+
+class PushEndpoint(Body):
+    endpoint: str = Field(min_length=1, max_length=2048)
 
 
 class PlaceBody(Body):
@@ -209,10 +226,54 @@ async def devices(request: Request):
 
 @router.delete("/me/devices/{device_id}", status_code=204)
 async def revoke_device(device_id: str, request: Request):
+    state = get_state(request)
     try:
-        await get_state(request).auth.revoke_device(request.state.member.person_id, device_id)
+        await state.auth.revoke_device(request.state.member.person_id, device_id)
     except UnknownDevice as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+    state.notifier.end(request.state.member.person_id)
+    return Response(status_code=204)
+
+
+def _push(request: Request):
+    deny_in_sandbox(request)
+    return get_state(request).notifier.push
+
+
+@router.get("/me/push")
+async def push_status(request: Request):
+    push = _push(request)
+    devices = await push.devices(request.state.member.person_id)
+    return {"public_key": push.public_key, "devices": devices}
+
+
+@router.put("/me/push", status_code=204)
+async def push_subscribe(body: PushBody, request: Request):
+    push = _push(request)
+    token_id = await get_state(request).auth.token_id(request.state.token)
+    try:
+        await push.subscribe(request.state.member.person_id, token_id, body.model_dump())
+    except BadSubscription as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return Response(status_code=204)
+
+
+@router.delete("/me/push", status_code=204)
+async def push_unsubscribe(body: PushEndpoint, request: Request):
+    await _push(request).unsubscribe(request.state.member.person_id, body.endpoint)
+    return Response(status_code=204)
+
+
+@router.delete("/household/people/{person_id}", status_code=204)
+async def remove_person(person_id: str, request: Request):
+    from .routes import _plan_decision_lock, _running
+
+    if not request.state.member.admin:
+        raise HTTPException(status_code=403, detail="admin required")
+    state = get_state(request)
+    async with _plan_decision_lock(request):
+        await state.onboarding.remove_person(request.state.member, person_id, busy=_running(state))
+        state.notifier.end(person_id)
     return Response(status_code=204)
 
 

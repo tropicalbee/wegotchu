@@ -8,6 +8,8 @@ import { navigate, returnTo } from "./navigation";
 import { clock, dayLabel } from "./runModel";
 import { useCalendar, type ManualSpec } from "./useCalendar";
 import { OnboardingState, FieldError } from "./OnboardingState";
+import { FamilyTime } from "./familyTime";
+import { addDays } from "./useMyCalendar";
 
 // Design state: Sarah adding Sophie's school pickup by hand on her phone, one plan already added.
 
@@ -57,8 +59,18 @@ export function AddPlans({ client = api }: { client?: Api }) {
   const [repeat, setRepeat] = useState<ManualSpec["repeat"]>("none");
   const [place, setPlace] = useState("");
   const [dependent, setDependent] = useState("");
+  // "" is the household's today; "weekdays" means every one, so it takes no day.
+  const [picked, setPicked] = useState("");
+  const today = state.data?.day;
+  const day = (repeat !== "weekdays" && picked) || today;
+  const days = today ? Array.from({ length: 7 }, (_, n) => {
+    const id = addDays(today, n);
+    return { id, label: n ? `${new Date(`${id}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} ${Number(id.slice(8))}` : "Today" };
+  }) : [];
   const back = () => navigate(returnTo() ?? "/app/calendar");
-  const add = () => state.add({ title, start: `${state.data?.day}T${begin}`, end: `${state.data?.day}T${end}`, repeat, place_id: place || null, for_person_id: dependent || null, visibility: "shared" });
+  // An end before the start is the next morning.
+  const overnight = Boolean(begin && end && end < begin);
+  const add = () => state.add({ title, start: `${day}T${begin}`, end: `${overnight ? addDays(day!, 1) : day}T${end}`, repeat, place_id: place || null, for_person_id: dependent || null, visibility: "shared" }).then((added) => { if (added) setPicked(""); });
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
@@ -77,6 +89,7 @@ export function AddPlans({ client = api }: { client?: Api }) {
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">Add your plans</h1>
         <p className="mt-2 text-body text-ink-2">Only the ones others rely on: pickups, rides, appointments, work.</p>
+        <FamilyTime zone={state.data?.me.timezone} className="mt-2" />
 
         <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
         <ul className="mt-6 divide-y divide-line border-y border-line">
@@ -99,10 +112,17 @@ export function AddPlans({ client = api }: { client?: Api }) {
           <div className="mt-4">
             <Field id="plan-title" label="What" value={title} onChange={setTitle} />
           </div>
+          {repeat !== "weekdays" && <>
+            <p className="mt-4 text-caption text-ink-2">Day</p>
+            <Chips options={days} on={day ?? ""} onChange={setPicked} />
+            <p className="mt-2 text-caption text-ink-3">Up to a week ahead. For later plans, link your calendar.</p>
+          </>}
           <div className="mt-3 flex gap-3">
             <Field id="plan-start" label="From" value={begin} type="time" onChange={setBegin} />
             <Field id="plan-end" label="To" value={end} type="time" onChange={setEnd} />
           </div>
+
+          {overnight && <p className="mt-1.5 text-caption text-ink-3">Ends the next day</p>}
 
           <p className="mt-4 text-caption text-ink-2">Repeats</p>
           <Chips options={[{ id: "none", label: "Once" }, { id: "weekdays", label: "Weekdays" }, { id: "weekly", label: "Every week" }]} on={repeat} onChange={(value) => setRepeat(value as ManualSpec["repeat"])} />

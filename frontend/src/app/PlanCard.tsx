@@ -13,12 +13,14 @@ type Props = {
   cancel: (planId: string) => unknown;
   download: () => unknown;
   goTo?: (planId: string) => void;
+  /** The family's zone, said in Details when this device's clock differs. */
+  timezone?: string | null;
 };
 type Sheet = null | "details" | "decline" | "answerFor" | "cancel";
 type Proxy = { person_id: string; name: string };
 
 /** The card says what you do, one line of state and the one decision of that state. The rest is in Details. */
-export function PlanCard({ card, viewerId, wide, pending, downloading, failed, approve, decline, apply, cancel, download, goTo }: Props) {
+export function PlanCard({ card, viewerId, wide, pending, downloading, failed, approve, decline, apply, cancel, download, goTo, timezone }: Props) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [proxy, setProxy] = useState<Proxy | null>(null);
   const chevron = useRef<HTMLButtonElement>(null);
@@ -52,7 +54,7 @@ export function PlanCard({ card, viewerId, wide, pending, downloading, failed, a
     {action.kind === "answerFor" && <Button variant="outline" disabled={busy} onClick={() => openAnswerFor(action)} className={`mt-4 w-full ${OUTLINE}`}>Answer for {action.name}</Button>}
     {action.kind === "update" && <Button disabled={busy} onClick={() => void apply(id)} className="mt-4 h-control w-full rounded-full text-body">{busy ? "Updating..." : "Update calendars"}</Button>}
     {action.kind === "next" && goTo && <Button onClick={() => goTo(action.plan_id)} className="mt-4 h-control w-full rounded-full text-body">See the next plan</Button>}
-    {sheet === "details" && <DetailsSheet card={card} viewerId={viewerId} face={view} busy={busy} downloading={Boolean(downloading)} onClose={() => show(null)} approve={() => act(() => approve(id))} decline={() => show("decline")} cancel={() => show("cancel")} answerFor={openAnswerFor} download={download} goTo={goTo} />}
+    {sheet === "details" && <DetailsSheet timezone={timezone} card={card} viewerId={viewerId} face={view} busy={busy} downloading={Boolean(downloading)} onClose={() => show(null)} approve={() => act(() => approve(id))} decline={() => show("decline")} cancel={() => show("cancel")} answerFor={openAnswerFor} download={download} goTo={goTo} />}
     {sheet === "decline" && <DeclineSheet onClose={() => show(null)} send={(reason) => act(() => decline(id, { reason }))} />}
     {sheet === "answerFor" && proxy && <AnswerForSheet name={proxy.name} onClose={() => show(null)} yes={() => act(() => approve(id, proxy.person_id))} no={() => act(() => decline(id, { personId: proxy.person_id }))} />}
     {sheet === "cancel" && <CancelSheet onClose={() => show(null)} confirm={() => act(() => cancel(id))} />}

@@ -1,17 +1,27 @@
 """Household setup, people, places and sealed personal notes."""
 
 import asyncio
+import logging
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from cryptography.fernet import Fernet
+
 from .auth.tokens import Unauthenticated, utc_now
-from .config import GUEST_TTL_HOURS
+from .config import BUSY_FIX, GUEST_TTL_HOURS
+from .graph.tombstone import tombstone_statements
+from .graph.vault import SealError
 
 # Without a saved timezone the household clock stays on the seed day, so the demo never closes.
 SEED_NOW = datetime(2026, 12, 15, 6, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+
+
+log = logging.getLogger(__name__)
+
+LAST_ADMIN = "A family needs one admin. Make someone else an admin first."
 
 
 class OnboardingError(ValueError):
@@ -38,6 +48,8 @@ class Onboarding:
         self.data_dir = Path(data_dir)
         self.now = now
         self.demo_guests = False
+        self.google = None
+        self.imports_dir = None
         self._timezone = None
         self._lock = asyncio.Lock()
 
@@ -109,7 +121,8 @@ class Onboarding:
         return rows[0]
 
     async def _unique_person_id(self, name):
-        used = {p["id"] for p in await self._people()}
+        former = await self.household.read("MATCH (p:FormerPerson) RETURN p.id AS id")
+        used = {p["id"] for p in [*await self._people(), *former]}
         base = slug(name)
         candidate, n = base, 2
         while (
@@ -224,6 +237,9 @@ class Onboarding:
         await self.person_for_edit(member, person_id)
         patch = dict(patch)
         proxy_id = patch.pop("proxy_id", None)
+        admin = patch.pop("admin", None)
+        if admin is not None:
+            await self._check_admin_change(member, person_id, admin)
         if set(patch) - {"name", "role", "can_drive"}:
             raise OnboardingError(422, "person properties are fixed at creation")
         if proxy_id is not None:
@@ -232,6 +248,8 @@ class Onboarding:
             if proxy_id:
                 await self._check_proxy(person_id, proxy_id)
         statements = []
+        if admin is not None:
+            patch["admin"] = admin
         if patch:
             statements.append(
                 (
@@ -256,6 +274,191 @@ class Onboarding:
         if statements:
             await self.household.transaction(statements)
         return await self._person(person_id)
+
+    async def _check_admin_change(self, member, person_id, admin):
+        if not member.admin:
+            raise OnboardingError(403, "admin required")
+        person = await self._person(person_id)
+        if admin and (person["is_dependent"] or not person["has_agent"] or person["guest"]):
+            raise OnboardingError(422, "only an adult with their own phone can be an admin")
+        if not admin:
+            await self._keep_an_admin(person_id)
+
+    async def _keep_an_admin(self, leaving_id):
+        admins = {p["id"] for p in await self._people() if p["admin"]}
+        if admins == {leaving_id}:
+            raise OnboardingError(409, LAST_ADMIN)
+
+    async def remove_person(self, member, person_id, *, busy=False):
+        """Household first, key last; `finish_removals` completes one that stopped between."""
+        if not member.admin:
+            raise OnboardingError(403, "admin required")
+        async with self._lock:
+            await self._person(person_id)
+            if busy:
+                raise OnboardingError(409, BUSY_FIX)
+            if person_id == member.person_id:
+                raise OnboardingError(409, "You can't remove yourself. Ask another admin.")
+            await self._keep_an_admin(person_id)
+            await self._retire_person(person_id)
+            await self._finish_removal(person_id)
+
+    async def _retire_person(self, person_id):
+        living = {p["id"] for p in await self._people()} - {person_id}
+        rows = await self.household.read(
+            "MATCH (c:Commitment) "
+            "WHERE c.owner_id = $id OR coalesce(c.calendar_owner, c.owner_id) = $id "
+            "OPTIONAL MATCH (c)-[r:REQUIRES]->(:Person {id: $id}) "
+            "RETURN c.id AS id, c.owner_id AS holder, "
+            "coalesce(c.calendar_owner, c.owner_id) AS source_of, "
+            "c.title_sealed AS sealed, r.capability AS capability",
+            {"id": person_id},
+        )
+        # Only what is theirs and held by them goes. An event they took over returns to the
+        # calendar it came from; one of theirs that someone else holds stays with that person.
+        mine, back, kept, needs = set(), {}, {}, []
+        for row in rows:
+            cid = row["id"]
+            if row["holder"] == person_id and row["source_of"] in living:
+                back[cid] = row
+                if row["capability"]:
+                    needs.append(
+                        {"id": cid, "to": row["source_of"], "capability": row["capability"]}
+                    )
+            elif row["holder"] in living:
+                kept[cid] = row
+            else:
+                mine.add(cid)
+        # Titles sealed with the leaving key are sealed again before that key is destroyed.
+        reseal = []
+        for new_holder, held in (("source_of", back), ("holder", kept)):
+            for cid, row in held.items():
+                to = row[new_holder]
+                if row["sealed"] and self.keys.has_key(to) and self.keys.has_key(person_id):
+                    try:
+                        title = self.keys.unseal(person_id, row["sealed"])
+                    except SealError:  # already under the other person's key
+                        continue
+                    reseal.append({"id": cid, "sealed": self.keys.seal(to, title)})
+        # Other people's commitments that an open plan could have built on this person.
+        touched = set(back) | set(kept)
+        for query, params in (
+            (
+                (
+                    "MATCH (c:Commitment)-[:ATTENDS|REQUIRES|FOR]-(:Person {id: $id}) "
+                    "RETURN c.id AS id"
+                ),
+                {"id": person_id},
+            ),
+            (
+                (
+                    "MATCH (c:Commitment)-[:DEPENDS_ON]-(:Commitment {owner_id: $id}) "
+                    "RETURN c.id AS id"
+                ),
+                {"id": person_id},
+            ),
+            (
+                (
+                    "MATCH (p:Plan)-[:HAS_CHANGE]->(ch:Change) WHERE coalesce(p.applied, false) = false "
+                    "AND (ch.from_value CONTAINS $quoted OR ch.to_value CONTAINS $quoted) "
+                    "RETURN ch.commitment_id AS id"
+                ),
+                {"quoted": f'"{person_id}"'},
+            ),
+        ):
+            touched |= {row["id"] for row in await self.household.read(query, params)}
+        now = self.now()
+        await self.household.transaction(
+            [
+                (
+                    (
+                        "UNWIND $ids AS id MATCH (c:Commitment {id: id}) "
+                        "SET c.version = coalesce(c.version, 0) + 1"
+                    ),
+                    {"ids": sorted(touched - mine)},
+                ),
+                *tombstone_statements(sorted(mine), now),
+                (
+                    (
+                        "UNWIND $rows AS row "
+                        "MATCH (c:Commitment {id: row.id}), (p:Person {id: row.to}) "
+                        "SET c.owner_id = row.to MERGE (p)-[:ATTENDS]->(c)"
+                    ),
+                    {"rows": [{"id": k, "to": v["source_of"]} for k, v in back.items()]},
+                ),
+                (
+                    (
+                        "UNWIND $rows AS row "
+                        "MATCH (c:Commitment {id: row.id}), (p:Person {id: row.to}) "
+                        "CREATE (c)-[:REQUIRES {capability: row.capability}]->(p)"
+                    ),
+                    {"rows": needs},
+                ),
+                (
+                    (
+                        "UNWIND $rows AS row MATCH (c:Commitment {id: row.id}) "
+                        "SET c.source = 'manual', c.calendar_owner = row.holder, c.repeat = NULL"
+                    ),
+                    {"rows": [{"id": k, "holder": v["holder"]} for k, v in kept.items()]},
+                ),
+                (
+                    (
+                        "UNWIND $rows AS row MATCH (c:Commitment {id: row.id}) "
+                        "SET c.title_sealed = row.sealed"
+                    ),
+                    {"rows": reseal},
+                ),
+                (
+                    (
+                        "MATCH (:Person {id: $id})-[r:ATTENDS|REQUIRES|FOR|CARES_FOR|DECIDES_FOR]-() "
+                        "DELETE r"
+                    ),
+                    {"id": person_id},
+                ),
+                (
+                    (
+                        "MATCH (p:Person {id: $id}) REMOVE p:Person SET p:FormerPerson, "
+                        "p.removed_at = datetime($now), p.admin = false, p.cleanup_pending = true"
+                    ),
+                    {"id": person_id, "now": now.isoformat()},
+                ),
+            ]
+        )
+        await self.household.flush()
+
+    async def finish_removals(self):
+        rows = await self.household.read(
+            "MATCH (p:FormerPerson {cleanup_pending: true}) RETURN p.id AS id"
+        )
+        for row in rows:
+            try:
+                await self._finish_removal(row["id"])
+            except Exception as err:  # noqa: BLE001 - tried again on the next start
+                log.error("finishing a removal failed (%s)", type(err).__name__)
+
+    async def _finish_removal(self, person_id):
+        if self.google is not None and self.google.configured:
+            await self.google.disconnect(person_id)  # needs the key, so before it goes
+        await self.auth.end_person(person_id)
+        await self.auth.auth.flush()
+        store = self.registry.stores.pop(person_id, None)
+        if store is not None:
+            try:
+                await store.flush()
+            finally:
+                await store.close()
+        if self.imports_dir is not None and self.imports_dir.is_dir():
+            saved = re.compile(re.escape(person_id) + r"-\d{8}T\d+\.ics")
+            for path in self.imports_dir.iterdir():
+                if saved.fullmatch(path.name):
+                    path.unlink()
+        if self.keys.has_key(person_id):
+            # Overwriting destroys the old key; a file stays so a demo reset can rebuild the store.
+            (self.keys.key_dir / f"{person_id}.key").write_bytes(Fernet.generate_key())
+        await self.household.write(
+            "MATCH (p:FormerPerson {id: $id}) SET p.cleanup_pending = false", {"id": person_id}
+        )
+        await self.household.flush()
 
     async def _check_proxy(self, person_id, proxy_id):
         """A proxy is a joined adult (live token, agent, not a guest) other than the person."""
@@ -561,6 +764,7 @@ class Onboarding:
                     "has_agent": person["has_agent"],
                     "is_dependent": person["is_dependent"],
                     "joined": person["joined"],
+                    "admin": bool(person["admin"]),
                     "has_calendar": any(c["source"] in ("ics", "manual") for c in owned),
                     "builder_confirmed": confirmed if person["has_agent"] else None,
                 }

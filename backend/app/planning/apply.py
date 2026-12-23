@@ -536,11 +536,21 @@ def _change_statements(
 ) -> list[tuple[str, dict]]:
     """Cypher for one change; same semantics as the sandbox."""
     kind, cid = item["kind"], item["commitment_id"]
+    # What the person's own calendar last said, so a later sync does not undo this change.
+    remember = (
+        (
+            "MATCH (c:Commitment {id: $id}) "
+            "SET c.calendar_owner = coalesce(c.calendar_owner, c.owner_id), "
+            "c.src_start = coalesce(c.src_start, c.start), c.src_end = coalesce(c.src_end, c.end)"
+        ),
+        {"id": cid},
+    )
     if kind == "drop":
-        return tombstone_statements([cid], now, plan_id)
+        return [remember, *tombstone_statements([cid], now, plan_id)]
     if kind == "reassign":
         target = item["to_person_id"]
         statements = [
+            remember,
             ("MATCH (:Person)-[r:ATTENDS]->(c:Commitment {id: $id}) DELETE r", {"id": cid}),
             ("MATCH (c:Commitment {id: $id})-[r:REQUIRES]->(:Person) DELETE r", {"id": cid}),
             (
@@ -571,7 +581,7 @@ def _change_statements(
         params["new_end"] = str(item["new_end"])
     if not sets:
         return []
-    return [(f"MATCH (c:Commitment {{id: $id}}) SET {', '.join(sets)}", params)]
+    return [remember, (f"MATCH (c:Commitment {{id: $id}}) SET {', '.join(sets)}", params)]
 
 
 def _describe(item: dict, titles: dict[str, str], names: dict[str, str]) -> dict[str, str]:

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RecoveryCode } from "./Access";
 import api, { type Api } from "./api";
-import { isSignedIn, LinkTrouble, signedInLine, SignOutEverywhere } from "./Household";
+import { isSignedIn, LinkTrouble, ManagePerson, RemoveAsk, signedInLine, SignOutEverywhere } from "./Household";
+import { ReachNote } from "./ReachNote";
 import { LaptopShell, Section } from "./LaptopShell";
 import { navigate } from "./navigation";
 import { noTravelTimes, placeCount } from "./onboarding";
@@ -55,7 +56,7 @@ function Row({ icon: Icon, label, hint, value, action, onClick }: { icon: typeof
 
 type View = ReturnType<typeof useHousehold>;
 
-function PersonActions({ person, view, onEdit, onClose }: { person: Member; view: View; onEdit: () => void; onClose: () => void }) {
+function PersonActions({ person, view, onEdit, onRemove, onClose }: { person: Member; view: View; onEdit: () => void; onRemove: () => void; onClose: () => void }) {
   return (
     <>
       <header className="flex items-center gap-3">
@@ -78,15 +79,17 @@ function PersonActions({ person, view, onEdit, onClose }: { person: Member; view
           } />
         )}
       </ul>
+      {person.has_agent && !isSignedIn(person) && <ReachNote />}
       {person.has_agent && isSignedIn(person) && <p className="mt-3 text-caption text-ink-2">{signedInLine(person.name)}</p>}
       <LinkTrouble person={person} state={view} />
       <SignOutEverywhere person={person} state={view} onDone={onClose} />
+      <ManagePerson person={person} state={view} onRemove={onRemove} />
     </>
   );
 }
 
 /** One person at the right edge, like For you: not modal, no dimming, another row switches it. */
-function PersonPanel({ person, view, onEdit, onClose }: { person: Member; view: View; onEdit: () => void; onClose: () => void }) {
+function PersonPanel({ person, view, onEdit, onRemove, onClose }: { person: Member; view: View; onEdit: () => void; onRemove: () => void; onClose: () => void }) {
   // Switching rows keeps the dialog open, so it is told to take focus; the first opening does it by itself.
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => { content.current?.querySelector("button")?.focus(); }, [person.id]);
@@ -101,7 +104,7 @@ function PersonPanel({ person, view, onEdit, onClose }: { person: Member; view: 
           onCloseAutoFocus={(event) => { event.preventDefault(); if (document.activeElement === document.body) rowOf(person.id)?.focus(); }}
           className="fixed top-12 right-0 bottom-0 z-10 flex w-[24.5rem] flex-col overflow-y-auto border-l border-line bg-paper px-5 pt-4 pb-5"
         >
-          <PersonActions key={person.id} person={person} view={view} onEdit={onEdit} onClose={onClose} />
+          <PersonActions key={person.id} person={person} view={view} onEdit={onEdit} onRemove={onRemove} onClose={onClose} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -114,6 +117,7 @@ export function HouseholdDesktop({ client = api }: { client?: Api }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Member | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Member | null>(null);
   const data = view.data;
   const people = data?.people ?? [];
   const person = people.find((p) => p.id === openId);
@@ -192,7 +196,8 @@ export function HouseholdDesktop({ client = api }: { client?: Api }) {
           </>
         )}
       </div>
-      {person && <PersonPanel person={person} view={view} onClose={() => setOpenId(null)} onEdit={() => edit(person)} />}
+      {person && <PersonPanel person={person} view={view} onClose={() => setOpenId(null)} onEdit={() => edit(person)} onRemove={() => { view.clearErrors(); setOpenId(null); setRemoving(person); }} />}
+      {removing && <RemoveAsk person={removing} state={view} onClose={() => setRemoving(null)} />}
       {(editing || adding) && <AddPerson initial={editing ?? undefined} onClose={() => { setEditing(null); setAdding(false); }} adults={people.filter((p) => !p.is_dependent).map((p) => ({ id: p.id, name: p.name }))} onSave={(spec) => view.save(editing, spec)} pending={view.pending.save} error={view.errors.save} />}
     </LaptopShell>
   );

@@ -133,4 +133,4 @@ If a guard fails, nothing is written and the response is that the household chan
 - One household per server, and one writer per store, so the backend runs as a single process.
 - Cascade depth and plan search are bounded by the coordinator's steps (`COORDINATOR_MAX_STEPS` is 12) and the call caps. A hard scenario can end with no valid plan.
 - With a live model, negotiation quality varies by model and from run to run.
-- Approvals and notifications are in-app only (`GET /me/inbox`, `GET /me/events`). No texts or emails are sent.
+- Approvals and notifications are in the app (`GET /me/inbox`, `GET /me/events`). Members can also turn on Web Push alerts for each device, with fixed words and no plan details. No texts or emails are sent.

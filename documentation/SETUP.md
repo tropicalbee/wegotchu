@@ -97,6 +97,45 @@ The app speaks plain http. On a home network, bearer tokens and invite codes cro
 
 Signed-in devices stay signed in for 90 days after their last use, and never longer than 365 days from the day they joined. After that the member signs in again with a device link or, for an admin, the recovery code.
 
+### When the family lives apart
+
+One computer runs wegotchu and everyone opens the same address. The address the server prints works only on the home Wi-Fi, so relatives in other places need one of the ways below. The computer has to stay on: while it is off, nobody can open the app. All three ways give an https address, which phones also need for alerts.
+
+These steps follow the providers' own docs (read in December 2026). We have not run them against wegotchu yet.
+
+**Tailscale, a private network for the family.** Nothing is open to the internet. Everyone installs the Tailscale app and signs in with their own account.
+
+1. Install Tailscale on the computer that runs wegotchu and on each phone. In the admin console, [invite each person](https://tailscale.com/docs/features/sharing/how-to/invite-any-user). The free Personal plan covers [6 users](https://tailscale.com/docs/account/manage-plans/free-plans-discounts.md).
+2. On the console's DNS page, turn on MagicDNS and then [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates). The computer's name then appears in a public certificate log, so don't put your family name in it.
+3. On that computer, run [`tailscale serve --bg 8000`](https://tailscale.com/docs/reference/tailscale-cli/serve). It prints an address that ends in `.ts.net`.
+4. In `.env`, set `BIND_HOST=127.0.0.1`, `TRUST_PROXY=true`, `TRUST_PROXY_HOPS=1`, and set `PUBLIC_BASE_URL` and `PUBLIC_APP_URL` to the `https://....ts.net` address. Restart wegotchu and send new invite links.
+
+**Cloudflare Tunnel, a public address without opening the router.** You need [a domain on Cloudflare](https://developers.cloudflare.com/tunnel/get-started/). Create a tunnel, point its public hostname at `http://localhost:8000`, and use the same `.env` lines with your own address. Anyone can reach the sign-in page, so keep the app updated and send invite links only to the person they are for.
+
+**A rented server (AWS, or any small VPS).** It keeps running through power cuts at home. Install Docker, copy the project there, and point a domain at the server. Then:
+
+1. Keep port 8000 off the internet. Create `docker-compose.override.yml` next to `docker-compose.yml`:
+
+   ```yaml
+   services:
+     wegotchu:
+       ports: !override
+         - "127.0.0.1:8000:8000"
+   ```
+
+2. Put [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) in front. It gets the certificate itself. The whole `Caddyfile`:
+
+   ```
+   family.example.com {
+       reverse_proxy localhost:8000
+   }
+   ```
+
+3. In `.env`, set `TRUST_PROXY=true`, `TRUST_PROXY_HOPS=1`, and set `PUBLIC_BASE_URL` and `PUBLIC_APP_URL` to `https://family.example.com`. Run `docker compose up -d --build`.
+4. In the provider's firewall, open only ports 80 and 443, plus your own way in, such as SSH.
+
+A household has one time zone, the one chosen when the family was set up. Relatives in another time zone see plans in the family's time.
+
 ### Opening the app from a phone
 
 The server can serve the built app itself, so a phone needs only one address. Run `npm run build` in `frontend` without `VITE_API_URL`, then start `tasks.py serve`. When a build exists, the server prints `wegotchu on your network: http://<address>:8000/app`. Open that address on a phone on the same Wi-Fi. Give the computer a fixed address in the router (a DHCP reservation) so the link keeps working. Setup links, calendar feeds and the Google redirect follow the address the phone used. An explicit `PUBLIC_BASE_URL`, `PUBLIC_APP_URL` or `FRONTEND_URL` always wins, so set `PUBLIC_BASE_URL` to the https address when a TLS proxy fronts the app. If your `.env` came from an older `.env.example`, delete its `PUBLIC_BASE_URL`, `FRONTEND_URL` and `PUBLIC_APP_URL` lines unless you are behind a proxy, or the links keep pointing at localhost. Plain http means bearer tokens cross the LAN unencrypted; see "HTTPS for a home server" above. `tasks.py demo` and `tasks.py dev` listen on this computer only; add `HOST=0.0.0.0` to let the LAN in. For `demo` that also opens guest admission to the LAN, so use it only on a network you trust.
@@ -204,7 +243,8 @@ With a live model the wording and order of messages vary between runs.
 - Calendar link: `PUT /me/calendar-link` takes an HTTPS `.ics` link without sign-in details. It syncs every 60 minutes, or on demand with `POST /me/calendar-link/sync`.
 - Calendar feed: `POST /me/calendar-feed` returns a private feed URL, a `webcal://` URL and a Google Calendar subscribe link. The feed is served at `/calendar/<token>.ics`. Revoke it with `DELETE /me/calendar-feed`.
 - Google sync (optional): set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` in `.env`. Google must be able to reach `PUBLIC_BASE_URL`, so localhost works only if your OAuth client allows it. The flow starts at `/google/connect`.
-- Manual plans: `POST /me/commitments`.
+- Manual plans: `POST /me/commitments`, up to a week ahead. Weekly and weekday plans keep repeating.
+- An approved plan stays when a calendar syncs again. If the event itself is moved in the outside calendar, the new time wins. Google calendars are not changed by the sync, so the event keeps its old time there; use the feed or the export to see the result.
 
 To start a real household instead of the seed, set `START_EMPTY=true`. The backend prints a one-time setup link for the first admin. If that admin loses access, stop the server and run `tasks.py recovery-code`. To invite someone from the command line: `tasks.py invite PERSON=<id>`. A real household also needs a live provider (Groq and Gemini have free tiers): with `START_EMPTY=true` and `LLM_PROVIDER=mock` the server prints a notice at start and the family setup screen shows it.
 
@@ -225,6 +265,27 @@ cd frontend && npm run typecheck
 ```
 
 The backend tests cover the store actors, cascade, sandbox rules, scoring, privacy, apply and an end-to-end mock run. Test stores are built under `.scratch/`, not in [`relate-data/`](../relate-data/).
+
+## Backup, restore and upgrades
+
+Stop the server first, then run (on Windows, use `backend\.venv\Scripts\python.exe`):
+
+```bash
+backend/.venv/bin/python tasks.py backup
+backend/.venv/bin/python tasks.py restore FROM=backups/<file>.zip DIR=relate-data-restored
+```
+
+`backup` writes one zip with the stores, the keys and the uploaded calendars to `backups/`, which git ignores. Anyone who has this file can read the private notes, so keep it somewhere safe. `restore` only writes into a new or empty folder. To use the restored data, set `DATA_DIR` to that folder and start the server. With Docker, use the copy commands in "Run with Docker".
+
+Make a backup before you update wegotchu. On start, a newer version upgrades the stored data by itself. An older version refuses to open data that a newer one has already upgraded.
+
+## Alerts on phones
+
+A member can turn on "Alerts when wegotchu is closed" in Settings, for each device. Alerts need an https address (see "When the family lives apart"). On an iPhone, add wegotchu to the home screen first and turn alerts on from there. An alert travels through the push service of Apple, Google, Mozilla or Microsoft. It carries one of three fixed sentences, such as "Someone could use a hand", and never a name, a plan or a time.
+
+## Removing a person
+
+An admin can remove someone from the family page. They are signed out, their own plans leave the calendar, and their private notes can never be read again. This cannot be undone. A pickup they had taken over goes back to the person it came from. Their name stays in "Who covered". A backup made earlier still holds their notes.
 
 ## Resetting household data
 

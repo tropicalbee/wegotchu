@@ -7,9 +7,11 @@ import { Persona } from "../landing/Persona";
 import api, { type Api } from "./api";
 import { threadVersion, useRunPane } from "./Desktop";
 import { GraphPane } from "./GraphPane";
+import { box, placeLabels } from "./labels";
 import { LaptopShell } from "./LaptopShell";
 import { go } from "./navigation";
 import { PlanCard } from "./PlanCard";
+import { PlanNotes } from "./PlanNotes";
 import { breakLines, careOf, chosenPlan, clock, commitments, nameOf, people, type GraphData, type RunDetail } from "./runModel";
 import { nothingToAsk, type Card, type RunItem, type ThreadItem } from "./threadModel";
 import { peek, register, store } from "./screenCache";
@@ -132,21 +134,25 @@ function Repair({ repair, fixed, large }: { repair: NonNullable<Fix["repair"]>; 
     );
   };
   const label = "fill-ink-3 font-mono text-[8.5px]";
+  const [broken, edge] = placeLabels(
+    [{ from: [39, 26], to: [151, 52], text: "broken" }, { from: [39, 84], to: [151, 58], text: repair.edge }],
+    [box(...pos.from, 28, 28), box(...pos.to, 28, 28), box(...pos.dep, 28, 28), box(164, 81, repair.forWhom.length * 5.4 + 4, 12)],
+    190, 110, 8.5,
+  );
+  const words = (spot: typeof edge) => spot && { x: spot.x, y: spot.y, textAnchor: "middle" as const, dominantBaseline: "central" as const, transform: `rotate(${spot.angle.toFixed(1)} ${spot.x} ${spot.y})` };
   return (
     <svg
       viewBox="0 0 190 110"
       className={cn("shrink-0", large ? "w-[14rem]" : "w-[10.5rem]")}
       role="img"
-      aria-label={`${repair.from} could no longer do it; ${repair.to} ${fixed ? "covered" : "is asked to cover"} for ${repair.forWhom}`}
+      aria-label={`${repair.from} could no longer do it; ${repair.to} ${fixed ? "covered" : "is asked to cover"} for ${repair.forWhom}${large && !edge ? `: ${repair.edge}` : ""}`}
     >
       <line x1={39} y1={26} x2={151} y2={52} stroke="var(--ink-3)" strokeWidth={1.25} strokeDasharray="4 4" />
       <line x1={39} y1={84} x2={151} y2={58} stroke={fixed ? "var(--fix)" : "var(--ink-2)"} strokeWidth={fixed ? 2 : 1.5} />
       {large && (
         <>
-          <text x={92} y={30} textAnchor="middle" className={label} transform="rotate(13 92 30)">broken</text>
-          <text x={92} y={88} textAnchor="middle" className={cn(label, fixed && "fill-fix-ink")} transform="rotate(-13 92 88)">
-            {repair.edge}
-          </text>
+          {broken && <text {...words(broken)} className={label}>broken</text>}
+          {edge && <text {...words(edge)} className={cn(label, fixed && "fill-fix-ink")}>{repair.edge}</text>}
         </>
       )}
       {node("from", repair.from, false)}
@@ -368,7 +374,8 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
 
             {card ? (
               <div className="mt-2">
-                <PlanCard card={card} viewerId={thread.member?.person_id ?? ""} wide pending={thread.pending[card.plan_id]} downloading={thread.pending.download} failed={thread.failed[card.plan_id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} />
+                <PlanCard timezone={thread.member?.timezone} card={card} viewerId={thread.member?.person_id ?? ""} wide pending={thread.pending[card.plan_id]} downloading={thread.pending.download} failed={thread.failed[card.plan_id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} />
+                <PlanNotes client={thread.client} leftOut={thread.leftOut === card.plan_id} nudge={thread.nudge === card.plan_id} />
               </div>
             ) : (
               chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-body text-ink-3">{thread.state.items.some((item) => item.kind === "run" && item.run_id === runId && nothingToAsk(item)) ? fix?.title : "No plan worked for everyone. Ask someone directly, or change the plan by hand."}</p>

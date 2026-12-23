@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -336,6 +336,36 @@ def serve() -> None:
     uvicorn.run(create_app(settings), **serve_kwargs(settings))
 
 
+async def save_or_restore(target: str, options: dict) -> None:
+    from backend.app.config import Settings
+    from backend.app.datadir import resolve_storage
+    from backend.app.tools import backup
+
+    def path(value: str) -> Path:
+        return ROOT / value  # an absolute value stays itself
+
+    if target == "restore":
+        if "FROM" not in options or "DIR" not in options:
+            raise ValueError("restore requires FROM=<zip> DIR=<new folder>")
+        await backup.restore(path(options["FROM"]), path(options["DIR"]))
+        print(f"Restored into {path(options['DIR'])}. Every store opens.")
+        return
+    settings = Settings()
+    storage = resolve_storage(settings, ROOT)
+    data_dir, imports = storage.data_dir, storage.imports_dir
+    if "DIR" in options:
+        data_dir = path(options["DIR"])
+        imports = data_dir / "imports"
+    out = path(options["OUT"]) if "OUT" in options else None
+    if out is None:
+        out = ROOT / "backups" / f"wegotchu-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    keys = settings.resolved_keys_dir(data_dir)
+    await backup.backup(data_dir, path(str(keys)), imports, out)
+    print(
+        f"Backup written to {out}. It holds the family's keys: keep it somewhere safe."
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -357,6 +387,8 @@ def main() -> None:
             "demo-data",
             "invite",
             "demo",
+            "backup",
+            "restore",
         ),
     )
     parser.add_argument("--out", type=Path)
@@ -375,6 +407,7 @@ def main() -> None:
             "EMPTY",
             "LIVE",
             "HOST",
+            "FROM",
         ):
             parser.error(f"unknown option: {option}")
         options[key] = value
@@ -408,6 +441,13 @@ def main() -> None:
             directory = Path(options.get("DIR", str(default_data_dir(Settings()))))
             asyncio.run(invite(person, directory))
         except Exception as exc:  # noqa: BLE001
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
+        return
+    if target in ("backup", "restore"):
+        try:
+            asyncio.run(save_or_restore(target, options))
+        except Exception as exc:  # noqa: BLE001 - CLI reports a safe storage error
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from None
         return

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 from ..planning.models import CommitmentChange, DisruptionMatch
 from ..planning.provenance import reported_by
+from .dayword import DAYS_AHEAD, event_day
 
 if TYPE_CHECKING:
     from ..embed.embedder import Embedder
@@ -95,6 +96,13 @@ class NoMatch(ValueError):
     """No matching commitment on the requested day."""
 
 
+TOO_FAR = "I can only plan the next 7 days. Tell me again closer to the day."
+
+
+class TooFar(NoMatch):
+    """The message names a day that cannot be planned yet."""
+
+
 def clean_text(text: str) -> str:
     """Drop links and control characters; a link names no commitment and should not reach the LLM."""
     text = LINK.sub(" ", text)
@@ -128,7 +136,50 @@ def _datetime(value: datetime | str) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
-async def check_hash_match(household, embedder, text, *, day, reporter=None):
+def _plan_terms(text: str) -> set[str]:
+    joined = re.sub(
+        r"\bpick(?:s|ed|ing)?[\s-]+up\b", "pickup", clean_text(text), flags=re.IGNORECASE
+    )
+    return _terms(joined)
+
+
+async def fix_day(household, text: str, *, today: date, reporter: str | None = None) -> date:
+    """The day a message is about.
+
+    A day word gives that day (``TooFar`` outside the next 7). Without one: today, unless no
+    plan of today shares a title word with the message and a later day's plan does. The plans
+    looked at are the named person's, else the reporter's, else everyone's.
+    """
+    event = event_day(clean_text(text), today)
+    if event.too_far:
+        raise TooFar(TOO_FAR)
+    if event.day:
+        return event.day
+    people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    words = _plan_terms(text) - _terms(" ".join(p["name"] for p in people))
+    named = {
+        p["id"]
+        for p in people
+        if re.search(r"(?<!\w)" + re.escape(p["name"]) + r"(?!\w)", text, re.IGNORECASE)
+    }
+    rows = await household.read(DAY_TITLES, {"owner": None})
+    reporter = reporter or reported_by.get()
+    if named:
+        linked = {r["id"] for r in await household.read(PLAN_PEOPLE) if r["person"] in named}
+        rows = [r for r in rows if r["owner_id"] in named or r["id"] in linked]
+    elif reporter:
+        rows = [r for r in rows if r["owner_id"] == reporter]
+    days = {
+        _datetime(r["start"]).date()
+        for r in rows
+        if r["visibility"] != "busy_only" and not r["title_sealed"] and words & _terms(r["title"])
+    }
+    if today in days:
+        return today
+    return min((d for d in days if 0 < (d - today).days <= DAYS_AHEAD), default=today)
+
+
+async def check_hash_match(household, embedder, text, *, day, reporter=None, now=None):
     """Reject an ungrounded hash match before a run is started."""
     if embedder.semantic:
         return
@@ -151,17 +202,17 @@ async def check_hash_match(household, embedder, text, *, day, reporter=None):
     candidates = [r for r in rows if _datetime(r["start"]).date() == day]
     if candidates and not any(terms & _terms(r["title"]) for r in candidates):
         asker = reporter or reported_by.get() or owner
-        raise NoMatch(await which_plan_question(household, asker, day=day, text=text))
+        raise NoMatch(await which_plan_question(household, asker, day=day, text=text, now=now))
 
 
-async def visible_plans(household, day: date) -> list[dict]:
-    """The household day's plans that may be named: busy-only and sealed titles stay out."""
+async def visible_plans(household, day: date, *, days: int = 1) -> list[dict]:
+    """The plans of ``days`` days that may be named: busy-only and sealed titles stay out."""
     rows = await household.read(DAY_TITLES, {"owner": None})
     return sorted(
         (
             r
             for r in rows
-            if _datetime(r["start"]).date() == day
+            if day <= _datetime(r["start"]).date() < day + timedelta(days=days)
             and r["visibility"] != "busy_only"
             and not r["title_sealed"]
         ),
@@ -169,16 +220,19 @@ async def visible_plans(household, day: date) -> list[dict]:
     )
 
 
-async def plan_choices(household, asker: str, *, day: date, text: str = "") -> list[dict]:
-    """At most five plans a message may be about, as ``{"id", "title"}``.
+async def plan_choices(
+    household, asker: str, *, day: date, text: str = "", now: datetime | None = None
+) -> list[dict]:
+    """At most five plans of ``day`` a message may be about, as ``{"id", "title", "when"}``.
+
+    ``when`` is set when the plan is not on ``now``'s day.
 
     First those sharing a title word with it, then the asker's own, then plans for or
     attended by a person it names.
     """
-    joined = re.sub(
-        r"\bpick(?:s|ed|ing)?[\s-]+up\b", "pickup", clean_text(text), flags=re.IGNORECASE
-    )
-    words = _terms(joined)
+    from ..thread import day_time
+
+    words = _plan_terms(text)
     people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     named = {p["id"] for p in people if _terms(p["name"]) & words}
     linked = {r["id"] for r in await household.read(PLAN_PEOPLE) if r["person"] in named}
@@ -192,12 +246,26 @@ async def plan_choices(household, asker: str, *, day: date, text: str = "") -> l
 
     ranked = [(rank(r), r) for r in await visible_plans(household, day)]
     ranked = sorted((pair for pair in ranked if pair[0] is not None), key=lambda pair: pair[0])
-    return [{"id": r["id"], "title": r["title"]} for _, r in ranked[:5]]
+    return [
+        {
+            "id": r["id"],
+            "title": r["title"],
+            "when": day_time(_datetime(r["start"]), now)
+            if now and _datetime(r["start"]).date() != now.date()
+            else None,
+        }
+        for _, r in ranked[:5]
+    ]
 
 
-async def which_plan_question(household, asker: str, *, day: date, text: str = "") -> str:
+async def which_plan_question(
+    household, asker: str, *, day: date, text: str = "", now: datetime | None = None
+) -> str:
     """The question that names the plans ``plan_choices`` offers."""
-    titles = [c["title"] for c in await plan_choices(household, asker, day=day, text=text)]
+    titles = [
+        f"{c['title']}, {c['when']}" if c["when"] else c["title"]
+        for c in await plan_choices(household, asker, day=day, text=text, now=now)
+    ]
     return "Which plan changed: " + ", ".join(titles) + "?" if titles else "Which plan changed?"
 
 

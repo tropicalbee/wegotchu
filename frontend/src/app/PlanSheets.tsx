@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "./Sheet";
+import { FamilyTime } from "./familyTime";
 import type { CardFace } from "./planFace";
 import type { Card } from "./threadModel";
 
@@ -55,13 +56,14 @@ const answerOf = (decision: string | null) => decision === "approve" ? "Yes" : d
 type DetailsProps = {
   card: Card; viewerId: string; face: CardFace; busy: boolean; downloading: boolean; onClose: () => void;
   approve: () => void; decline: () => void; cancel: () => void; answerFor: (person: { person_id: string; name: string }) => void;
-  download: () => unknown; goTo?: (planId: string) => void;
+  download: () => unknown; goTo?: (planId: string) => void; timezone?: string | null;
 };
-export function DetailsSheet({ card, viewerId, face, busy, downloading, onClose, approve, decline, cancel, answerFor, download, goTo }: DetailsProps) {
+export function DetailsSheet({ card, viewerId, face, busy, downloading, onClose, approve, decline, cancel, answerFor, download, goTo, timezone }: DetailsProps) {
   const by = card.closes_text;
   const waitingOn = new Map(card.decide_for.map((person) => [person.person_id, person]));
-  return <Sheet title={card.title} onClose={onClose}>
-    <SheetTop title={card.title} onClose={onClose} />
+  return <Sheet title={face.title} onClose={onClose}>
+    <SheetTop title={face.title} onClose={onClose} />
+    <FamilyTime zone={timezone} />
     {card.steps.length > 0 && <Group label="What happens">
       {card.steps.map((step, index) => <Row key={`${step.time}:${index}`} left={<><span className="num mr-3 text-ink-3">{step.time}</span>{step.text}</>} />)}
     </Group>}

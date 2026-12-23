@@ -261,7 +261,7 @@ To start a real family instead of the made-up one, set `START_EMPTY=true` in `.e
 
 ## More documentation
 
-- [documentation/SETUP.md](documentation/SETUP.md): requirements, install, settings, calendars, tests, starting over, fixing problems.
+- [documentation/SETUP.md](documentation/SETUP.md): requirements, install, settings, families who live in different places, phone alerts, backups, calendars, tests, fixing problems.
 - [documentation/ARCHITECTURE.md](documentation/ARCHITECTURE.md): how the parts fit together, for developers.
 - [documentation/RELATE.md](documentation/RELATE.md): the stored graph, the queries, and how to inspect it.
 
@@ -275,7 +275,7 @@ Be aware of what this does not cover:
 - Before a helper's reply is shared, a check compares it with that person's private notes and swaps the wording for a neutral sentence if it repeats them. It catches copied words, not a reworded version of the same fact.
 - It has not been independently security audited, and it is not end-to-end encrypted.
 
-What it can't do yet: by default the helper that runs the negotiation repairs one broken requirement per run, so a disruption that breaks several unrelated things at once may end with no valid plan; at apply time it re-checks only the plans the fix touches, so a calendar change made elsewhere between planning and approval is not caught; it handles one family per server; it reads calendars a week at a time; approvals happen in the app and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
+What it can't do yet: by default the helper that runs the negotiation repairs one broken requirement per run, so a disruption that breaks several unrelated things at once may end with no valid plan; at apply time it re-checks only the plans the fix touches, so a calendar change made elsewhere between planning and approval is not caught; it handles one family per server; it reads calendars a week at a time; approvals happen in the app, with optional phone alerts, and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
 
 ## Tools and AI disclosure
 

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import api, { ApiError, type Api } from "./api";
 import { onMemberEvents } from "./events";
+import { canOfferAlerts } from "./push";
 import { peek, register, store } from "./screenCache";
 import { message } from "./useOnboarding";
-import { initialThreadState, threadReducer, type Card, type LocalItem, type StepLine, type ThreadItem } from "./threadModel";
+import { initialThreadState, threadReducer, type Card, type Choice, type LocalItem, type StepLine, type ThreadItem } from "./threadModel";
 
-type Member = { person_id: string; name: string; admin?: boolean };
+type Member = { person_id: string; name: string; admin?: boolean; timezone?: string | null };
 type Page = { items: ThreadItem[]; next_before: string | null };
 type RunDetail = { messages?: { id: string; from_agent: string; kind: string; public_text: string }[]; plans?: { applied: boolean; rejected_for: string | null; rejected_person: string | null }[] };
 type Ledger = { person_id: string; name: string; covered: number; total: number }[];
-type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string; choices?: { id: string; title: string }[] };
+type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string; choices?: Choice[] };
 // randomUUID is missing on plain http.
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 // A run keeps the words without the name, as the server's without_name does.
@@ -214,18 +215,30 @@ export function useThread(client: Api = api) {
     await refresh().finally(() => setWaiting(null));
   }), [action, chat, refresh]);
 
+  // The plan whose decline reason was not passed on, and the one card that offers alerts.
+  const [leftOut, setLeftOut] = useState("");
+  const [nudge, setNudge] = useState("");
+  const offerNudge = (planId: string, viewer: string) => {
+    try {
+      if (window.localStorage.getItem(`wegotchu.nudged:${viewer}`) || !canOfferAlerts(viewer)) return;
+      window.localStorage.setItem(`wegotchu.nudged:${viewer}`, "1");
+      setNudge(planId);
+    } catch { /* Without storage it could not be offered just once, so it is not offered. */ }
+  };
   const decide = useCallback((planId: string, decision: "approve" | "decline", opts?: { personId?: string; reason?: string }) => action(planId, async () => {
     const viewer = me.current?.person_id;
     const personId = opts?.personId ?? viewer;
     const reason = decision === "decline" ? opts?.reason?.trim() : undefined;
     try {
-      await client.post(`/plans/${encodeURIComponent(planId)}/approve`, { person_id: personId, decision, ...(reason ? { reason } : {}) });
+      const reply = await client.post<{ reason_left_out?: boolean } | undefined>(`/plans/${encodeURIComponent(planId)}/approve`, { person_id: personId, decision, ...(reason ? { reason } : {}) });
+      if (reply?.reason_left_out) setLeftOut(planId);
     } catch (reason) {
       // Only a failed save is "couldn’t save your answer"; a failed refresh or apply is not.
       if (mounted.current && !(reason instanceof ApiError && reason.status === 409)) setFailed((current) => ({ ...current, [planId]: true }));
       throw reason;
     }
     dispatch({ type: "decided", planId, decision, personId, own: personId === viewer });
+    if (decision === "approve" && viewer && personId === viewer) offerNudge(planId, viewer);
     await refresh();
   }, true), [action, client, refresh]);
 
@@ -246,5 +259,5 @@ export function useThread(client: Api = api) {
   }), [action, client, loadDetails]);
   const retry = useCallback(() => action("retry", refresh), [action, refresh]);
   const download = useCallback(() => action("download", async () => { if (me.current) await client.download(`/export/${encodeURIComponent(me.current.person_id)}.ics`); }), [action, client]);
-  return { client, offer, choose, conflict, waiting, findFix, dismissOffer: () => setOffer(null), state, member, people: crew, pending, failed, error, settled, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
+  return { client, leftOut, nudge, offer, choose, conflict, waiting, findFix, dismissOffer: () => setOffer(null), state, member, people: crew, pending, failed, error, settled, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
 }

@@ -177,8 +177,8 @@ export function createApi(options: ApiOptions = {}) {
     return response.status === 204 ? undefined as T : response.json() as Promise<T>;
   }
 
-  async function remove<T>(path: string): Promise<T> {
-    const response = await request(path, { method: "DELETE" });
+  async function remove<T>(path: string, body?: unknown): Promise<T> {
+    const response = await request(path, body === undefined ? { method: "DELETE" } : { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return response.status === 204 ? undefined as T : response.json() as Promise<T>;
   }
 

@@ -6,7 +6,8 @@ import random
 import re
 import unicodedata
 from dataclasses import asdict
-from datetime import UTC, datetime, time, timedelta
+from dataclasses import replace as dataclass_replace
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -52,6 +53,28 @@ def _datetime(value):
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
+def _copy_edges(commitment_id, owner, edges) -> list[tuple[str, dict]]:
+    """FOR and REQUIRES from an earlier occurrence; a duty someone covered once goes back."""
+    statements = []
+    for edge in edges:
+        person = edge["person"]
+        if edge["kind"] == "REQUIRES" and person == edge["holder"]:
+            person = owner
+        relation = "FOR" if edge["kind"] == "FOR" else "REQUIRES {capability: $capability}"
+        statements.append(
+            (
+                (
+                    "MATCH (c:Commitment {id: $id}), (p:Person {id: $person}) "
+                    f"MERGE (c)-[:{relation}]->(p)"
+                ),
+                {"id": commitment_id, "person": person, "capability": edge["capability"]}
+                if edge["kind"] == "REQUIRES"
+                else {"id": commitment_id, "person": person},
+            )
+        )
+    return statements
+
+
 class CalendarSources:
     def __init__(
         self,
@@ -87,6 +110,85 @@ class CalendarSources:
         if self.running():
             raise SourceError(409, BUSY_FIX)
 
+    async def _series_edges(self, new: list[dict]) -> list[tuple[str, dict]]:
+        """Edges for new occurrences ({id, uid, day, owner}), copied from the series before them.
+
+        Run the statements after the occurrences are created, in the same transaction.
+        """
+        if not new:
+            return []
+        zone = self.onboarding.household_zone()
+
+        def day_of(row):
+            return _datetime(row["start"]).astimezone(zone).date()
+
+        columns = (
+            "RETURN c.id AS id, c.uid AS uid, c.owner_id AS holder, "
+            "coalesce(c.calendar_owner, c.owner_id) AS owner, coalesce(c.src_start, c.start) AS start"
+        )
+        uids = sorted({item["uid"] for item in new})
+        earlier = await self.household.read(
+            f"MATCH (c:Commitment) WHERE c.uid IN $uids {columns}", {"uids": uids}
+        )
+        # Series that waited on an earlier occurrence of these ones.
+        waiting = await self.household.read(
+            "MATCH (d:Commitment)-[:DEPENDS_ON]->(c:Commitment) WHERE c.uid IN $uids "
+            "RETURN c.uid AS uid, coalesce(c.calendar_owner, c.owner_id) AS owner, d.uid AS dependent",
+            {"uids": uids},
+        )
+        previous = {}
+        for item in new:
+            rows = [
+                row
+                for row in earlier
+                if row["uid"] == item["uid"]
+                and row["owner"] == item["owner"]
+                and day_of(row) < item["day"]
+            ]
+            if rows:
+                previous[item["id"]] = max(rows, key=lambda row: _datetime(row["start"]))
+        edges = await self.household.read(
+            "MATCH (c:Commitment)-[r:FOR|REQUIRES|DEPENDS_ON]->(t) WHERE c.id IN $ids "
+            "RETURN c.id AS id, type(r) AS kind, r.capability AS capability, "
+            "CASE WHEN type(r) = 'DEPENDS_ON' THEN t.uid ELSE t.id END AS person",
+            {"ids": sorted({row["id"] for row in previous.values()})},
+        )
+        targets = {row["dependent"] for row in waiting} | {
+            edge["person"] for edge in edges if edge["kind"] == "DEPENDS_ON"
+        }
+        same_day = await self.household.read(
+            f"MATCH (c:Commitment) WHERE c.uid IN $uids {columns}",
+            {"uids": sorted(targets, key=str)},
+        )
+        by_day = {(row["uid"], day_of(row)): row["id"] for row in same_day}
+        by_day.update({(item["uid"], item["day"]): item["id"] for item in new})
+        statements, links = [], set()
+        for item in new:
+            old = previous.get(item["id"])
+            mine = [e for e in edges if old and e["id"] == old["id"]]
+            statements += _copy_edges(
+                item["id"],
+                item["owner"],
+                [{**e, "holder": old["holder"]} for e in mine if e["kind"] != "DEPENDS_ON"],
+            )
+            for edge in mine:
+                if edge["kind"] == "DEPENDS_ON" and (edge["person"], item["day"]) in by_day:
+                    links.add((item["id"], by_day[edge["person"], item["day"]]))
+            # The other side may have synced first, when this day's occurrence did not exist yet.
+            for row in waiting:
+                if (row["uid"], row["owner"]) == (item["uid"], item["owner"]):
+                    dependent = by_day.get((row["dependent"], item["day"]))
+                    if dependent:
+                        links.add((dependent, item["id"]))
+        statements += [
+            (
+                "MATCH (a:Commitment {id: $a}), (b:Commitment {id: $b}) MERGE (a)-[:DEPENDS_ON]->(b)",
+                {"a": a, "b": b},
+            )
+            for a, b in sorted(links)
+        ]
+        return statements
+
     async def ingest(self, person_id, data: bytes, *, replace: bool, keep_copy: bool) -> dict:
         if replace:
             self._idle()
@@ -98,6 +200,7 @@ class CalendarSources:
             calendar = Calendar.from_ical(data)
             if calendar.name != "VCALENDAR":
                 raise ValueError
+            all_day: list = []
             records = await asyncio.to_thread(
                 expand_calendar,
                 data,
@@ -106,6 +209,7 @@ class CalendarSources:
                 days=7,
                 default_tz=self.onboarding.household_zone(),
                 skip_all_day=True,
+                all_day=all_day,
             )
         except TooManyRepeats:
             raise SourceError(422, TOO_MANY_REPEATS) from None
@@ -121,20 +225,59 @@ class CalendarSources:
             )
             if not known:
                 raise SourceError(404, "unknown person")
-            saved = await self.household.read(
-                "MATCH (c:Commitment {owner_id: $id, source: 'ics'}) WHERE c.uid IN $uids "
-                "RETURN c.id AS id, c.uid AS uid, c.start AS start, c.visibility AS visibility",
-                {"id": person_id, "uids": sorted({record.uid for record in records})},
+            # An invitation in two calendars has one UID: the second person gets their own copy.
+            uids = sorted(
+                {record.uid for record in records}
+                | {f"{record.uid}#{person_id}" for record in records}
             )
-            records = occurrence_ids(records, {row["id"]: _datetime(row["start"]) for row in saved})
+            series = await self.household.read(
+                "MATCH (c) WHERE (c:Commitment OR c:RemovedCommitment) AND c.uid IN $uids "
+                "RETURN c.id AS id, c.uid AS uid, c.source AS source, c.visibility AS visibility, "
+                "coalesce(c.calendar_owner, c.owner_id) AS owner, c.version AS version, "
+                "c:RemovedCommitment AS removed, c.removed_by_plan AS plan, "
+                "coalesce(c.src_start, c.start) AS start, coalesce(c.src_end, c.end) AS end",
+                {"uids": uids},
+            )
+            # Kept from a removed member: a calendar UID held as 'manual'. Their own
+            # calendar gets a copy, and the kept one gives way where it starts the same.
+            kept = [
+                row
+                for row in series
+                if row["owner"] == person_id
+                and row["source"] == "manual"
+                and not row["uid"].startswith("manual-")
+            ]
+            kept_uids = {row["uid"] for row in kept}
+            mine = {row["uid"] for row in series if row["owner"] == person_id} - kept_uids
+            others = {row["uid"] for row in series if row["owner"] != person_id} | kept_uids
+            renamed = []
+            for record in records:
+                own = f"{record.uid}#{person_id}"
+                if own in mine or (record.uid in others and record.uid not in mine):
+                    record = dataclass_replace(
+                        record, uid=own, id=own + record.id.removeprefix(record.uid)
+                    )
+                renamed.append(record)
+            saved = [row for row in series if row["owner"] == person_id and row["source"] == "ics"]
+            records = occurrence_ids(renamed, {row["id"]: _datetime(row["start"]) for row in saved})
+            dropped = {row["id"]: row for row in saved if row["removed"] and row["plan"]}
+            starts = {(record.uid, record.start) for record in records}
+            doubles = [
+                row["id"]
+                for row in kept
+                if not row["removed"]
+                and (f"{row['uid']}#{person_id}", _datetime(row["start"])) in starts
+            ]
             existing = await self.household.read(
                 "MATCH (c:Commitment) WHERE c.id IN $ids "
                 "OPTIONAL MATCH (c)-[:AT]->(l:Location) "
                 "RETURN c.id AS id, c.owner_id AS owner_id, c.source AS source, c.visibility AS visibility, "
+                "coalesce(c.calendar_owner, c.owner_id) AS calendar_owner, "
+                "coalesce(c.src_start, c.start) AS src_start, coalesce(c.src_end, c.end) AS src_end, "
                 "c.title AS title, c.title_sealed AS title_sealed, c.start AS start, c.end AS end, l.id AS location_id",
                 {"ids": [record.id for record in records]},
             )
-            if any(row["owner_id"] != person_id for row in existing):
+            if any(row["calendar_owner"] != person_id for row in existing):
                 raise SourceError(422, "calendar ids belong to another person")
             if any(row["source"] != "ics" for row in existing):
                 raise SourceError(422, "calendar ids belong to another source")
@@ -156,6 +299,18 @@ class CalendarSources:
             previous = {row["id"]: row for row in existing}
             # A new occurrence of a series with a private one stays private too.
             private_uids = {row["uid"] for row in saved if row["visibility"] == "busy_only"}
+            private_uids |= {
+                f"{row['uid']}#{person_id}" for row in kept if row["visibility"] == "busy_only"
+            }
+            # Dropped by an applied plan: stays dropped while the calendar says the same times.
+            records = [
+                record
+                for record in records
+                if record.id in previous
+                or record.id not in dropped
+                or (_datetime(dropped[record.id]["start"]), _datetime(dropped[record.id]["end"]))
+                != (record.start, record.end)
+            ]
             busy = {
                 record.id
                 for record in records
@@ -182,24 +337,40 @@ class CalendarSources:
                     if record.location_name:
                         unknown_locations.append(record.location_name)
                 row["location_id"] = location_ids[key]
-                unchanged = old and (
-                    reveal(self.keys, person_id, old, person_id) == record.title
-                    and _datetime(old["start"]) == record.start
-                    and _datetime(old["end"]) == record.end
-                    and old["location_id"] == row["location_id"]
+                same_times = old and (
+                    _datetime(old["src_start"]) == record.start
+                    and _datetime(old["src_end"]) == record.end
                 )
-                if unchanged:
+                if same_times and (
+                    self._title(person_id, old) == record.title
+                    and old["location_id"] == row["location_id"]
+                ):
                     continue
+                # Outside times unchanged: a plan's times stay. The holder always stays.
+                start, end = (
+                    (_datetime(old["start"]), _datetime(old["end"]))
+                    if same_times
+                    else (record.start, record.end)
+                )
                 row.update(
-                    start=record.start.isoformat(), end=record.end.isoformat(), embedding=vector
+                    start=start.isoformat(),
+                    end=end.isoformat(),
+                    src_start=record.start.isoformat(),
+                    src_end=record.end.isoformat(),
+                    calendar_owner=person_id,
+                    owner_id=old["owner_id"] if old else person_id,
+                    version=(dropped.get(record.id, {}).get("version") or 0) + 1,
+                    embedding=vector,
                 )
                 rows.append(row)
             start, end = self._window()
             removed = []
             if replace:
                 removed = await self.household.read(
-                    "MATCH (c:Commitment {owner_id: $person, source: 'ics'}) "
-                    "WHERE c.start >= datetime($start) AND c.start < datetime($end) "
+                    "MATCH (c:Commitment {source: 'ics'}) "
+                    "WHERE coalesce(c.calendar_owner, c.owner_id) = $person "
+                    "AND coalesce(c.src_start, c.start) >= datetime($start) "
+                    "AND coalesce(c.src_start, c.start) < datetime($end) "
                     "AND NOT c.id IN $ids RETURN c.id AS id",
                     {
                         "person": person_id,
@@ -226,10 +397,12 @@ class CalendarSources:
                         (
                             (
                                 "UNWIND $rows AS row MERGE (c:Commitment {id: row.id}) "
-                                "ON CREATE SET c.version=1 ON MATCH SET c.version=coalesce(c.version, 0)+1 "
+                                "ON CREATE SET c.version=row.version ON MATCH SET c.version=coalesce(c.version, 0)+1 "
                                 "SET c.uid=row.uid, c.title=row.title, c.title_sealed=row.title_sealed, c.start=datetime(row.start), "
                                 "c.end=datetime(row.end), c.owner_id=row.owner_id, c.kind=row.kind, "
-                                "c.visibility=row.visibility, c.source='ics', c.emb=vector(row.embedding, 384, FLOAT32)"
+                                "c.visibility=row.visibility, c.source='ics', c.emb=vector(row.embedding, 384, FLOAT32), "
+                                "c.calendar_owner=row.calendar_owner, c.src_start=datetime(row.src_start), "
+                                "c.src_end=datetime(row.src_end)"
                             ),
                             {"rows": rows},
                         ),
@@ -254,10 +427,23 @@ class CalendarSources:
                         ),
                     ]
                 )
-            if removed:
-                statements.extend(
-                    tombstone_statements([row["id"] for row in removed], datetime.now(UTC))
+            zone = self.onboarding.household_zone()
+            statements.extend(
+                await self._series_edges(
+                    [
+                        {
+                            "id": row["id"],
+                            "uid": row["uid"],
+                            "owner": person_id,
+                            "day": _datetime(row["src_start"]).astimezone(zone).date(),
+                        }
+                        for row in rows
+                        if row["id"] not in previous
+                    ]
                 )
+            )
+            retired = [row["id"] for row in removed] + doubles
+            statements.extend(tombstone_statements(retired, datetime.now(UTC)))
             if statements:
                 await self.household.transaction(statements)
             return {
@@ -265,7 +451,120 @@ class CalendarSources:
                 "updated": sum(row["id"] in previous for row in rows),
                 "unknown_locations": unknown_locations,
                 "removed": len(removed),
+                "all_day": len(all_day),
             }
+
+    def _title(self, calendar_owner, row):
+        """The stored title, sealed under the calendar owner or, after a change, the holder."""
+        title = reveal(self.keys, calendar_owner, row, calendar_owner)
+        if title == "Busy" and row["owner_id"] != calendar_owner:  # sealed by the holder since
+            return reveal(self.keys, row["owner_id"], row, row["owner_id"])
+        return title
+
+    async def roll_forward(self) -> None:
+        """Fill the window as days pass: repeating manual plans and uploaded calendar files."""
+        if self.running():
+            return
+        async with self.lock:
+            if self.running():
+                return
+            await self._roll_manual()
+        linked = set(await self.auth.calendar_link_people())
+        for person in await self.household.read("MATCH (p:Person) RETURN p.id AS id"):
+            person_id = person["id"]
+            if person_id in linked or self.running():
+                continue
+            # Exact name, so one person id never picks up another's "<id>-..." files.
+            name = re.compile(re.escape(person_id) + r"-\d{8}T\d{12}\.ics")
+            files = sorted(p for p in self.imports_dir.glob("*.ics") if name.fullmatch(p.name))
+            # A file older than a removed link would bring back what the link had removed.
+            removed = await self.auth.calendar_link_removed_at(person_id)
+            if removed:
+                since = f"{person_id}-{_datetime(removed).astimezone(UTC):%Y%m%dT%H%M%S%f}.ics"
+                files = [path for path in files if path.name > since]
+            if not files:
+                continue
+            try:
+                data = await asyncio.to_thread(files[-1].read_bytes)
+                await self.ingest(person_id, data, replace=False, keep_copy=False)
+            except Exception:  # noqa: BLE001 - one bad file cannot stop the others.
+                log.warning("a saved calendar file could not be read again")
+
+    async def _roll_manual(self) -> None:
+        rows = await self.household.read(
+            "MATCH (c) WHERE (c:Commitment OR c:RemovedCommitment) AND c.source = 'manual' "
+            "AND c.repeat IS NOT NULL RETURN c.id AS id, c.uid AS uid, c.repeat AS repeat, "
+            "c.local_start AS local_start, c.local_end AS local_end, c.title AS title, "
+            "c.title_sealed AS title_sealed, c.visibility AS visibility, c.owner_id AS holder, "
+            "coalesce(c.calendar_owner, c.owner_id) AS owner, c:RemovedCommitment AS removed"
+        )
+        series: dict[str, list[dict]] = {}
+        for row in rows:
+            series.setdefault(row["uid"], []).append(row)
+        zone = self.onboarding.household_zone()
+        first, _ = self._window()
+        created = []
+        for uid, occurrences in series.items():
+            taken = {row["id"] for row in occurrences}
+            live = [row for row in occurrences if not row["removed"]]
+            if not live:
+                continue  # every occurrence was removed: the series is over
+            # Prefer one its owner still holds; a covered one carries the cover's edges.
+            template = max(live, key=lambda row: (row["holder"] == row["owner"], row["id"]))
+            days = [date.fromisoformat(row["id"].rpartition("|")[2]) for row in occurrences]
+            begin = time.fromisoformat(template["local_start"])
+            finish = time.fromisoformat(template["local_end"])
+            weekday = date.fromisoformat(template["id"].rpartition("|")[2]).weekday()
+            for offset in range(7):
+                day = first.date() + timedelta(days=offset)
+                wanted = (
+                    day.weekday() < 5
+                    if template["repeat"] == "weekdays"
+                    else day.weekday() == weekday
+                )
+                if day < min(days) or not wanted or f"{uid}|{day}" in taken:
+                    continue
+                end_day = day + timedelta(days=1) if finish <= begin else day
+                row = {
+                    **template,
+                    "id": f"{uid}|{day}",
+                    "template": template["id"],
+                    "start": datetime.combine(day, begin, zone).isoformat(),
+                    "end": datetime.combine(end_day, finish, zone).isoformat(),
+                    "day": day,
+                }
+                created.append(row)
+        if not created:
+            return
+        vectors = self.embedder.embed([row["title"] for row in created])
+        payload = [
+            {**{k: v for k, v in row.items() if k != "day"}, "embedding": vector}
+            for row, vector in zip(created, vectors, strict=True)
+        ]
+        statements = [
+            (
+                (
+                    "UNWIND $rows AS row CREATE (c:Commitment {id: row.id, uid: row.uid, title: row.title, "
+                    "title_sealed: row.title_sealed, start: datetime(row.start), end: datetime(row.end), "
+                    "owner_id: row.owner, visibility: row.visibility, source: 'manual', version: 1, kind: 'event', "
+                    "repeat: row.repeat, local_start: row.local_start, local_end: row.local_end}) "
+                    "SET c.emb=vector(row.embedding, 384, FLOAT32) WITH c, row "
+                    "MATCH (p:Person {id: row.owner}) CREATE (p)-[:ATTENDS]->(c)"
+                ),
+                {"rows": payload},
+            ),
+            (
+                (
+                    "UNWIND $rows AS row MATCH (:Commitment {id: row.template})-[:AT]->(l:Location), "
+                    "(c:Commitment {id: row.id}) CREATE (c)-[:AT]->(l)"
+                ),
+                {"rows": payload},
+            ),
+        ]
+        statements += await self._series_edges(
+            [{k: row[k] for k in ("id", "uid", "owner", "day")} for row in created]
+        )
+        await self.household.transaction(statements)
 
     def _limit(self, person_id):
         self.limiter.hit(
@@ -406,8 +705,10 @@ class CalendarSources:
                 if not dependents:
                     raise SourceError(422, "choose a dependent")
             counts = await self.household.read(
-                "MATCH (c:Commitment {owner_id: $person, source: 'manual'}) RETURN count(c) AS n",
-                {"person": person_id},
+                # Past occurrences pile up under a repeating plan, so they do not count.
+                "MATCH (c:Commitment {owner_id: $person, source: 'manual'}) "
+                "WHERE coalesce(c.start, datetime($start)) >= datetime($start) RETURN count(c) AS n",
+                {"person": person_id, "start": start.isoformat()},
             )
             if counts[0]["n"] + len(dates) > MAX_MANUAL_COMMITMENTS:
                 raise SourceError(409, "manual commitment limit reached")
@@ -426,8 +727,13 @@ class CalendarSources:
                         day, begin.time(), self.onboarding.household_zone()
                     ).isoformat(),
                     "end": datetime.combine(
-                        day, finish.time(), self.onboarding.household_zone()
+                        day + (finish.date() - begin.date()),
+                        finish.time(),
+                        self.onboarding.household_zone(),
                     ).isoformat(),
+                    "repeat": None if repeat == "none" else repeat,
+                    "local_start": f"{begin:%H:%M:%S}",
+                    "local_end": f"{finish:%H:%M:%S}",
                     "owner_id": person_id,
                     "visibility": visibility,
                     "embedding": vector,
@@ -439,7 +745,8 @@ class CalendarSources:
                     (
                         "UNWIND $rows AS row CREATE (c:Commitment {id: row.id, uid: row.uid, title: row.title, "
                         "title_sealed: row.title_sealed, start: datetime(row.start), end: datetime(row.end), "
-                        "owner_id: row.owner_id, visibility: row.visibility, source: 'manual', version: 1, kind: 'event'}) "
+                        "owner_id: row.owner_id, visibility: row.visibility, source: 'manual', version: 1, kind: 'event', "
+                        "repeat: row.repeat, local_start: row.local_start, local_end: row.local_end}) "
                         "SET c.emb=vector(row.embedding, 384, FLOAT32) WITH c, row "
                         "MATCH (p:Person {id: row.owner_id}) CREATE (p)-[:ATTENDS]->(c)"
                     ),
@@ -544,6 +851,7 @@ class CalendarSources:
                             "SET c.title = $title, c.title_sealed = $sealed, c.start = datetime($start), "
                             "c.end = datetime($end), c.visibility = $visibility, "
                             "c.emb = vector($embedding, 384, FLOAT32), "
+                            "c.local_start = $local_start, c.local_end = $local_end, "
                             "c.version = coalesce(c.version, 0) + 1"
                         ),
                         {
@@ -553,6 +861,8 @@ class CalendarSources:
                             "sealed": sealed,
                             "start": new_start,
                             "end": new_end,
+                            "local_start": f"{begin:%H:%M:%S}",
+                            "local_end": f"{finish:%H:%M:%S}",
                             "visibility": visibility,
                             "embedding": self.embedder.embed([shown])[0],
                         },
@@ -606,13 +916,11 @@ def _local_span(spec: dict) -> tuple[datetime, datetime]:
             begin.tzinfo is not None
             or finish.tzinfo is not None
             or finish <= begin
-            or finish.date() != begin.date()
+            or finish - begin > timedelta(days=1)
         ):
             raise ValueError
     except (KeyError, TypeError, ValueError):
-        raise SourceError(
-            422, "use local start and end times on the same day, with end after start"
-        ) from None
+        raise SourceError(422, "The end has to be after the start, within a day.") from None
     return begin, finish
 
 
@@ -623,10 +931,19 @@ async def calendar_sync_loop(
     interval_s=CALENDAR_SYNC_MINUTES * 60,
     jitter_s=CALENDAR_SYNC_JITTER_S,
 ):
+    await _roll(sources)
     while True:
         await sleep(interval_s + random.uniform(0, jitter_s))
+        await _roll(sources)
         try:
             await sources.sync_all()
         except Exception:  # noqa: BLE001 - the background loop survives arbitrary per-pass failures.
             # Cancellation derives from BaseException and propagates to shutdown.
             log.warning("calendar sync pass failed")
+
+
+async def _roll(sources):
+    try:
+        await sources.roll_forward()
+    except Exception:  # noqa: BLE001 - same rule as the sync pass.
+        log.warning("filling the calendar window failed")

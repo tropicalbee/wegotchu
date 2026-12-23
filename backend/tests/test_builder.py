@@ -209,8 +209,20 @@ def test_builder_import_and_privacy(tmp_path):
                 await use_member(app, client, "emma")
                 calendar = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:import-one\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\nSUMMARY:New event\r\nLOCATION:Home\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:import-two\r\nDTSTART:20261215T110000Z\r\nDTEND:20261215T120000Z\r\nSUMMARY:Another event\r\nLOCATION:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
                 for expected in (
-                    {"imported": 2, "updated": 0, "unknown_locations": [], "removed": 0},
-                    {"imported": 0, "updated": 0, "unknown_locations": [], "removed": 0},
+                    {
+                        "imported": 2,
+                        "updated": 0,
+                        "unknown_locations": [],
+                        "removed": 0,
+                        "all_day": 0,
+                    },
+                    {
+                        "imported": 0,
+                        "updated": 0,
+                        "unknown_locations": [],
+                        "removed": 0,
+                        "all_day": 0,
+                    },
                 ):
                     response = await client.post(
                         "/household/import-ics",

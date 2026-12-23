@@ -403,6 +403,7 @@ def test_link_replacement_preserves_privacy_edges_versions_and_other_sources(tmp
                 "updated": 1,
                 "removed": 1,
                 "unknown_locations": [],
+                "all_day": 0,
             }
             rows = await state.household.read(
                 "MATCH (c:Commitment {owner_id: 'sarah'}) RETURN c.id AS id, c.title AS title, c.title_sealed AS title_sealed, c.version AS version, c.source AS source"
@@ -451,7 +452,13 @@ def test_link_replacement_preserves_privacy_edges_versions_and_other_sources(tmp
             )
             # The upload repeats the feed already applied by the preceding sync.
             assert upload.status_code == 200 and upload.json()["updated"] == 0
-            assert set(upload.json()) == {"imported", "updated", "unknown_locations", "removed"}
+            assert set(upload.json()) == {
+                "imported",
+                "updated",
+                "unknown_locations",
+                "removed",
+                "all_day",
+            }
             after_upload = await state.household.read(
                 "MATCH (c:Commitment {id: $id}) RETURN c.version AS version",
                 {"id": f"steady@test|{day}"},

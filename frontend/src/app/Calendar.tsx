@@ -71,7 +71,7 @@ export function Calendar({ client = api }: { client?: Api }) {
   const origin = returnTo();
   const found = state.summary;
   const unknown = found?.unknown_locations.length ?? 0;
-  const result = found && <p role="status" className="mt-1.5 text-caption text-ink-3">{found.imported + found.updated + found.removed === 0 ? "Nothing new. These plans are already here." : <>Added {found.imported + found.updated} {found.imported + found.updated === 1 ? "plan" : "plans"}{unknown ? `. ${unknown} ${unknown === 1 ? "place" : "places"} we don’t know yet` : ""}</>}</p>;
+  const result = found && <p role="status" className="mt-1.5 text-caption text-ink-3">{found.imported + found.updated + found.removed === 0 ? "Nothing new. These plans are already here." : <>Added {found.imported + found.updated} {found.imported + found.updated === 1 ? "plan" : "plans"}{unknown ? `. ${unknown} ${unknown === 1 ? "place" : "places"} we don’t know yet` : ""}</>}{found.all_day ? `${found.imported + found.updated + found.removed === 0 ? " " : ". "}${found.all_day === 1 ? "1 all-day event was" : `${found.all_day} all-day events were`} left out.` : ""}</p>;
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">

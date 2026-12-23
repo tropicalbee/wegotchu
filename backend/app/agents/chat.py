@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 import relate
@@ -12,7 +12,8 @@ from ..graph.actor import LimitRequired, ReadOnlyViolation
 from ..graph.redact import strip_vectors
 from ..llm.client import load_prompt
 from ..planning.provenance import WHY_REJECTED_QUERY, why_not
-from .disruption import _terms, clean_text, has_clock_time
+from .dayword import event_day
+from .disruption import TOO_FAR, TooFar, _terms, clean_text, fix_day, has_clock_time
 
 DEMO_DAY = date(2026, 12, 15)
 REFUSAL = "I can't answer that one."
@@ -26,7 +27,9 @@ MY_DAY = re.compile(r"\bmy (?:day|schedule)\b")
 FAIR = re.compile(r"\bwho\s+(?:has\s+)?covered\s+(?:the\s+)?most\b|\bfair")
 # Without the name the whole message has to be the question, or it is a remark for the family.
 WHOLE_QUESTION = re.compile(
-    r"(?:(?:what(?:'?s| is)|show(?: me)?) my (?:day|schedule)(?: today)?"
+    r"(?:(?:what(?:'?s| is)|show(?: me)?) my (?:day|schedule)"
+    r"(?: (?:today|tonight|tomorrow|(?:on )?(?:this |next )?"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|on [0-9a-z ]{4,16}))?"
     r"|who (?:has )?covered (?:the )?most|is (?:this|it) fair"
     r"|why not \S+|why didn't \S+ (?:take|do|get)\b[^.!?]*)[?.!]*"
 )
@@ -159,7 +162,19 @@ def _public_rows(rows):
     return json.loads(json.dumps(rows[:50], default=str))
 
 
-async def answer_question(text, member, household, llm, embedder, *, day=DEMO_DAY) -> Answer:
+async def answer_question(
+    text, member, household, llm, embedder, *, day=DEMO_DAY, now=None
+) -> Answer:
+    """``day`` is the household's today; a question may name another of the next seven."""
+    from ..thread import day_time
+
+    def titled(row):
+        start = str(row["start"])
+        if start[:10] == day.isoformat():
+            return str(row["title"])
+        at = datetime.fromisoformat(start)
+        return f"{row['title']}, {day_time(at, datetime.combine(day, time.min, at.tzinfo))}"
+
     text = clean_text(text)  # the same text chat_route read
     lowered = _normal(text)
     why = WHY.search(lowered)
@@ -177,7 +192,7 @@ async def answer_question(text, member, household, llm, embedder, *, day=DEMO_DA
             "MATCH (r:Run {mode: 'graph'}) RETURN r.id AS id ORDER BY r.started_at DESC LIMIT 1"
         )
         if person and runs:
-            answer = await why_not(household, runs[0]["id"], person["id"])
+            answer = await why_not(household, runs[0]["id"], person["id"], now=now)
             return Answer(
                 text=answer.path_text,
                 cypher=WHY_REJECTED_QUERY,
@@ -187,13 +202,17 @@ async def answer_question(text, member, household, llm, embedder, *, day=DEMO_DA
         return Answer(text="There is no matching household decision yet.", found=False)
     if WHO.search(lowered):
         query_text = _one_word_pickup(text)
+        try:
+            asked = await fix_day(household, query_text, today=day)
+        except TooFar:
+            return Answer(text=TOO_FAR)
         # Search the same commitment vector index as disruption matching, then
         # traverse REQUIRES/FOR. A dependent's name is not an owner filter.
         hits = await household.read(
             WHO_QUERY, {"q": embedder.embed([query_text])[0]}, max_limit=50, timeout_ms=2000
         )
         terms = _terms(query_text)
-        candidates = [r for r in hits if str(r["start"])[:10] == day.isoformat()]
+        candidates = [r for r in hits if str(r["start"])[:10] == asked.isoformat()]
         candidates = [
             r for r in candidates if terms & _terms(r["title"] + " " + (r["dependent"] or ""))
         ]
@@ -207,20 +226,23 @@ async def answer_question(text, member, household, llm, embedder, *, day=DEMO_DA
         if candidates:
             hit = candidates[0]
             return Answer(
-                text=f"{hit['person']} is doing {hit['title']}.",
+                text=f"{hit['person']} is doing {titled(hit)}.",
                 cypher=WHO_QUERY,
                 rows=_public_rows([hit]),
             )
         return Answer(text="I couldn't find that commitment.", cypher=WHO_QUERY, found=False)
     if MY_DAY.search(lowered):
+        event = event_day(text, day)
+        if event.too_far:
+            return Answer(text=TOO_FAR)
         rows = await household.read(
             DAY_QUERY,
-            {"person": member.person_id, "day": day.isoformat()},
+            {"person": member.person_id, "day": (event.day or day).isoformat()},
             max_limit=50,
             timeout_ms=2000,
         )
         return Answer(
-            text="Your day: " + ("; ".join(str(r["title"]) for r in rows) or "no commitments."),
+            text="Your day: " + ("; ".join(titled(r) for r in rows) or "no commitments."),
             cypher=DAY_QUERY,
             rows=_public_rows(rows),
             found=bool(rows),

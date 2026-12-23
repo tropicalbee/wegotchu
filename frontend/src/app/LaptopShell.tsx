@@ -9,7 +9,7 @@ import { go, navigate } from "./navigation";
 import { invalidate, load, peek, prefetch, register } from "./screenCache";
 
 export type Member = { id: string; name: string; role: string | null; is_dependent: boolean };
-export type Family = { me: { person_id: string; name: string; admin: boolean; household_name?: string | null }; people: Member[] };
+export type Family = { me: { person_id: string; name: string; admin: boolean; household_name?: string | null; timezone?: string | null }; people: Member[] };
 type GraphNode = { data: { id: string; name?: string; role?: string | null; is_dependent?: boolean; type: string } };
 
 // Mounted shells re-read the family when someone edits it.

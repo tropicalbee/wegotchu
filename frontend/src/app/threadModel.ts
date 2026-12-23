@@ -33,11 +33,12 @@ export type StepLine = {
   text: string; name?: string; person_id?: string; message_id?: string;
   decision?: "accept" | "counter" | "reject";
 };
+export type Choice = { id: string; title: string; when?: string | null };
 export type LocalItem = {
   id: string; kind: "question" | "answer" | "other"; text: string; ts: string;
   cypher?: string; replyTo?: string;
   /** Plans to pick from, and the words to send again with the pick. */
-  choices?: { id: string; title: string }[]; ask?: string;
+  choices?: Choice[]; ask?: string;
 };
 export type State = {
   status: "loading" | "ready" | "error"; items: ThreadItem[];

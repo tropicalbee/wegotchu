@@ -174,7 +174,7 @@ async def test_6_which_plan_changed_offers_choices_and_takes_an_answer(app, clie
     reply = (await client.post("/chat", json={"text": text, "find_fix": True})).json()
     ids = [c["id"] for c in reply["choices"]]
     assert PICKUP in ids and len(ids) <= 5
-    assert all(set(c) == {"id", "title"} and c["title"] != "Busy" for c in reply["choices"])
+    assert all(set(c) == {"id", "title", "when"} and c["title"] != "Busy" for c in reply["choices"])
     hidden = await state.household.read(
         "MATCH (c:Commitment {owner_id: 'emma'}) RETURN c.id AS id LIMIT 1"
     )

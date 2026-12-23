@@ -38,6 +38,10 @@ def stamp(value):
     return instant(value).isoformat()
 
 
+# For names in history only; a former person is never offered or asked.
+ANY_PERSON = "WHERE p:Person OR p:FormerPerson"
+
+
 def _and(parts: list[str]) -> str:
     """ "A", "A and B", "A, B and C"."""
     head = ", ".join(parts[:-1])
@@ -80,7 +84,8 @@ async def _declined_summary(household, run_id, plans, now, busy):
         if view is None:
             continue
         names = await household.read(
-            "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": view.decliner_ids[0]}
+            f"MATCH (p {{id: $id}}) {ANY_PERSON} RETURN p.name AS name",
+            {"id": view.decliner_ids[0]},
         )
         name = names[0]["name"] if names else view.decliner_ids[0]
         if view.next_plan_id:
@@ -93,35 +98,47 @@ async def _declined_summary(household, run_id, plans, now, busy):
     return None
 
 
-async def _broken_title(household, run_id) -> str | None:
+def _dated(title: str, start, now) -> str:
+    """The title with its day, when that is not ``now``'s."""
+    if now is None or start is None:
+        return title
+    at = instant(start)
+    if at.date() == now.astimezone(at.tzinfo).date():
+        return title
+    return f"{title}, {day_time(at, now)}"
+
+
+async def _broken_title(household, run_id, now=None) -> str | None:
     """The first broken commitment's title, else the trigger's (as stored, so private stays Busy)."""
     broke = (
         "MATCH (:Run {id: $id})-[b:BROKE]->(c) WHERE c:Commitment OR c:RemovedCommitment "
-        "RETURN c.title AS title ORDER BY b.hop, c.id LIMIT 1"
+        "RETURN c.title AS title, c.start AS start ORDER BY b.hop, c.id LIMIT 1"
     )
     trigger = (
         "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
-        "WHERE c:Commitment OR c:RemovedCommitment RETURN c.title AS title LIMIT 1"
+        "WHERE c:Commitment OR c:RemovedCommitment "
+        "RETURN c.title AS title, c.start AS start LIMIT 1"
     )
     for query in (broke, trigger):
         rows = await household.read(query, {"id": run_id})
         if rows:
-            return rows[0]["title"]
+            return _dated(rows[0]["title"], rows[0]["start"], now)
     return None
 
 
-async def _clear_title(household, run_id) -> str | None:
+async def _clear_title(household, run_id, now=None) -> str | None:
     """The trigger's title when the run knows its trigger and found nothing broken."""
     rows = await household.read(
         "MATCH (r:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
         "WHERE c:Commitment OR c:RemovedCommitment "
         "OPTIONAL MATCH (r)-[b:BROKE]->() "
-        "RETURN c.title AS title, count(b) AS broken LIMIT 1",
+        "RETURN c.title AS title, c.start AS start, count(b) AS broken LIMIT 1",
         {"id": run_id},
     )
     if not rows or rows[0]["broken"]:
         return None
-    return "it" if rows[0]["title"] == "Busy" else rows[0]["title"]
+    title = "it" if rows[0]["title"] == "Busy" else rows[0]["title"]
+    return _dated(title, rows[0]["start"], now)
 
 
 async def _plan_summary(household, plans, title, now) -> str:
@@ -163,13 +180,13 @@ async def _run_item(household, row, now=None, busy=False, practice=False):
         elif (
             status == "done"
             and not eligible
-            and (good := await _clear_title(household, row["run_id"]))
+            and (good := await _clear_title(household, row["run_id"], now))
         ):
             summary, clear = CLEAR.format(title=good), True
         elif practice and not eligible:
             summary, practice_run = PRACTICE, True
         else:
-            title = await _broken_title(household, row["run_id"])
+            title = await _broken_title(household, row["run_id"], now)
             if status == "done" and eligible:
                 summary = await _plan_summary(household, eligible, title or "this plan", now)
             elif status == "done" and title:
@@ -197,7 +214,7 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
     params = {"before": cursor.isoformat() if cursor else None, "limit": limit + 1}
     messages = await household.read(
         "MATCH (m:ChatMessage) WHERE ($before IS NULL OR m.ts < datetime($before)) "
-        "OPTIONAL MATCH (p:Person {id: m.person_id}) "
+        f"OPTIONAL MATCH (p {{id: m.person_id}}) {ANY_PERSON} "
         "RETURN m.id AS id, m.person_id AS person_id, p.name AS name, m.text AS text, m.ts AS ts "
         "ORDER BY m.ts DESC, m.id DESC LIMIT $limit",
         params,
@@ -205,7 +222,7 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
     runs = await household.read(
         "MATCH (r:Run {mode: 'graph'})-[:TRIGGERED_BY]->(d:Disruption) "
         "WHERE ($before IS NULL OR r.started_at < datetime($before)) "
-        "OPTIONAL MATCH (p:Person {id: d.reported_by}) "
+        f"OPTIONAL MATCH (p {{id: d.reported_by}}) {ANY_PERSON} "
         "OPTIONAL MATCH (r)-[parent:RETRY_OF]->(:Run) "
         "RETURN r.id AS run_id, d.reported_by AS reporter_id, p.name AS reporter_name, "
         "d.text AS text, r.started_at AS ts, r.status AS status, count(parent) > 0 AS retry "
@@ -221,7 +238,7 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
         if cursor and started >= cursor:
             continue
         if people is None:
-            rows = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+            rows = await household.read(f"MATCH (p) {ANY_PERSON} RETURN p.id AS id, p.name AS name")
             people = {row["id"]: row["name"] for row in rows}
         # A running retry has no RETRY_OF edge yet; its record already names the parent.
         parent = getattr(record, "retry_of", None) or getattr(record, "overrule_of", None)
@@ -251,64 +268,86 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
     return {"items": items, "next_before": items[0]["ts"] if more else None}
 
 
-def _change_sentence(row: dict, names: dict, zone: ZoneInfo) -> str | None:
+def _change_title(row: dict, zone: ZoneInfo, now: datetime | None) -> str:
+    """The changed event's title, with its own day when that is not today."""
+    if now is None:
+        return row["title"]
+    start = row["original"].get("start") or row["start"]
+    return _dated(row["title"], instant(start).astimezone(zone), now)
+
+
+def _clock(value, zone: ZoneInfo, now: datetime | None) -> str:
+    at = instant(value).astimezone(zone)
+    return day_time(at, now) if now else f"{at:%H:%M}"
+
+
+def _change_sentence(
+    row: dict, names: dict, zone: ZoneInfo, now: datetime | None = None
+) -> str | None:
     """One change in the third person: the wording the card summary and `others` share."""
-    title, change = row["title"], row["change"]
+    title, change = _change_title(row, zone, now), row["change"]
     if row["kind"] == "reassign":
         return f"{names.get(change['to_person_id'], change['to_person_id'])} takes {title}"
     if row["kind"] == "move":
-        return f"{title} moves to {instant(change['new_start']).astimezone(zone):%H:%M}"
+        return f"{title} moves to {_clock(change['new_start'], zone, now)}"
     if row["kind"] == "drop":
         return f"{title} is dropped"
     return None
 
 
 def _change_lines(
-    changes: list[dict], viewer_id: str, names: dict, zone: ZoneInfo
+    changes: list[dict], viewer_id: str, names: dict, zone: ZoneInfo, now: datetime | None = None
 ) -> tuple[str | None, list[str]]:
     """Split a plan's changes into what the viewer does and what everyone else does."""
     mine, others = [], []
     for row in changes:
-        title, change = row["title"], row["change"]
+        title, change = _change_title(row, zone, now), row["change"]
         owner = row["original"].get("owner_id") or row["owner_id"]
         line = None
         if row["kind"] == "reassign" and change.get("to_person_id") == viewer_id:
             at = instant(change.get("new_start") or row["start"]).astimezone(zone)
-            line = f"Take {title} at {at:%H:%M}"
+            if now is None or at.date() == now.astimezone(zone).date():
+                line = f"Take {row['title']} at {at:%H:%M}"
+            else:
+                line = f"Take {row['title']}, {day_time(at, now)}"
         elif owner == viewer_id and row["kind"] == "reassign":
             to = change["to_person_id"]
             line = f"Hand {title} to {names.get(to, to)}"
         elif owner == viewer_id and row["kind"] == "move":
-            line = f"Move {title} to {instant(change['new_start']).astimezone(zone):%H:%M}"
+            line = f"Move {title} to {_clock(change['new_start'], zone, now)}"
         elif owner == viewer_id and row["kind"] == "drop":
             line = f"Skip {title}"
         if line:
             mine.append(line)
-        elif sentence := _change_sentence(row, names, zone):
+        elif sentence := _change_sentence(row, names, zone, now):
             others.append(sentence)
     return (". ".join(mine) or None), others
 
 
-def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bool) -> str:
+def _card_title(
+    changes: list[dict], viewer_id: str, names: dict, *, applied: bool, zone=None, now=None
+) -> str:
     """The card asks the viewer only what the plan asks of them; once applied it says what is covered."""
     if applied:
         covered = next((row for row in changes if row["kind"] == "reassign"), None)
-        return f"{(covered or changes[0])['title']} is covered" if changes else "Here's the fix"
+        if not changes:
+            return "Here's the fix"
+        return f"{_change_title(covered or changes[0], zone, now)} is covered"
     for row in changes:
         if row["kind"] == "reassign" and row["change"].get("to_person_id") == viewer_id:
-            return f"You take {row['title']}"
+            return f"You take {_change_title(row, zone, now)}"
     for row in changes:
         owner = row["original"].get("owner_id") or row["owner_id"]
         if owner != viewer_id:
             continue
         if row["kind"] == "move":
-            return f"You move {row['title']}"
+            return f"You move {_change_title(row, zone, now)}"
         if row["kind"] == "drop":
-            return f"You skip {row['title']}"
+            return f"You skip {_change_title(row, zone, now)}"
     return "Here's the fix"
 
 
-def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
+def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo, now: datetime | None = None) -> dict:
     """The card's own wording for one inbox row (a `_notification_plans` row), for one viewer.
 
     One unreadable plan must not break the whole inbox: a change without the key its kind needs
@@ -337,11 +376,13 @@ def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
                     "change": change,
                 }
             )
-        sentences = [_change_sentence(c, names, zone) for c in changes]
+        sentences = [_change_sentence(c, names, zone, now) for c in changes]
         text = {
-            "title": _card_title(changes, viewer_id, names, applied=bool(row["applied"])),
+            "title": _card_title(
+                changes, viewer_id, names, applied=bool(row["applied"]), zone=zone, now=now
+            ),
             "summary": _and([s for s in sentences if s]),
-            "mine": _change_lines(changes, viewer_id, names, zone)[0],
+            "mine": _change_lines(changes, viewer_id, names, zone, now)[0],
         }
         taker = next(
             (c["change"]["to_person_id"] for c in changes if c["kind"] == "reassign"), None
@@ -390,7 +431,7 @@ async def plan_card(
     plan = rows[0]
     state, close_at = await plan_status(household, plan_id, now)
     people_rows = await household.read(
-        "MATCH (p:Person) RETURN p.id AS id, p.name AS name, p.has_agent AS has_agent"
+        f"MATCH (p) {ANY_PERSON} RETURN p.id AS id, p.name AS name, p.has_agent AS has_agent"
     )
     names = {row["id"]: row["name"] for row in people_rows}
     has_agent = {row["id"]: bool(row["has_agent"]) for row in people_rows}
@@ -416,8 +457,8 @@ async def plan_card(
     for row in changes:
         row["original"] = json.loads(row["original"] or "{}")
         row["change"] = json.loads(row["change"])
-    summary = [line for row in changes if (line := _change_sentence(row, names, zone))]
-    mine, others = _change_lines(changes, viewer_id, names, zone)
+    summary = [line for row in changes if (line := _change_sentence(row, names, zone, now))]
+    mine, others = _change_lines(changes, viewer_id, names, zone, now)
     outdated = await plan_outdated(household, plan_id, state)
     open_for_decisions = state in ("open", "declined") and not outdated
     decide_for, can_answer = [], False
@@ -467,7 +508,9 @@ async def plan_card(
     card = {
         "plan_id": plan_id,
         "run_id": plan["run_id"],
-        "title": _card_title(changes, viewer_id, names, applied=bool(plan["applied"])),
+        "title": _card_title(
+            changes, viewer_id, names, applied=bool(plan["applied"]), zone=zone, now=now
+        ),
         "summary": _and(summary),
         "mine": mine,
         "others": others,

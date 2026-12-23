@@ -8,6 +8,7 @@ import { navigate } from "./navigation";
 import { useInvites } from "./useInvites";
 import { OnboardingState, FieldError } from "./OnboardingState";
 import { COPY_FAILED } from "./copy";
+import { ReachNote } from "./ReachNote";
 
 // Design state: Sarah on step 3. William has joined, Ellie's link is copied, Emma's is not sent yet.
 
@@ -90,6 +91,7 @@ export function Invites({ client = api }: { client?: Api }) {
             </li>
           ))}
         </ul>
+        <ReachNote />
 
         {(state.data?.people ?? []).filter((p) => !p.has_agent).map((p) => <p key={p.person_id} className="mt-4 text-caption text-ink-3">{p.name} has no phone or agent. They are still in every plan.</p>)}
       </main>

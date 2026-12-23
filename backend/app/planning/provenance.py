@@ -10,7 +10,7 @@ from pydantic import BaseModel
 reported_by: ContextVar[str | None] = ContextVar("reported_by", default=None)
 retry_of: ContextVar[str | None] = ContextVar("retry_of", default=None)
 WHY_REJECTED_QUERY = (
-    "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan)-[rf:REJECTED_FOR]->(:Person {id: $person}) "
+    "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan)-[rf:REJECTED_FOR]->({id: $person}) "
     "RETURN p.id AS plan_id, p.score AS score, p.score_breakdown_json AS breakdown, "
     "rf.reason AS reason ORDER BY p.score"
 )
@@ -31,6 +31,27 @@ async def mark_interrupted_runs(household) -> int:
     count = (await household.read(match + "RETURN count(r) AS n"))[0]["n"]
     if count:
         await household.write(match + "SET r.status = 'interrupted'")
+    # Messages accepted before their run was written.
+    pending = await household.read(
+        "MATCH (p:PendingRun) RETURN p.id AS id, p.text AS text, p.person_id AS person, p.ts AS ts"
+    )
+    for row in pending:
+        statements = [("MATCH (p:PendingRun {id: $id}) DELETE p", {"id": row["id"]})]
+        if not await household.read("MATCH (r:Run {id: $id}) RETURN r.id AS id", {"id": row["id"]}):
+            statements.insert(
+                0,
+                (
+                    (
+                        "CREATE (r:Run {id: $id, mode: 'graph', started_at: $ts, "
+                        "status: 'interrupted'}) "
+                        "CREATE (d:Disruption {id: $disruption, text: $text, reported_by: $person, "
+                        "created_at: $ts}) CREATE (r)-[:TRIGGERED_BY]->(d)"
+                    ),
+                    {**row, "disruption": "thread-" + row["id"]},
+                ),
+            )
+            count += 1
+        await household.transaction(statements)
     return count
 
 
@@ -210,6 +231,8 @@ async def write_run(
                 {"new": result.run_id, "old": retry_of.get()},
             )
         )
+    # The accepted message is this run now.
+    statements.append(("MATCH (p:PendingRun {id: $id}) DELETE p", {"id": result.run_id}))
     await household.transaction(statements)
 
 
@@ -269,10 +292,36 @@ def _reason(name: str, title: str | None, rule: str, message: str, public: set[s
     return f"that would not work for {name}"
 
 
-async def why_not(household, run_id: str, person_id: str) -> WhyAnswer:
-    """Explain in plain words, from the stored graph, why plans involving a person lost."""
+async def why_not(household, run_id: str, person_id: str, *, now=None) -> WhyAnswer:
+    """Explain in plain words, from the stored graph, why plans involving a person lost.
+
+    With ``now``, an answer about another day says which event and day it is.
+    """
+    answer = await _why_not(household, run_id, person_id)
+    if now is None:
+        return answer
+    rows = await household.read(
+        "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment "
+        "RETURN c.title AS title, c.start AS start LIMIT 1",
+        {"id": run_id},
+    )
+    if rows:
+        from ..thread import day_time
+
+        at = datetime.fromisoformat(str(rows[0]["start"]))
+        if at.date() != now.astimezone(at.tzinfo).date():
+            public = await _public_titles(household)
+            title = rows[0]["title"] if rows[0]["title"] in public else "something private"
+            text = f"About {title}, {day_time(at, now)}: {answer.path_text}"
+            return answer.model_copy(update={"path_text": text})
+    return answer
+
+
+async def _why_not(household, run_id: str, person_id: str) -> WhyAnswer:
     people = await household.read(
-        "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": person_id}
+        "MATCH (p {id: $id}) WHERE p:Person OR p:FormerPerson RETURN p.name AS name",
+        {"id": person_id},
     )
     name = people[0]["name"] if people else "them"
     public = await _public_titles(household)

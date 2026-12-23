@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
 import { SignOutAsk } from "./Access";
+import { AlertsRow } from "./AlertsRow";
+import { ReachNote } from "./ReachNote";
 import { go, navigate } from "./navigation";
 import { SettingsSkeleton } from "./OnboardingState";
 import { prefetch } from "./screenCache";
@@ -86,11 +88,18 @@ export function Settings({ client = api }: { client?: Api }) {
           <Group key={group.title} title={group.title} rows={group.rows} note={group.title === "Your calendar" ? undefined : group.about} />
         ))}
         {data && (
+          <section className="mt-7">
+            <h2 className="mb-2 px-1 text-caption text-ink-3">This phone</h2>
+            <AlertsRow client={client} />
+          </section>
+        )}
+        {data && (
           <Group
             title="Another device"
             rows={[{ icon: Link2, label: "Use wegotchu on another device", hint: view.errors["device-link"] || view.flash["device-link"] || "A one-time link that works for 15 minutes", action: "Make a link", onClick: view.deviceLink, busy: view.pending["device-link"], selectable: view.uncopied["device-link"] }]}
           />
         )}
+        {data && <ReachNote className="px-1" />}
         {data?.me.admin && <Group title="Family" rows={[{ icon: Users, label: "Family", onClick: () => navigate("/app/family") }]} />}
 
         {data && (

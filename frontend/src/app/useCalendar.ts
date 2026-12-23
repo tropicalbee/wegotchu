@@ -5,7 +5,7 @@ import { invalidate } from "./screenCache";
 import { seen, type Checklist, type Me, type PlacesData } from "./onboarding";
 import { useOnboarding } from "./useOnboarding";
 
-export type ImportSummary = { imported: number; updated: number; removed: number; unknown_locations: string[] };
+export type ImportSummary = { imported: number; updated: number; removed: number; unknown_locations: string[]; all_day?: number };
 export type OwnCommitment = {
   id: string; title: string; start: string; end: string; source: string;
   visibility?: "shared" | "busy_only"; place_id?: string | null; for_person_id?: string | null; requires?: string | null;
