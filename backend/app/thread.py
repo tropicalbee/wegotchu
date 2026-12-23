@@ -231,6 +231,55 @@ def _card_title(changes: list[dict], viewer_id: str, names: dict, *, applied: bo
     return "Here's the fix"
 
 
+def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
+    """The card's own wording for one inbox row (a `_notification_plans` row), for one viewer.
+
+    One unreadable plan must not break the whole inbox: a change without the key its kind needs
+    is left out, and a row that still cannot be read gives the empty wording."""
+    names = {p["id"]: p["name"] for p in row["people"]}
+    reporter = next((r for r in row["reporters"] if r), None)
+    text = {"title": "Here's the fix", "summary": "", "mine": None}
+    taker = None
+    try:
+        by_id = {
+            c["id"]: c for c in row["changes"] if c["id"] is not None and c["title"] is not None
+        }
+        changes = []
+        for _, c in sorted(by_id.items()):
+            change = json.loads(c["change"] or "{}") or {}
+            needs = {"reassign": "to_person_id", "move": "new_start"}.get(c["kind"])
+            if needs and not change.get(needs):
+                continue
+            changes.append(
+                {
+                    "title": c["title"],
+                    "owner_id": c["owner_id"],
+                    "start": c["start"],
+                    "kind": c["kind"],
+                    "original": json.loads(c["original"] or "{}") or {},
+                    "change": change,
+                }
+            )
+        sentences = [_change_sentence(c, names, zone) for c in changes]
+        text = {
+            "title": _card_title(changes, viewer_id, names, applied=bool(row["applied"])),
+            "summary": " and ".join(s for s in sentences if s),
+            "mine": _change_lines(changes, viewer_id, names, zone)[0],
+        }
+        taker = next(
+            (c["change"]["to_person_id"] for c in changes if c["kind"] == "reassign"), None
+        )
+    except (KeyError, ValueError, TypeError, AttributeError):
+        text, taker = {"title": "Here's the fix", "summary": "", "mine": None}, None
+    return {
+        **text,
+        "reporter_id": reporter,
+        "reporter_name": names.get(reporter),
+        "taker_id": taker,
+        "taker_name": names.get(taker),
+    }
+
+
 async def plan_card(
     household,
     plan_id,

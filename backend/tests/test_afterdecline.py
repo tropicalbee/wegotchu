@@ -212,7 +212,8 @@ def test_inbox_lists_the_decline_and_stops_asking_for_the_declined_plan(tmp_path
             await who("ellie")
             items = (await client.get("/me/inbox")).json()["items"]
             declined = [i for i in items if i["kind"] == "plan_declined"]
-            assert declined == [
+            old_keys = {"kind", "run_id", "plan_id", "person_id"}
+            assert [{k: v for k, v in i.items() if k in old_keys} for i in declined] == [
                 {
                     "kind": "plan_declined",
                     "run_id": run_id,

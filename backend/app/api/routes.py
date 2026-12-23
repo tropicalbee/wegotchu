@@ -110,7 +110,7 @@ from ..planning.provenance import retry_of as retry_context
 from ..planning.score import cover_counts, ledger_load
 from ..ratelimit import RateLimited, client_key
 from ..sandbox import QuotaSpent, choose_ai
-from ..thread import plan_card, post_message, timeline
+from ..thread import inbox_text, instant, plan_card, post_message, timeline
 from .deps import (
     SANDBOX_PREFIX,
     AppState,
@@ -213,6 +213,10 @@ def _safe(value):
 
 def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def _zone_iso(value, zone):
+    return None if value is None else instant(value).astimezone(zone).isoformat()
 
 
 def _running(state: AppState) -> bool:
@@ -742,15 +746,20 @@ async def builder_confirm(body: BuilderConfirmBody, request: Request):
 
 async def _notification_plans(household, run_id=None):
     rows = await household.read(
-        "MATCH (person:Person) WITH collect({id: person.id, dependent: person.is_dependent}) AS people "
+        "MATCH (person:Person) WITH collect({id: person.id, name: person.name, "
+        "dependent: person.is_dependent}) AS people "
         "MATCH (r:Run {mode: 'graph'})-[:PROPOSED]->(p:Plan) "
         "WHERE ($run IS NULL OR r.id = $run) "
         "WITH r, p, people ORDER BY r.started_at DESC, p.id LIMIT 100 "
         "OPTIONAL MATCH (p)-[:HAS_CHANGE]->(change:Change) "
         "OPTIONAL MATCH (commitment:Commitment {id: change.commitment_id}) "
+        "OPTIONAL MATCH (removed:RemovedCommitment {id: change.commitment_id}) "
         "OPTIONAL MATCH (commitment)-[:REQUIRES]->(required:Person) "
         "WITH r, p, people, collect(DISTINCT {id: change.id, original: change.from_value, "
-        "change: change.to_value, owner: commitment.owner_id, required: required.id}) AS changes "
+        "change: change.to_value, owner: commitment.owner_id, required: required.id, "
+        "kind: change.kind, title: coalesce(commitment.title, removed.title), "
+        "start: coalesce(commitment.start, removed.start), "
+        "owner_id: coalesce(commitment.owner_id, removed.owner_id)}) AS changes "
         "OPTIONAL MATCH (r)-[:TRIGGERED_BY]->(disruption:Disruption) "
         "OPTIONAL MATCH (disruption)-[:AFFECTS]->(trigger:Commitment) "
         "WITH r, p, people, changes, collect(DISTINCT trigger.start) AS trigger_starts, "
@@ -759,14 +768,16 @@ async def _notification_plans(household, run_id=None):
         "WITH r, p, people, changes, trigger_starts, reporters, "
         "collect(DISTINCT approval.person_id) AS approvals, "
         "collect(DISTINCT CASE WHEN approval.decision = 'decline' THEN approval.person_id END) "
-        "AS declines "
+        "AS declines, "
+        "collect(DISTINCT CASE WHEN approval.decision = 'decline' "
+        "THEN {person_id: approval.person_id, ts: approval.ts} END) AS decline_times "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->(:Person) "
         "RETURN r.id AS run_id, r.started_at AS started_at, p.id AS plan_id, "
         "p.valid AS valid, p.applied AS applied, p.applied_at AS applied_at, "
         "p.cancelled_at IS NOT NULL AS cancelled, p.superseded_by AS superseded_by, "
         "p.applied_at >= datetime($cutoff) AS recent, "
         "p.rejected_for AS rejected_for, people, changes, trigger_starts, reporters, approvals, "
-        "declines, "
+        "declines, decline_times, "
         "count(rejection) AS rejection_count ORDER BY r.started_at DESC, p.id",
         {"run": run_id, "cutoff": (datetime.now(UTC) - timedelta(days=7)).isoformat()},
     )
@@ -835,6 +846,14 @@ def _decline_item(row, person, now, zone):
         "run_id": row["run_id"],
         "plan_id": row["plan_id"],
         "person_id": declined[0],
+        "declined_at": next(
+            (
+                _zone_iso(d["ts"], zone)
+                for d in row["decline_times"]
+                if d["person_id"] == declined[0]
+            ),
+            None,
+        ),
     }
 
 
@@ -845,9 +864,16 @@ async def inbox(request: Request):
     now = state.onboarding.household_now()
     zone = state.onboarding.household_zone()
     items = []
+
+    def words(row, *, taker=False):
+        text = inbox_text(row, person, zone)
+        return {k: v for k, v in text.items() if taker or not k.startswith("taker_")}
+
     for row in await _notification_plans(state.household):
-        if len(items) < 20 and (declined := _decline_item(row, person, now, zone)):
-            items.append(declined)
+        if len(items) >= 20:
+            break
+        if declined := _decline_item(row, person, now, zone):
+            items.append({**declined, **words(row)})
             continue
         approved = person in row["approvals"]
         # All affected members have approved before apply; those records preserve the
@@ -864,7 +890,8 @@ async def inbox(request: Request):
                     "kind": "plan_applied",
                     "run_id": row["run_id"],
                     "plan_id": row["plan_id"],
-                    "applied_at": str(_iso(applied_at)),
+                    "applied_at": _zone_iso(applied_at, zone),
+                    **words(row, taker=True),
                 }
             )
         elif not approved and (plan := row_plan_state(row, now, zone))[0] == "open":
@@ -875,10 +902,9 @@ async def inbox(request: Request):
                     "plan_id": row["plan_id"],
                     "created_at": _iso(row["started_at"]),
                     "closes_at": plan[1].astimezone(zone).isoformat(),
+                    **words(row),
                 }
             )
-        if len(items) == 20:
-            break
     running = next((r.run_id for r in state.runs.values() if not r.finished), None)
     return {"items": items, "running_run_id": running}
 
