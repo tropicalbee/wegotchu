@@ -9,7 +9,7 @@ export type FaceAction =
   | { kind: "none" };
 export type CardFace = {
   face: FaceName; title: string; summary: string | null;
-  status: string; busy: boolean; alert: boolean;
+  status: string; busy: boolean; alert: boolean; spinner: boolean;
   tone: "normal" | "quiet" | "done"; ended: boolean;
   details: boolean;
   action: FaceAction;
@@ -36,7 +36,8 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
   else if (card.closed || card.expired || card.state === "rejected") { face = "closed"; status = card.closed || card.expired ? "Closed. No one answered in time." : "This plan didn’t work out."; }
   else if (card.gave_up) { face = "gaveup"; status = `${decliner} can’t this time, and nothing else fits yet. Talk it through below.`; }
   else if (card.next_plan_id) { face = "next"; status = `${decliner} can’t this time. There’s another way.`; action = { kind: "next", plan_id: card.next_plan_id }; }
-  else if (card.retrying || (card.state === "declined" && decline?.person_id !== viewerId)) { face = "retrying"; status = `${decliner} can’t this time. We’re finding another way.`; }
+  else if (card.retrying) { face = "retrying"; status = `${decliner} can’t this time. We’re finding another way.`; }
+  else if (card.state === "declined") { face = "declined"; status = `${decliner} can’t this time. We tried again below.`; }
   else if (card.my_decision === "decline") { face = "declined"; status = "You can’t this time. We’re finding another way."; }
   else if (card.ready_to_apply) { face = "ready"; status = "Everyone said yes."; action = { kind: "update" }; }
   else if (proxy && !hasOwnDecision) {
@@ -63,6 +64,8 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
     face, title: card.title, status, action, ended,
     summary: ended ? null : lines.length ? `${lines.join(". ")}.` : card.summary,
     busy: Boolean(ctx.pending), alert: failed,
+    // Only while another way is still being looked for.
+    spinner: face === "retrying" || (face === "declined" && card.state !== "declined"),
     tone: face === "applied" ? "done" : ended || ["gaveup", "next", "retrying", "declined"].includes(face) ? "quiet" : "normal",
     details: face !== "retrying" && face !== "gaveup",
   };

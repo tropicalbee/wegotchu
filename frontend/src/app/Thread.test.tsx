@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Thread } from "./Thread.tsx";
+import { Thread, ThreadLog } from "./Thread.tsx";
 import { PlanCard } from "./PlanCard";
 import { Join } from "./Join";
 import { useThread } from "./useThread";
-import { chipsFor } from "./Composer";
+import { chipsFor, Composer } from "./Composer";
 import { peek } from "./screenCache";
 import type { Api } from "./api";
 import type { Approval, Card } from "./threadModel";
@@ -374,7 +374,7 @@ describe("For you in the family thread", () => {
     fireEvent.click(await screen.findByRole("button", { name: "For you" }));
     fireEvent.click(await within(screen.getByRole("dialog", { name: "For you" })).findByRole("button", { name: "Say thanks" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "For you" })).toBeNull());
-    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("Thank you for taking Arun’s pickup, Ravi");
+    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("Thank you so much, Ravi");
     expect(api.post).not.toHaveBeenCalled();
     frame.mockRestore();
   });
@@ -445,5 +445,132 @@ describe("For you in the family thread", () => {
     await waitFor(() => expect(scroll).toHaveBeenCalled());
     Element.prototype.scrollIntoView = original;
     frame.mockRestore();
+  });
+});
+
+describe("a retry and the newest message", () => {
+  const run = (retry: boolean) => ({ kind: "run", run_id: retry ? "r2" : "r1", reporter_id: "kofi", reporter_name: "Kofi", text: "My meeting runs late", ts: retry ? "2026-12-15T12:05:00Z" : "2026-12-15T12:00:00Z", status: "done", summary: retry ? "Second go." : "First go.", plan_ids: [], ...(retry ? { retry: true } : {}) });
+  function api(items: unknown[]) {
+    const base = client();
+    return { ...base, get: async (path: string) => {
+      if (path === "/thread") return { items, next_before: null };
+      if (path === "/ledger") return { people: [{ person_id: "mira", name: "Mira", covered: 0, total: 0 }] };
+      if (path.startsWith("/runs/")) return { messages: [{ id: "m1", from_agent: "mira", kind: "accept", public_text: "I can." }], plans: [] };
+      return base.get(path);
+    } } as unknown as Api;
+  }
+  function Log({ source, wide }: { source: Api; wide: boolean }) {
+    return <ThreadLog thread={useThread(source)} wide={wide} />;
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([["phone", false], ["laptop", true]])("a retry does not repeat the sender's words on the %s", async (_name, wide) => {
+    render(<Log source={api([run(false), run(true)])} wide={wide} />);
+    expect(await screen.findByText("Second go.")).toBeTruthy();
+    expect(screen.getByText("First go.")).toBeTruthy();
+    expect(screen.getAllByText("My meeting runs late")).toHaveLength(1);
+  });
+
+  it("keeps the words of a retry whose first try is on an earlier page", async () => {
+    render(<Log source={api([run(true)])} wide={false} />);
+    expect(await screen.findByText("Second go.")).toBeTruthy();
+    expect(screen.getByText("My meeting runs late")).toBeTruthy();
+  });
+
+  /** jsdom has no layout: heights are stubbed and the resize observer is fired by hand. */
+  async function stubbed(wide: boolean) {
+    let resized = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    const source = api([run(false)]);
+    render(<Log source={source} wide={wide} />);
+    await screen.findByText("First go.");
+    const log = screen.getByRole("log");
+    const size = { height: 500, top: 0 };
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => size.height },
+      clientHeight: { get: () => 500 },
+      scrollTop: { get: () => size.top, set: (value: number) => { size.top = Math.min(value, size.height - 500); } },
+    });
+    return { log, size, grow: (height: number) => act(() => { size.height = height; resized(); }) };
+  }
+
+  it("stays at the newest message while plan cards load in", async () => {
+    const { log, size, grow } = await stubbed(false);
+    grow(900);
+    expect(log.scrollTop).toBe(400);
+    // A scroll event that only finds the content taller is not the person scrolling up.
+    size.height = 1300; fireEvent.scroll(log); grow(1300);
+    expect(log.scrollTop).toBe(800);
+  });
+
+  it("leaves the person where they are once they scroll up more than 200px", async () => {
+    const { log, size, grow } = await stubbed(false);
+    grow(1500);
+    size.top = 900; fireEvent.scroll(log);
+    grow(1800);
+    expect(log.scrollTop).toBe(1300);
+    size.top = 700; fireEvent.scroll(log);
+    grow(2100);
+    expect(log.scrollTop).toBe(700);
+  });
+
+  it("stops following when something is opened in the log, until the person is near the bottom again", async () => {
+    const { log, size, grow } = await stubbed(false);
+    grow(900);
+    fireEvent.click(await screen.findByRole("button", { name: /How we got here/ }));
+    grow(1200);
+    expect(log.scrollTop).toBe(400);
+    size.top = 700; fireEvent.scroll(log);
+    grow(1500);
+    expect(log.scrollTop).toBe(1000);
+  });
+
+  it("on the laptop it does not follow growth", async () => {
+    const { log, grow } = await stubbed(true);
+    grow(900);
+    expect(log.scrollTop).toBe(0);
+  });
+});
+
+describe("the message box", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("holds its frame still while it measures, and measures again when its width changes", () => {
+    let resized = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    render(<Composer send={vi.fn(async () => {})} pending={false} offline={false} chips={[]} />);
+    const box = screen.getByLabelText("Message the family") as HTMLTextAreaElement;
+    const frame = box.parentElement!;
+    let height = 72; let width = 300; const held: string[] = [];
+    Object.defineProperty(frame, "offsetHeight", { get: () => 92 });
+    Object.defineProperties(box, { scrollHeight: { get: () => { held.push(frame.style.height); return height; } }, clientWidth: { get: () => width } });
+    fireEvent.change(box, { target: { value: "three lines of words" } });
+    expect(held.at(-1)).toBe("92px");
+    expect(frame.style.height).toBe("");
+    height = 48; width = 600; act(() => resized());
+    expect(box.style.height).toBe("48px");
+  });
+
+  it("grows line by line to five lines and shrinks back after sending or deleting", () => {
+    render(<Composer send={vi.fn(async () => {})} pending={false} offline={false} chips={[]} />);
+    const box = screen.getByLabelText("Message the family") as HTMLTextAreaElement;
+    const frame = box.parentElement!;
+    let height = 24;
+    Object.defineProperty(box, "scrollHeight", { get: () => height });
+    const type = (value: string) => fireEvent.change(box, { target: { value } });
+    const oneLine = () => { expect(box.style.height).toBe(""); expect(frame.className).toContain("rounded-full"); };
+    type("Hi"); oneLine();
+    height = 48; type("Thank you for taking Sophie school pickup");
+    expect(box.style.height).toBe("48px");
+    expect(frame.className).toContain("rounded-[1.375rem]");
+    expect(frame.className).not.toContain("rounded-full");
+    height = 300; type("a very long note");
+    expect(box.style.height).toBe("120px");
+    height = 24; type(""); oneLine();
+    height = 72; type("three lines of words");
+    expect(box.style.height).toBe("72px");
+    height = 24; fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(box.value).toBe("");
+    oneLine();
   });
 });

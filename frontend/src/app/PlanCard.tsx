@@ -31,7 +31,6 @@ export function PlanCard({ card, viewerId, wide, pending, downloading, failed, a
   const view = cardFace(card, viewerId, { pending, failed });
   const quiet = view.tone === "quiet";
   const busy = view.busy;
-  const spinner = view.face === "retrying" || view.face === "declined";
   const act = (work: () => unknown) => { show(null); void work(); };
   const id = card.plan_id;
   const openAnswerFor = (person: Proxy) => { setProxy(person); show("answerFor"); };
@@ -45,7 +44,7 @@ export function PlanCard({ card, viewerId, wide, pending, downloading, failed, a
       {view.details && <button ref={chevron} type="button" aria-label={`Details: ${view.title}`} onClick={() => show("details")} className="-mt-2.5 -mr-3 grid size-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink active:bg-raised outline-none focus-visible:ring-2 focus-visible:ring-ink/70 disabled:opacity-50"><ChevronRight aria-hidden className="size-[1.125rem]" strokeWidth={2} /></button>}
     </div>
     <p role={view.alert ? "alert" : "status"} className={`flex items-start gap-1.5 text-[0.875rem] leading-snug [text-wrap:pretty] ${view.ended ? "mt-1" : "mt-3"} ${view.tone === "done" ? "text-fix-ink" : view.ended ? "text-ink-3" : "text-ink-2"}`}>
-      {spinner && <Loader2 aria-hidden className="mt-0.5 size-3.5 shrink-0 motion-safe:animate-spin" strokeWidth={2} />}
+      {view.spinner && <Loader2 aria-hidden className="mt-0.5 size-3.5 shrink-0 motion-safe:animate-spin" strokeWidth={2} />}
       {view.tone === "done" && <Check aria-hidden className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.5} />}
       <span>{view.status}</span>
     </p>

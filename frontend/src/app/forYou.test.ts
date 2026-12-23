@@ -125,13 +125,13 @@ describe("buildForYou", () => {
     expect(note.who).toBe("Ravi");
     expect(note.title).toBe(item.title);
     expect(note.body).toBe(`${item.summary}. Calendars are updated.`);
-    expect(note.thanks).toBe("Thank you for taking Arun’s pickup, Ravi");
+    expect(note.thanks).toBe("Thank you so much, Ravi");
     expect(note.when).toEqual({ by: false, text: "Yesterday" });
     expect(buildForYou(input([applied()], { viewerId: "ravi" })).earlier[0].thanks).toBeNull();
     const noTaker = buildForYou(input([applied({ taker_id: null, taker_name: null })])).earlier[0];
     expect(noTaker.thanks).toBeNull();
     expect(noTaker.who).toBe("Kofi");
-    expect(buildForYou(input([applied({ title: "Here’s the fix" })])).earlier[0].thanks).toBe("Thank you, Ravi");
+    expect(buildForYou(input([applied({ taker_name: "Ravi Kumar" })])).earlier[0].thanks).toBe("Thank you so much, Ravi");
   });
 
   it("count equals needs length, Earlier keeps inbox order and no item is in both lists", () => {

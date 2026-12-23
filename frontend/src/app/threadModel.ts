@@ -4,7 +4,7 @@ export type MessageItem = {
 export type RunItem = {
   kind: "run"; run_id: string; reporter_id: string | null; reporter_name: string | null;
   text: string; ts: string; status: "running" | "done" | "error";
-  summary: string | null; plan_ids: string[];
+  summary: string | null; plan_ids: string[]; retry?: boolean;
 };
 export type ThreadItem = MessageItem | RunItem;
 export type Approval = {

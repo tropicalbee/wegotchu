@@ -1370,6 +1370,8 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
         # Reserve before the transaction yields, so another start/overrule cannot race it.
         record = RunRecord(run_id=uuid4().hex)
         _thread_metadata(record, target.text, target.reported_by, "graph")
+        # For the thread only: has_reserved reads retry_of, and a failed overrule must not hold it.
+        record.overrule_of = run_id
         state.runs[record.run_id] = record
         try:
             async with _plan_decision_lock(request):

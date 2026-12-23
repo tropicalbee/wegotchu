@@ -447,3 +447,86 @@ def test_card_can_cancel_in_declined_and_applied_states(tmp_path):
                 assert card["state"] == "applied" and card["can_cancel"] is False
 
     asyncio.run(applied_case())
+
+
+def test_summary_lists_read_as_one_sentence():
+    from backend.app.thread import _and
+
+    assert _and([]) == ""
+    assert _and(["A"]) == "A"
+    assert _and(["A", "B"]) == "A and B"
+    assert _and(["A", "B", "C"]) == "A, B and C"
+
+
+def test_run_items_say_whether_they_are_a_retry(tmp_path):
+    from types import SimpleNamespace
+
+    from backend.app.thread import timeline
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            household = app.state.wegotchu.household
+            first, _ = await run_to_done(client)
+            second, _ = await run_to_done(client)
+
+            async def flags(records):
+                page = await timeline(household, records)
+                return {i["run_id"]: i["retry"] for i in page["items"] if i["kind"] == "run"}
+
+            assert await flags({}) == {first: False, second: False}
+            await household.write(
+                "MATCH (new:Run {id: $new}), (old:Run {id: $old}) MERGE (new)-[:RETRY_OF]->(old)",
+                {"new": second, "old": first},
+            )
+            assert await flags({}) == {first: False, second: True}
+            # A record that carries no parent still gets the edge's answer.
+            assert await flags(app.state.wegotchu.runs) == {first: False, second: True}
+            # A retry that is still running has no edge yet, only the parent on its record.
+            running_retry = SimpleNamespace(
+                run_id="live",
+                text=DISRUPTION,
+                reporter_id="sarah",
+                started_at=datetime.now(UTC),
+                status="running",
+                finished=False,
+                retry_of=second,
+            )
+            assert (await flags({"live": running_retry}))["live"] is True
+
+    asyncio.run(scenario())
+
+
+def test_a_running_overrule_is_already_marked_as_a_retry(tmp_path, monkeypatch):
+    from backend.app.api import routes
+
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            old_id, _ = await run_to_done(client)
+            messages = (await client.get(f"/runs/{old_id}")).json()["messages"]
+            counter = next(
+                m for m in messages if m["from_agent"] == "ellie" and m["kind"] == "counter"
+            )
+            entered, release = asyncio.Event(), asyncio.Event()
+
+            async def held(*_args, **_kwargs):
+                entered.set()
+                await release.wait()
+                raise ValueError("held")
+
+            monkeypatch.setattr(routes, "run_graph", held)
+            await use_member(app, client, "ellie")
+            response = await client.post(
+                f"/runs/{old_id}/overrule", json={"message_id": counter["id"]}
+            )
+            assert response.status_code == 202
+            new_id = response.json()["run_id"]
+            await entered.wait()
+            items = (await client.get("/thread")).json()["items"]
+            flags = {i["run_id"]: i["retry"] for i in items if i["kind"] == "run"}
+            assert flags == {old_id: False, new_id: True}
+            # has_reserved reads retry_of; an overrule must not claim that slot.
+            assert getattr(app.state.wegotchu.runs[new_id], "retry_of", None) is None
+            release.set()
+            await client.get(f"/runs/{new_id}/stream")
+
+    asyncio.run(scenario())

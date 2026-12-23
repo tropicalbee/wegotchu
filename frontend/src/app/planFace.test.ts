@@ -83,14 +83,20 @@ describe("cardFace", () => {
   });
 
   it("declined by you: says so and waits, quietly", () => {
-    const card = cardOf({ my_decision: "decline", can_approve: false, state: "declined", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
-    expect(cardFace(card, "priya")).toMatchObject({ face: "declined", status: "You can’t this time. We’re finding another way.", tone: "quiet", action: { kind: "none" }, details: true });
+    const card = cardOf({ my_decision: "decline", can_approve: false, state: "open", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "declined", status: "You can’t this time. We’re finding another way.", tone: "quiet", action: { kind: "none" }, details: true, spinner: true });
+  });
+
+  it("declined and the retry is over: no spinner, for the others and for the decliner", () => {
+    const card = cardOf({ state: "declined", can_approve: false, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")] });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "declined", status: "Kofi can’t this time. We tried again below.", tone: "quiet", action: { kind: "none" }, details: true, spinner: false });
+    expect(cardFace({ ...card, my_decision: "decline" }, "kofi")).toMatchObject({ face: "declined", status: "You can’t this time. We tried again below." });
   });
 
   it("retrying after someone else said no: names them, no chevron", () => {
-    const card = cardOf({ state: "declined", can_approve: false, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline", "I have a work call")] });
+    const card = cardOf({ state: "declined", can_approve: false, retrying: true, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline", "I have a work call")] });
     expect(cardFace(card, "priya")).toMatchObject({ face: "retrying", status: "Kofi can’t this time. We’re finding another way.", details: false, tone: "quiet" });
-    expect(cardFace({ ...card, state: "open", retrying: true }, "priya").face).toBe("retrying");
+    expect(cardFace({ ...card, state: "open" }, "priya").face).toBe("retrying");
   });
 
   it("next: another plan is ready to see", () => {

@@ -13,6 +13,7 @@ NO_FIX = "We couldn't find a fix that works for everyone yet."
 INTERRUPTED = "That run was interrupted by a restart. Ask again."
 GAVE_UP = "We couldn't find a fix everyone agrees to. Talk it through."
 RETRYING = "Looking for another fix."
+TRIED_AGAIN = "That one didn't work for everyone, so we tried again."
 
 
 def instant(value):
@@ -21,6 +22,12 @@ def instant(value):
 
 def stamp(value):
     return instant(value).isoformat()
+
+
+def _and(parts: list[str]) -> str:
+    """ "A", "A and B", "A, B and C"."""
+    head = ", ".join(parts[:-1])
+    return f"{head} and {parts[-1]}" if head else "".join(parts)
 
 
 async def post_message(household, person_id, text):
@@ -60,11 +67,12 @@ async def _declined_summary(household, run_id, plans, now, busy):
         )
         name = names[0]["name"] if names else view.decliner_ids[0]
         if view.next_plan_id:
-            return f"{name} declined. Here is another option."
+            return f"{name} can't this time. Here is another option."
         if view.gave_up:
             return GAVE_UP
         if view.retrying:
             return RETRYING
+        return TRIED_AGAIN
     return None
 
 
@@ -119,6 +127,7 @@ async def _run_item(household, row, now=None, busy=False):
         "status": status,
         "summary": summary,
         "plan_ids": [p["id"] for p in eligible],
+        "retry": bool(row.get("retry")),
     }
 
 
@@ -136,8 +145,9 @@ async def timeline(household, records, *, before=None, limit=30, now=None):
         "MATCH (r:Run {mode: 'graph'})-[:TRIGGERED_BY]->(d:Disruption) "
         "WHERE ($before IS NULL OR r.started_at < datetime($before)) "
         "OPTIONAL MATCH (p:Person {id: d.reported_by}) "
+        "OPTIONAL MATCH (r)-[parent:RETRY_OF]->(:Run) "
         "RETURN r.id AS run_id, d.reported_by AS reporter_id, p.name AS reporter_name, "
-        "d.text AS text, r.started_at AS ts, r.status AS status "
+        "d.text AS text, r.started_at AS ts, r.status AS status, count(parent) > 0 AS retry "
         "ORDER BY r.started_at DESC, r.id DESC LIMIT $limit",
         params,
     )
@@ -152,7 +162,11 @@ async def timeline(household, records, *, before=None, limit=30, now=None):
         if people is None:
             rows = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
             people = {row["id"]: row["name"] for row in rows}
+        # A running retry has no RETRY_OF edge yet; its record already names the parent.
+        parent = getattr(record, "retry_of", None) or getattr(record, "overrule_of", None)
+        retry = bool(parent) or by_run.get(record.run_id, {}).get("retry")
         by_run[record.run_id] = {
+            "retry": retry,
             "run_id": record.run_id,
             "reporter_id": record.reporter_id,
             "reporter_name": people.get(record.reporter_id),
@@ -263,7 +277,7 @@ def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
         sentences = [_change_sentence(c, names, zone) for c in changes]
         text = {
             "title": _card_title(changes, viewer_id, names, applied=bool(row["applied"])),
-            "summary": " and ".join(s for s in sentences if s),
+            "summary": _and([s for s in sentences if s]),
             "mine": _change_lines(changes, viewer_id, names, zone)[0],
         }
         taker = next(
@@ -381,7 +395,7 @@ async def plan_card(
         "plan_id": plan_id,
         "run_id": plan["run_id"],
         "title": _card_title(changes, viewer_id, names, applied=bool(plan["applied"])),
-        "summary": " and ".join(summary),
+        "summary": _and(summary),
         "mine": mine,
         "others": others,
         "steps": [],

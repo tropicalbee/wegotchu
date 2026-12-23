@@ -299,7 +299,7 @@ describe("For you on a laptop", () => {
     await press(toggle());
     await press(within(panel()!).getByRole("button", { name: "Say thanks" }));
     expect(panel()).toBeNull();
-    expect(box().value).toBe("Thank you for taking Swim class, Nikhil");
+    expect(box().value).toBe("Thank you so much, Nikhil");
     expect(document.activeElement).toBe(box());
     expect(post).not.toHaveBeenCalled();
   });

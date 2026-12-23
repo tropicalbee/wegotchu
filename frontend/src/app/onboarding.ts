@@ -23,11 +23,13 @@ export function nextStep(session: Session, status: SetupStatus, checklist: Check
 
 const memoryFlags = new Set<string>();
 export function seen(key: "invites_visited" | "notes_seen" | "calendar_skipped", value?: boolean): boolean {
-  const storageKey = `wegotchu.${key}`;
+  // Per member, so another person on this device still gets their own steps.
+  const storageKey = `wegotchu.${key}.${api.session().person_id}`;
+  if (value) memoryFlags.add(storageKey);
   try {
-    if (value) { window.sessionStorage.setItem(storageKey, "true"); memoryFlags.add(key); }
-    return memoryFlags.has(key) || window.sessionStorage.getItem(storageKey) === "true";
-  } catch { if (value) memoryFlags.add(key); return memoryFlags.has(key); }
+    if (value) window.localStorage.setItem(storageKey, "true");
+    return memoryFlags.has(storageKey) || window.localStorage.getItem(storageKey) === "true";
+  } catch { return memoryFlags.has(storageKey); }
 }
 
 export async function chooseNext(client: Api = api): Promise<Route> {

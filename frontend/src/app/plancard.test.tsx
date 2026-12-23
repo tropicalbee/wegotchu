@@ -124,7 +124,7 @@ describe("plan card faces", () => {
   });
 
   it("declined by you, retrying and gave up say so; retrying and gave up have no chevron", () => {
-    const declined = cardOf({ my_decision: "decline", can_approve: false, state: "declined", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
+    const declined = cardOf({ my_decision: "decline", can_approve: false, state: "open", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
     setup(declined);
     expect(screen.getByRole("status").textContent).toBe("You can’t this time. We’re finding another way.");
     expect(screen.getByRole("button", { name: /Details/ })).toBeTruthy();
@@ -137,6 +137,19 @@ describe("plan card faces", () => {
     setup({ ...kofiSaysNo, retrying: false, gave_up: true });
     expect(screen.getByText("Kofi can’t this time, and nothing else fits yet. Talk it through below.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Details/ })).toBeNull();
+  });
+
+  it("spins only while another way is being looked for", () => {
+    const spinning = () => Boolean(screen.getByRole("status").querySelector(".motion-safe\\:animate-spin"));
+    const said = [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")];
+    setup(cardOf({ state: "declined", can_approve: false, retrying: true, approvals: said }));
+    expect(spinning()).toBe(true);
+    cleanup();
+    setup(cardOf({ my_decision: "decline", can_approve: false, state: "open", approvals: [approval("priya", "Priya", "decline")] }));
+    expect(spinning()).toBe(true);
+    cleanup();
+    setup(cardOf({ state: "declined", can_approve: false, approvals: said }));
+    expect(spinning()).toBe(false);
   });
 
   it("next: See the next plan only when the thread can scroll to it", () => {

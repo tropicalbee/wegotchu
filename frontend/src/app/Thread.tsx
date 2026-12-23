@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Settings } from "lucide-react";
 import api, { type Api } from "./api";
 import { Composer, chipsFor, type Draft } from "./Composer";
@@ -22,6 +22,26 @@ export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: 
   const { state, member } = thread;
   const scroller = useRef<HTMLElement>(null);
   const previousScroll = useRef({ height: 0, first: "" });
+  // Whether the phone follows the newest message; only the person scrolling up turns it off.
+  const stick = useRef(true);
+  const lastTop = useRef(0);
+  const onScroll = () => {
+    const element = scroller.current!;
+    if (element.scrollHeight - element.scrollTop - element.clientHeight <= 200) stick.current = true;
+    else if (element.scrollTop < lastTop.current) stick.current = false;
+    lastTop.current = element.scrollTop;
+  };
+  // Opening something must not scroll the tapped button away.
+  const onOpen = (event: React.MouseEvent) => { if ((event.target as Element).closest("[aria-expanded]")) stick.current = false; };
+  // Plan cards load after the first scroll, so follow the content as it grows.
+  useEffect(() => {
+    const element = scroller.current;
+    if (wide || !element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => { if (stick.current) element.scrollTop = element.scrollHeight; });
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [wide]);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -38,7 +58,7 @@ export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: 
   // Inside the laptop window the page already has its <main>, so the log is a section there.
   const Log = wide ? "section" : "main";
   return <Wide.Provider value={wide}>
-    <Log ref={scroller} role="log" aria-live="polite" aria-label="Family thread" className={wide ? "min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,#000_calc(100%-2.5rem),transparent)]" : "min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
+    <Log ref={scroller} onScroll={onScroll} onClickCapture={onOpen} role="log" aria-live="polite" aria-label="Family thread" className={wide ? "min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,#000_calc(100%-2.5rem),transparent)]" : "min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
       <ol className={wide ? "mx-auto flex w-full max-w-[42rem] flex-col gap-6 px-8 pt-8 pb-10" : "flex min-h-full flex-col justify-end gap-6 pt-6 pb-8"}>
         {state.status === "loading" ? <Skeleton /> : state.status === "error" ? <ErrorState message={thread.error} retry={thread.retry} /> : timeline.length === 0 ? <EmptyThread /> : null}
         {state.nextBefore && <li className="text-center"><button type="button" disabled={thread.pending.older} onClick={() => void thread.loadOlder()} className="h-9 text-[0.8125rem] text-ink-3">{thread.pending.older ? "Loading..." : "Earlier messages"}</button></li>}
@@ -94,13 +114,16 @@ function RunBubbles({ item, thread, wide }: { item: Extract<ThreadApi["state"]["
     {item.plan_ids.length === 0 && <p className="mt-2 text-[0.875rem] text-ink-3">Ask someone directly, or change the plan by hand.</p>}
     <HowWeGotHere runId={item.run_id} wide={wide} steps={thread.state.steps[item.run_id] ?? []} hidden={thread.state.hidden} pending={thread.pending} thatsRight={thread.thatsRight} overrule={thread.overrule} />
   </>;
+  // A retry is the same message tried again; hide the words only when the first try is on screen to say them.
+  const repeated = item.retry && thread.state.items.some((other) => other.kind === "run" && other.reporter_id === item.reporter_id && other.text === item.text && Date.parse(other.ts) < Date.parse(item.ts));
+  const said = repeated ? null : <Bubbles mine={mine} from={mine ? undefined : item.reporter_name} face={<Face name={item.reporter_name} className="size-7" />}><Bubble mine={mine}>{item.text}</Bubble></Bubbles>;
   // On a laptop the plan card spans the whole column, lined up with the message box.
   if (wide) return <>
-    <Bubbles mine={mine} from={mine ? undefined : item.reporter_name} face={<Face name={item.reporter_name} className="size-7" />}><Bubble mine={mine}>{item.text}</Bubble></Bubbles>
+    {said}
     <li id={`run-${item.run_id}`} className="flex flex-col gap-3"><Bubbles as="div" from="wegotchu" face={<AppFace />}>{reply}</Bubbles>{result}</li>
   </>;
   return <>
-    <Bubbles mine={mine} from={mine ? undefined : item.reporter_name} face={<Face name={item.reporter_name} className="size-7" />}><Bubble mine={mine}>{item.text}</Bubble></Bubbles>
+    {said}
     <Bubbles from="wegotchu" face={<AppFace />}>
       {reply}
       {result && <div className="w-[18.5rem]">{result}</div>}

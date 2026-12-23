@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { nextStep, type Checklist } from "./onboarding";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import api from "./api";
+import { nextStep, seen, type Checklist } from "./onboarding";
 
 const member = { token: true, person_id: "priya", admin: false };
 const admin = { ...member, admin: true };
@@ -51,5 +52,33 @@ describe("next onboarding step", () => {
     const data = checklist();
     expect(nextStep({ ...member, calendar_skipped: true }, household, data)).toBe("/app/notes");
     expect(nextStep({ ...member, calendar_skipped: true, notes_seen: true }, household, data)).toBe("/app");
+  });
+});
+
+describe("seen flags", () => {
+  const signIn = (person_id: string) => api.acceptSession({ token: "t", person_id, admin: false });
+  beforeEach(() => { window.localStorage.clear(); window.sessionStorage.clear(); });
+
+  it("a new tab remembers them, and another member on this device does not inherit them", async () => {
+    signIn("priya");
+    seen("notes_seen", true);
+    // A new tab: empty sessionStorage and freshly loaded modules, the same localStorage.
+    window.sessionStorage.clear();
+    vi.resetModules();
+    const next = (await import("./onboarding")).seen;
+    expect(next("notes_seen")).toBe(true);
+    expect(window.localStorage.getItem("wegotchu.notes_seen.priya")).toBe("true");
+    (await import("./api")).default.acceptSession({ token: "t", person_id: "nikhil", admin: false });
+    expect(next("notes_seen")).toBe(false);
+  });
+
+  it("with storage blocked the in-memory fallback is per member too", () => {
+    signIn("priya");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    seen("calendar_skipped", true);
+    expect(seen("calendar_skipped")).toBe(true);
+    signIn("nikhil");
+    expect(seen("calendar_skipped")).toBe(false);
   });
 });

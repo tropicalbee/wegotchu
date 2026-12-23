@@ -29,7 +29,6 @@ export type ForYouInput = {
   now: Date;
 };
 
-const COVERED = " is covered";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86_400_000;
@@ -74,10 +73,8 @@ function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, vie
 
 function appliedNote(item: Extract<InboxItem, { kind: "plan_applied" }>, viewerId: string, now: Date): ForYouNote {
   const label = dayLabel(item.applied_at, now);
-  const commitment = item.title.endsWith(COVERED) ? item.title.slice(0, -COVERED.length) : null;
-  const thanks = item.taker_id && item.taker_name && item.taker_id !== viewerId
-    ? commitment ? `Thank you for taking ${commitment}, ${item.taker_name}` : `Thank you, ${item.taker_name}`
-    : null;
+  // Short enough to sit on one line in the message box on a phone.
+  const thanks = item.taker_id && item.taker_name && item.taker_id !== viewerId ? `Thank you so much, ${firstName(item.taker_name)}` : null;
   return {
     key: `${item.kind}:${item.plan_id}`,
     plan_id: item.plan_id,

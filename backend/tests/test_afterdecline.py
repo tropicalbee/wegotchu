@@ -257,7 +257,7 @@ def test_decline_with_another_valid_plan_offers_it_and_starts_no_run(tmp_path):
             ]
             timeline = (await client.get("/thread")).json()
             item = next(i for i in timeline["items"] if i.get("run_id") == run_id)
-            assert item["summary"] == "William declined. Here is another option."
+            assert item["summary"] == "William can't this time. Here is another option."
             assert other in item["plan_ids"]
 
     asyncio.run(scenario())
@@ -363,6 +363,9 @@ def test_decline_without_another_plan_starts_one_rerun_that_respects_it(tmp_path
             old = (await client.get(f"/plans/{plan_id}/card")).json()
             assert old["retrying"] is False and old["gave_up"] is False
             assert old["next_plan_id"] is None
+            items = (await client.get("/thread")).json()["items"]
+            first = next(i for i in items if i.get("run_id") == run_id)
+            assert first["summary"] == "That one didn't work for everyone, so we tried again."
             marked = await household.read(
                 "MATCH (:Run {id: $id})-[:OVERRULED]->(o:Overrule) "
                 "RETURN o.person_id AS person, o.plan_id AS plan, o.reason AS reason",
