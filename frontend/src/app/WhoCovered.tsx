@@ -11,7 +11,7 @@ type Person = { person_id: string | null; name: string; load: number; covered: n
 type Cover = { date: string; by: string; for: string; reason: string | null };
 type Ledger = { window_days: number; half_life_days: number; people: Person[]; history: Cover[] };
 
-const day = (iso: string) =>
+export const day = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
 function Loads({ people }: { people: Person[] }) {
@@ -22,7 +22,7 @@ function Loads({ people }: { people: Person[] }) {
         <li key={p.name} className="grid grid-cols-[9rem_minmax(0,1fr)_7rem] items-center gap-4 border-b border-line py-3.5">
           <span className="flex items-center gap-2.5">
             <Face name={p.name} />
-            <span className="text-[0.9375rem] text-ink">{p.name}</span>
+            <span className="text-body text-ink">{p.name}</span>
           </span>
           <span className="relative h-1.5 overflow-hidden rounded-full bg-line" aria-hidden>
             <span
@@ -31,10 +31,10 @@ function Loads({ people }: { people: Person[] }) {
             />
           </span>
           <span className="text-right">
-            <span className="num block text-[0.875rem] text-ink-2 tabular-nums">
+            <span className="num block text-body text-ink-2 tabular-nums">
               {p.covered} of {p.total}
             </span>
-            {p.overloaded && <span className="block text-[0.75rem] text-ink-3">Gets a break</span>}
+            {p.overloaded && <span className="block text-caption text-ink-3">Gets a break</span>}
           </span>
         </li>
       ))}
@@ -47,12 +47,12 @@ function History({ covers }: { covers: Cover[] }) {
     <ol className="mt-4 flex flex-col">
       {covers.map((c, i) => (
         <li key={`${c.date}-${c.by}-${i}`} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-4 border-b border-line py-3">
-          <span className="num text-[0.8125rem] text-ink-3">{day(c.date)}</span>
+          <span className="num text-caption text-ink-3">{day(c.date)}</span>
           <span className="min-w-0">
-            <span className="block text-[0.9375rem] text-ink">
+            <span className="block text-body text-ink">
               {c.by} covered for {c.for}
             </span>
-            {c.reason && <span className="block truncate text-[0.8125rem] text-ink-3">{c.reason}</span>}
+            {c.reason && <span className="block truncate text-caption text-ink-3">{c.reason}</span>}
           </span>
         </li>
       ))}
@@ -80,15 +80,15 @@ export function WhoCovered({ client = api }: { client?: Api }) {
   return (
     <LaptopShell active="Who covered" client={client} mainClassName="overflow-y-auto">
           <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
-            <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Who covered</h1>
-            <div className="mt-1 max-w-[36rem] text-[0.875rem] leading-relaxed text-ink-3">
+            <h1 className="text-heading font-semibold tracking-[-0.02em] text-ink">Who covered</h1>
+            <div className="mt-1 max-w-[36rem] text-body leading-relaxed text-ink-3">
               {ledger
                 ? `The last ${ledger.window_days} days. Older covers count for less, half as much every ${ledger.half_life_days} days, so one busy week doesn’t follow anyone around.`
                 : error ? "" : <Skeleton className="h-10 w-full max-w-[32rem]" />}
             </div>
 
             {resting.length > 0 && (
-              <p className="mt-6 flex items-start gap-2.5 rounded-xl border border-line bg-pane px-4 py-3 text-[0.875rem] text-ink-2">
+              <p className="mt-6 flex items-start gap-2.5 rounded-xl border border-line bg-pane px-4 py-3 text-body text-ink-2">
                 <HeartHandshake className="mt-0.5 size-4 shrink-0 text-ink-3" strokeWidth={1.75} />
                 <span>
                   {resting.map((p) => p.name).join(" and ")} {resting.length === 1 ? "isn’t" : "aren’t"} asked first
@@ -103,19 +103,19 @@ export function WhoCovered({ client = api }: { client?: Api }) {
                 {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-11 rounded-xl" />)}
               </div>
             )}
-            {error && <p role="alert" className="mt-6 text-[0.875rem] text-ink-2">{error}</p>}
+            {error && <p role="alert" className="mt-6 text-body text-ink-2">{error}</p>}
             {ledger && <Loads people={ledger.people} />}
 
             {ledger && ledger.history.length > 0 && (
               <>
-                <h2 className="mt-10 text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">Every cover</h2>
+                <h2 className="mt-10 text-body font-semibold tracking-[-0.01em] text-ink">Every cover</h2>
                 <History covers={ledger.history} />
               </>
             )}
 
             <a
               href="/app/explore?preset=ledger.cypher"
-              className="mt-8 inline-flex items-center gap-2 text-[0.8125rem] text-ink-3 hover:text-ink"
+              className="mt-8 inline-flex items-center gap-2 text-caption text-ink-3 hover:text-ink"
             >
               See the query and the graph behind this
               <ArrowRight className="size-3.5" strokeWidth={2} />

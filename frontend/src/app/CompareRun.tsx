@@ -16,12 +16,12 @@ function Rules({ rules }: { rules: Rule[] }) {
     <ul className="divide-y divide-line">
       {rules.map((rule) => (
         <li key={rule.id} className="py-2.5">
-          <p className="flex items-center gap-2.5 text-[0.875rem]">
+          <p className="flex items-center gap-2.5 text-body">
             {rule.ok ? <Check className="size-4 shrink-0 text-ink-3" strokeWidth={2.25} aria-label="Pass" /> : <X className="size-4 shrink-0 text-ink" strokeWidth={2.5} aria-label="Fail" />}
             <span className={rule.ok ? "text-ink-2" : "text-ink"}>{rule.label}</span>
-            {!rule.ok && <Badge variant="outline" className="ml-auto h-6 rounded-full border-dashed border-ink-2 px-2.5 text-[0.75rem] text-ink">Broken</Badge>}
+            {!rule.ok && <Badge variant="outline" className="ml-auto h-6 rounded-full border-dashed border-ink-2 px-2.5 text-caption text-ink">Broken</Badge>}
           </p>
-          {rule.note && <p className="mt-1 pl-[1.625rem] text-[0.8125rem] text-ink-2">{rule.note}</p>}
+          {rule.note && <p className="mt-1 pl-[1.625rem] text-caption text-ink-2">{rule.note}</p>}
         </li>
       ))}
     </ul>
@@ -29,7 +29,7 @@ function Rules({ rules }: { rules: Rule[] }) {
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <p className="text-[0.8125rem] text-ink-3">{children}</p>;
+  return <p className="text-caption text-ink-3">{children}</p>;
 }
 
 function Side({ side, disruption }: { side: ComparisonSide; disruption: string }) {
@@ -39,23 +39,23 @@ function Side({ side, disruption }: { side: ComparisonSide; disruption: string }
     <section aria-label={title} className="flex w-full min-w-0 flex-col">
       <header className="flex items-center gap-2.5">
         <Persona who={graph ? "coordinator" : "cascade"} className="size-5" />
-        <h2 className="text-[1rem] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+        <h2 className="text-title font-semibold tracking-[-0.01em] text-ink">{title}</h2>
       </header>
-      {"missing" in side ? <p className="mt-5 text-[0.875rem] text-ink-2">No baseline for this run</p> : <>
-        <p className="mt-2 text-[0.8125rem] text-ink-3">{side.provider} · {side.model}</p>
+      {"missing" in side ? <p className="mt-5 text-body text-ink-2">No baseline for this run</p> : <>
+        <p className="mt-2 text-caption text-ink-3">{side.provider} · {side.model}</p>
         <div className="mt-5">
           <Label>{graph ? "With the household graph" : "Same model, flat calendar text, same checks"}</Label>
-          <div className="mt-2 min-h-[6rem] rounded-xl border border-line bg-paper px-4 py-3 text-[0.875rem] text-ink-2">{disruption}</div>
+          <div className="mt-2 min-h-[6rem] rounded-xl border border-line bg-paper px-4 py-3 text-body text-ink-2">{disruption}</div>
         </div>
         <div className="mt-6">
           <Label>Its answer</Label>
-          {side.changes.length ? <ul className="mt-1.5 space-y-2 text-[1.0625rem] leading-snug font-medium text-ink">{side.changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p className="mt-1.5 text-ink-2">No plan returned</p>}
+          {side.changes.length ? <ul className="mt-1.5 space-y-2 text-title leading-snug font-medium text-ink">{side.changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p className="mt-1.5 text-ink-2">No plan returned</p>}
         </div>
         <div className="mt-6 mb-5">
           <Label>Checked in a copy of the household, same five rules</Label>
           <div className="mt-1"><Rules rules={side.rules} /></div>
         </div>
-        {side.rules.length > 0 && <p className={cn("mt-auto flex items-center gap-2 rounded-xl px-4 py-3.5 text-[0.9375rem] font-medium", side.rules.every((rule) => rule.ok) ? "bg-fix-soft text-fix-ink" : "border border-dashed border-ink-2 text-ink")}>
+        {side.rules.length > 0 && <p className={cn("mt-auto flex items-center gap-2 rounded-xl px-4 py-3.5 text-body font-medium", side.rules.every((rule) => rule.ok) ? "bg-fix-soft text-fix-ink" : "border border-dashed border-ink-2 text-ink")}>
           {side.rules.every((rule) => rule.ok) ? <Check className="size-4 shrink-0" strokeWidth={2.5} /> : <X className="size-4 shrink-0" strokeWidth={2.5} />}
           {side.rules.every((rule) => rule.ok) ? "Passes all five checks" : `Breaks ${side.rules.filter((rule) => !rule.ok).length} of five checks`}
         </p>}
@@ -97,15 +97,15 @@ export function CompareRun({ client = api, runId }: { client?: Api; runId?: stri
   return (
     <div className="flex min-h-dvh items-start justify-center bg-paper px-0 py-0 sm:px-6 sm:py-10">
       <div className="w-full max-w-[72rem] overflow-hidden border-line sm:rounded-xl sm:border bg-window shadow-[inset_0_1px_0_var(--window-highlight),0_40px_120px_-40px_var(--window-shadow)]">
-        <div className="flex h-11 items-center gap-3 border-b border-line px-4 text-[0.875rem]">
+        <div className="flex h-11 items-center gap-3 border-b border-line px-4 text-body">
           <LogoMark className="size-4 text-ink-2" />
           <a href="/app/fixes" className="text-ink-3 hover:text-ink">Fixes</a>
           <span className="text-ink-3">/</span>
           <span className="truncate text-ink">Side by side</span>
         </div>
         <div className="border-b border-line px-5 py-6 sm:px-8">
-          <p className="text-[0.8125rem] text-ink-3">The same change, the same model, the same checks</p>
-          <h1 className="mt-1.5 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">{loaded ? disruption : "Compare with flat calendar"}</h1>
+          <p className="text-caption text-ink-3">The same change, the same model, the same checks</p>
+          <h1 className="mt-1.5 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">{loaded ? disruption : "Compare with flat calendar"}</h1>
         </div>
         {loading ? <div role="status" aria-busy="true" aria-label="Loading the comparison" className="grid grid-cols-1 gap-6 px-5 py-7 sm:px-8 md:grid-cols-2"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div> : error ? <p role="alert" className="px-8 py-7 text-ink-2">{error}</p> : !loaded ? <p className="px-8 py-7 text-ink-2">No runs yet. <a href="/app" className="underline">Open the family thread</a></p> : <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
           <div className="flex px-5 py-7 sm:px-8"><Side side={sides[0]} disruption={disruption} /></div>

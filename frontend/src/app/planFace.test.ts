@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardFace } from "./planFace";
 import type { Approval, Card } from "./threadModel";
+
+// The fixtures close on 15 Dec; answer times name the day when that is not today.
+beforeEach(() => vi.setSystemTime(new Date("2026-12-15T18:00:00Z")));
+afterEach(() => vi.useRealTimers());
 
 const approval = (person_id: string, name: string, decision: Approval["decision"] = null, reason: string | null = null): Approval => ({ person_id, name, decision, decided_by: null, decided_by_name: null, note: null, reason });
 

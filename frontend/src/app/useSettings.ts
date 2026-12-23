@@ -5,6 +5,7 @@ import { refreshFamily } from "./LaptopShell";
 import { navigate } from "./navigation";
 import { register } from "./screenCache";
 import { useOnboarding } from "./useOnboarding";
+import { COPY_FAILED, copyText } from "./copy";
 
 type Me = { person_id: string; name: string; admin: boolean; household_name?: string | null };
 export type CalendarLink = { connected: boolean; host: string | null; last_synced_at: string | null; last_error: string | null };
@@ -53,6 +54,15 @@ export function useSettings(client: Api = api) {
     window.setTimeout(() => setFlash((old) => ({ ...old, [key]: "" })), 2500);
   };
 
+  // The text a copy button could not copy, shown under its row for selecting by hand.
+  const [uncopied, setUncopied] = useState<Record<string, string>>({});
+  const copy = async (key: string, text: string, done: string) => {
+    const ok = await copyText(text);
+    setUncopied((old) => ({ ...old, [key]: ok ? "" : text }));
+    if (ok) flashFor(key, done);
+    else state.setErrors((old) => ({ ...old, [key]: COPY_FAILED }));
+  };
+
   const connectGoogle = () => state.action("google", async () => {
     const { auth_url } = await client.get<{ auth_url: string }>("/google/connect");
     window.location.assign(auth_url);
@@ -64,8 +74,7 @@ export function useSettings(client: Api = api) {
   /** A fresh subscribe link each time; making one replaces the previous link. */
   const copyFeed = () => state.action("feed", async () => {
     const { url } = await client.post<{ url: string }>("/me/calendar-feed", {});
-    await navigator.clipboard.writeText(url);
-    flashFor("feed", "Copied");
+    await copy("feed", url, "Copied");
   });
   const signOutDevice = (id: string) => state.action(`device:${id}`, async () => {
     await client.remove(`/me/devices/${encodeURIComponent(id)}`);
@@ -74,19 +83,18 @@ export function useSettings(client: Api = api) {
   const deviceLink = () => state.action("device-link", async () => {
     const reply = await client.post<{ url: string; expires_at: string }>("/me/device-link", {});
     const link = new URL(reply.url, window.location.origin).toString();
-    await navigator.clipboard.writeText(link);
-    flashFor("device-link", "Link copied, works for 15 minutes");
+    await copy("device-link", link, "Link copied, works for 15 minutes");
   });
   const signOut = () => state.action("sign-out", async () => {
     await client.signOut();
     navigate("/app/signed-out");
   });
-  return { ...state, flash, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut };
+  return { ...state, flash, uncopied, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut };
 }
 
 export type SettingsRow = {
   icon: typeof Link2; label: string; hint?: string; value?: string; action?: string; quiet?: boolean;
-  onClick?: () => unknown; busy?: boolean;
+  onClick?: () => unknown; busy?: boolean; selectable?: string;
 };
 export type SettingsGroup = { title: string; about: string; rows: SettingsRow[] };
 
@@ -106,10 +114,10 @@ export function settingsGroups(view: ReturnType<typeof useSettings>): SettingsGr
       ...(google.configured ? [google.connected
         ? { icon: RefreshCw, label: "Google Calendar", hint: view.errors.google || "Connected", action: "Disconnect", quiet: true, onClick: view.disconnectGoogle, busy: view.pending.google }
         : { icon: RefreshCw, label: "Google Calendar", hint: view.errors.google || "Fixes appear in a wegotchu calendar", action: "Connect", onClick: view.connectGoogle, busy: view.pending.google }] : []),
-      { icon: CalendarCheck, label: "Subscribe link", hint: view.errors.feed || "For Apple, Google or Outlook calendars", action: view.flash.feed || "Copy link", onClick: view.copyFeed, busy: view.pending.feed },
+      { icon: CalendarCheck, label: "Subscribe link", hint: view.errors.feed || "For Apple, Google or Outlook calendars", action: view.flash.feed || "Copy link", onClick: view.copyFeed, busy: view.pending.feed, selectable: view.uncopied.feed },
     ] },
     { title: "Your agent", about: "Only your agent reads these. Your family sees its yes, no or counter.", rows: [
-      { icon: NotebookPen, label: "Private notes", value: String(data.notes), onClick: () => navigate("/app/notes") },
+      { icon: NotebookPen, label: "Private notes", value: String(data.notes), onClick: () => navigate("/app/notes?from=settings") },
       { icon: Lock, label: "What can change if it clashes", onClick: () => navigate("/app/understood?from=settings") },
     ] },
     { title: "Signed in", about: "Signing one out leaves your others working.", rows: data.devices.map((device) => device.current

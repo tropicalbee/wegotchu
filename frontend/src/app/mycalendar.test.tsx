@@ -178,7 +178,7 @@ describe("Your calendar page", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Pick up Kofi/ }));
     const sheet = await screen.findByRole("dialog");
     fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(await within(sheet).findByText("a run is already in progress")).toBeTruthy();
+    expect(await within(sheet).findByText("wegotchu is working on a fix. Try again in a minute.")).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 

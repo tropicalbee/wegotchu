@@ -4,16 +4,17 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "./Sheet";
 import type { CardFace } from "./planFace";
 import type { Card } from "./threadModel";
+import { answerTime } from "./forYou";
 
-export const OUTLINE = "h-11 rounded-full border-line-strong bg-transparent text-[0.9375rem] text-ink hover:bg-raised";
-const FILLED = "h-11 rounded-full text-[0.9375rem]";
+export const OUTLINE = "h-control rounded-full border-line-strong bg-transparent text-body text-ink hover:bg-raised";
+const FILLED = "h-control rounded-full text-body";
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ink/70 disabled:opacity-50";
 
-function SheetTop({ title, onClose }: { title: string; onClose: () => void }) {
+export function SheetTop({ title, onClose }: { title: string; onClose: () => void }) {
   return <>
     <span aria-hidden className="mx-auto block h-1 w-9 rounded-full bg-line-strong" />
     <header className="mt-3 flex items-center">
-      <h2 className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+      <h2 className="text-title font-semibold tracking-[-0.01em] text-ink">{title}</h2>
       <button type="button" aria-label="Close" onClick={onClose} className={`-mr-2.5 ml-auto grid size-11 place-items-center rounded-full text-ink-3 hover:bg-raised hover:text-ink ${FOCUS}`}><X aria-hidden className="size-[1.125rem]" strokeWidth={2} /></button>
     </header>
   </>;
@@ -22,21 +23,21 @@ function SheetTop({ title, onClose }: { title: string; onClose: () => void }) {
 /** One grouped list, as the app's Settings and calendar pages group rows. */
 function Group({ label, children }: { label?: ReactNode; children: ReactNode }) {
   return <section className="mt-4">
-    {label && <h3 className="mb-1.5 px-1 text-[0.8125rem] text-ink-3">{label}</h3>}
+    {label && <h3 className="mb-1.5 px-1 text-caption text-ink-3">{label}</h3>}
     <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper/40">{children}</ul>
   </section>;
 }
 function Row({ left, right, sub }: { left: ReactNode; right?: ReactNode; sub?: string }) {
-  return <li className="flex min-h-12 items-baseline gap-3 px-4 py-3 text-[0.9375rem]">
-    <span className="min-w-0 text-ink">{left}{sub && <span className="block text-[0.8125rem] text-ink-2">{sub}</span>}</span>
-    {right && <span className="ml-auto shrink-0 text-right text-[0.875rem] text-ink-3">{right}</span>}
+  return <li className="flex min-h-12 items-baseline gap-3 px-4 py-3 text-body">
+    <span className="min-w-0 text-ink">{left}{sub && <span className="block text-caption text-ink-2">{sub}</span>}</span>
+    {right && <span className="ml-auto shrink-0 text-right text-body text-ink-3">{right}</span>}
   </li>;
 }
 function TapRow({ label, value, onClick, disabled }: { label: string; value?: string; onClick: () => void; disabled?: boolean }) {
   return <li>
-    <button type="button" onClick={onClick} disabled={disabled} className={`flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-[0.9375rem] hover:bg-raised/60 active:bg-raised ${FOCUS}`}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-body hover:bg-raised/60 active:bg-raised ${FOCUS}`}>
       <span className="text-ink">{label}</span>
-      {value && <span className="ml-auto text-[0.875rem] text-ink-3">{value}</span>}
+      {value && <span className="ml-auto text-body text-ink-3">{value}</span>}
       <ChevronRight aria-hidden className={`size-4 shrink-0 text-ink-3 ${value ? "" : "ml-auto"}`} strokeWidth={2} />
     </button>
   </li>;
@@ -58,7 +59,7 @@ type DetailsProps = {
   download: () => unknown; goTo?: (planId: string) => void;
 };
 export function DetailsSheet({ card, viewerId, face, busy, downloading, onClose, approve, decline, cancel, answerFor, download, goTo }: DetailsProps) {
-  const by = card.closes_at ? card.closes_at.slice(11, 16) : null;
+  const by = answerTime(card.closes_at, new Date());
   const waitingOn = new Map(card.decide_for.map((person) => [person.person_id, person]));
   return <Sheet title={card.title} onClose={onClose}>
     <SheetTop title={card.title} onClose={onClose} />
@@ -73,7 +74,7 @@ export function DetailsSheet({ card, viewerId, face, busy, downloading, onClose,
         return <Row key={approval.person_id} left={approval.person_id === viewerId ? "You" : approval.name} right={answerOf(approval.decision)} sub={sub} />;
       })}
     </Group>}
-    <p className="mt-3 px-1 text-[0.8125rem] text-ink-3 [text-wrap:pretty]">
+    <p className="mt-3 px-1 text-caption text-ink-3 [text-wrap:pretty]">
       {card.checked ? "No clashes with anyone’s calendar." : "This plan still has clashes."}
       {card.fairness && ` Fair to you: you’ve taken ${card.fairness.covered} of the last ${card.fairness.of} fixes.`}
     </p>
@@ -90,9 +91,9 @@ export function DeclineSheet({ onClose, send }: { onClose: () => void; send: (re
   const [text, setText] = useState("");
   return <Sheet title="Decline this plan?" onClose={onClose}>
     <SheetTop title="Decline this plan?" onClose={onClose} />
-    <label htmlFor="decline-reason" className="mt-3 block text-[0.8125rem] text-ink-2">Reason, if you want to give one</label>
-    <textarea id="decline-reason" rows={3} maxLength={200} value={text} onChange={(event) => setText(event.target.value)} className="mt-1.5 w-full resize-none rounded-2xl border border-line-strong bg-paper px-4 py-3 text-[1rem] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/70" />
-    <p className="mt-2 px-1 text-[0.8125rem] text-ink-3">Your family sees it. wegotchu then looks for another fix.</p>
+    <label htmlFor="decline-reason" className="mt-3 block text-caption text-ink-2">Reason, if you want to give one</label>
+    <textarea id="decline-reason" rows={3} maxLength={200} value={text} onChange={(event) => setText(event.target.value)} className="mt-1.5 w-full resize-none rounded-2xl border border-line-strong bg-paper px-4 py-3 text-field text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/70" />
+    <p className="mt-2 px-1 text-caption text-ink-3">Your family sees it. wegotchu then looks for another fix.</p>
     <div className="mt-5 grid grid-cols-2 gap-3">
       <Button variant="outline" onClick={onClose} className={OUTLINE}>Keep the plan</Button>
       <Button onClick={() => send(text.trim() || undefined)} className={FILLED}>Decline</Button>
@@ -103,7 +104,7 @@ export function DeclineSheet({ onClose, send }: { onClose: () => void; send: (re
 export function AnswerForSheet({ name, onClose, yes, no }: { name: string; onClose: () => void; yes: () => void; no: () => void }) {
   return <Sheet title={`Answer for ${name}`} onClose={onClose}>
     <SheetTop title={`Answer for ${name}`} onClose={onClose} />
-    <p className="mt-2 text-[0.9375rem] text-ink-2 [text-wrap:pretty]">{name} hasn’t joined yet. The family will see that you answered for them.</p>
+    <p className="mt-2 text-body text-ink-2 [text-wrap:pretty]">{name} hasn’t joined yet. The family will see that you answered for them.</p>
     <div className="mt-5 grid grid-cols-2 gap-3">
       <Button onClick={yes} className={FILLED}>Yes for {name}</Button>
       <Button variant="outline" onClick={no} className={OUTLINE}>No for {name}</Button>
@@ -114,7 +115,7 @@ export function AnswerForSheet({ name, onClose, yes, no }: { name: string; onClo
 export function CancelSheet({ onClose, confirm }: { onClose: () => void; confirm: () => void }) {
   return <Sheet title="Cancel this plan?" onClose={onClose}>
     <SheetTop title="Cancel this plan?" onClose={onClose} />
-    <p className="mt-2 text-[0.9375rem] text-ink-2 [text-wrap:pretty]">No one’s calendar changes, and the family is told.</p>
+    <p className="mt-2 text-body text-ink-2 [text-wrap:pretty]">No one’s calendar changes, and the family is told.</p>
     <div className="mt-5 grid grid-cols-2 gap-3">
       <Button variant="outline" onClick={onClose} className={OUTLINE}>Keep the plan</Button>
       <Button onClick={confirm} className={FILLED}>Cancel it</Button>

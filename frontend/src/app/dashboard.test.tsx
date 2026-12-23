@@ -256,7 +256,7 @@ describe("For you on a laptop", () => {
     return { post };
   }
 
-  it("the sidebar button opens the right-edge panel and closes it again", async () => {
+  it("the bell opens the right-edge panel and closes it again", async () => {
     await desktop();
     await press(toggle());
     expect(panel()?.className).toContain("w-[24.5rem]");
@@ -268,7 +268,7 @@ describe("For you on a laptop", () => {
     for (const name of SEED) expect(document.body.textContent).not.toContain(name);
   });
 
-  it("moving focus back to the sidebar button leaves the panel open, so Enter closes it", async () => {
+  it("moving focus back to the bell leaves the panel open, so Enter closes it", async () => {
     await desktop();
     await press(toggle());
     await act(async () => { toggle().focus(); await new Promise((resolve) => setTimeout(resolve, 5)); });
@@ -286,7 +286,7 @@ describe("For you on a laptop", () => {
     expect(document.activeElement).toBe(box());
   });
 
-  it("Close gives the focus back to the sidebar button", async () => {
+  it("Close gives the focus back to the bell", async () => {
     await desktop();
     await press(toggle());
     await press(within(panel()!).getByRole("button", { name: "Close" }));

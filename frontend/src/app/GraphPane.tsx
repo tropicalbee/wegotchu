@@ -94,27 +94,27 @@ export function GraphPane({ graph, detail }: { graph: GraphData | null; detail: 
   return (
     <aside aria-label="Household graph" className="hidden min-h-0 flex-col border-l border-line xl:flex">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-        <span className="text-[0.875rem] text-ink">Household graph</span>
-        <span className="text-[0.75rem] text-ink-3">Live from Relate</span>
+        <span className="text-body text-ink">Household graph</span>
+        <span className="text-caption text-ink-3">Live from Relate</span>
       </div>
       <div className="h-[19rem] shrink-0 px-3 pt-3">
         {graph ? <HouseholdGraph graph={graph} detail={detail} /> : <Skeleton role="status" aria-busy="true" aria-label="Loading the household graph" className="size-full rounded-xl" />}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-4 py-4 [scrollbar-width:none]">
-        <p className="text-[0.8125rem] text-ink-3">Plans tried in a sandbox copy</p>
-        <p className="mt-0.5 text-[0.75rem] text-ink-3">
+        <p className="text-caption text-ink-3">Plans tried in a sandbox copy</p>
+        <p className="mt-0.5 text-caption text-ink-3">
           Each one in its own throwaway Relate graph (<code className="font-mono text-ink-2">:memory:</code>)
         </p>
         {plans.length === 0 ? (
-          <p className="mt-2.5 text-[0.8125rem] text-ink-3">{detail ? "This fix tried no plans." : "No fixes yet. Tell the family what changed."}</p>
+          <p className="mt-2.5 text-caption text-ink-3">{detail ? "This fix tried no plans." : "No fixes yet. Start with @wegotchu to tell us what changed."}</p>
         ) : (
           <ul className="mt-2.5 flex flex-col gap-2">
             {plans.map((plan) => {
               const verdict = planVerdict(plan, chosen, list);
               return (
                 <li key={plan.plan_id} className={cn("rounded-xl border px-3.5 py-3", verdict.ok ? "border-[var(--fix-edge)] bg-fix-soft" : "border-line bg-pane")}>
-                  <p className={cn("text-[0.875rem] leading-snug", verdict.ok ? "text-ink" : "text-ink-2")}>{graph ? planTitle(plan, graph) : "..."}</p>
-                  <p className={cn("mt-1 flex items-center gap-1.5 text-[0.75rem]", verdict.ok ? "text-fix-ink" : "text-ink-3")}>
+                  <p className={cn("text-body leading-snug", verdict.ok ? "text-ink" : "text-ink-2")}>{graph ? planTitle(plan, graph) : "..."}</p>
+                  <p className={cn("mt-1 flex items-center gap-1.5 text-caption", verdict.ok ? "text-fix-ink" : "text-ink-3")}>
                     {verdict.ok ? <Check className="size-3.5" strokeWidth={2.5} /> : <X className="size-3.5" strokeWidth={2} />}
                     {verdict.text}
                   </p>
@@ -124,7 +124,7 @@ export function GraphPane({ graph, detail }: { graph: GraphData | null; detail: 
           </ul>
         )}
         {chosen && (
-          <p className="mt-4 flex items-center gap-1.5 text-[0.75rem] text-ink-3">
+          <p className="mt-4 flex items-center gap-1.5 text-caption text-ink-3">
             <ShieldCheck className="size-3.5" strokeWidth={1.75} />
             {chosen.violations.length === 0 ? "Every rule passes for the chosen plan" : `${chosen.violations.length} rule problems in the chosen plan`}
           </p>

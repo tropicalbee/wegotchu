@@ -64,7 +64,8 @@ describe("admin family screen", () => {
     render(<Household client={api} />);
     fireEvent.click(await screen.findByRole("button", { name: /Nikhil/ }));
     let dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: /Send a new link/ })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /Send a new link/ })).toBeNull();
+    expect(within(dialog).getByText("Lost their phone? Sign Nikhil out everywhere first, then a new link works.")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Name, role and driving/ })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Sign Nikhil out everywhere/ })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -112,7 +113,7 @@ describe("admin family screen", () => {
     render(<Household client={api} />);
     expect(await screen.findByText("112 calls, no daily limit")).toBeTruthy();
     expect(screen.queryByRole("meter")).toBeNull();
-    expect(screen.getByText("1 places have no travel times yet")).toBeTruthy();
+    expect(screen.getByText("1 place has no travel times yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Places and travel times/ }));
     expect(location.pathname).toBe("/app/places");
   });
@@ -141,8 +142,9 @@ describe("admin family screen", () => {
     expect(await screen.findByText("The Patel household")).toBeTruthy();
   });
 
-  it("replaces spent joined-member invites and scopes copied state to its person", async () => {
-    const { api } = client();
+  it("gives a new link to someone signed out, and scopes copied state to its person", async () => {
+    const { api, admin } = client();
+    admin.people[1].signed_in = false;
     const copy = vi.fn(async () => undefined);
     vi.stubGlobal("navigator", { onLine: true, clipboard: { writeText: copy } });
     render(<Household client={api} />);
@@ -155,5 +157,32 @@ describe("admin family screen", () => {
     fireEvent.click(screen.getByRole("button", { name: /Amira/ }));
     expect(screen.queryByRole("button", { name: /Copied/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Send a new link/ })).toBeTruthy();
+  });
+
+  it("reloads after a new link, so Not invited yet becomes Hasn’t joined yet", async () => {
+    const { api, admin } = client();
+    const amira = admin.people[2] as { invite?: string };
+    amira.invite = "none";
+    vi.mocked(api.post).mockImplementation(async () => { amira.invite = "waiting"; return { code: "wgi_new" }; });
+    vi.stubGlobal("navigator", { onLine: true, clipboard: { writeText: vi.fn(async () => undefined) } });
+    render(<Household client={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Amira.*Not invited yet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send a new link/ }));
+    expect(await within(await screen.findByRole("dialog")).findByText(/Hasn’t joined yet/)).toBeTruthy();
+  });
+
+  it("opens the edit sheet without an old save error", async () => {
+    const { api } = client();
+    vi.mocked(api.patch).mockRejectedValueOnce(new ApiError(409, "that name is taken"));
+    render(<Household client={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Nikhil/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Name, role and driving/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Amira" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("that name is taken");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Amira/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Name, role and driving/ }));
+    expect(screen.queryByText("that name is taken")).toBeNull();
   });
 });

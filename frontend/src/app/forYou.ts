@@ -13,7 +13,7 @@ export type ForYouNote = {
   who: string | null;
   title: string;
   body: string;
-  /** `by` renders "by <time>"; text is "HH:MM" or a day label. */
+  /** `by` renders "by <time>"; text is an answer time or a day label. */
   when: { by: boolean; text: string } | null;
   covered: boolean;
   /** Composer draft for Say thanks, or null for no button. */
@@ -39,25 +39,39 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 // The backend already sends household time, so the clock is read off the string, never through Date.
 const clock = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : null);
 
-/** Today, Yesterday, a weekday within the week, else "9 Dec"; compared at the string's own offset, not the machine's. */
-export function dayLabel(iso: string, now: Date): string {
+/** The string's date and how many days before today it falls, compared at the string's own offset, not the machine's. */
+function daysAgo(iso: string, now: Date) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.exec(iso ?? "");
-  if (!match || Number.isNaN(now.getTime())) return "";
+  if (!match || Number.isNaN(now.getTime())) return null;
   const [, year, month, day, zone] = match;
   const offset = zone === "Z" ? 0 : (zone[0] === "-" ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(4, 6)));
   const local = new Date(now.getTime() + offset * 60_000);
   const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
   const then = Date.UTC(Number(year), Number(month) - 1, Number(day));
-  const days = Math.round((today - then) / DAY_MS);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  if (days > 1 && days < 7) return WEEKDAYS[new Date(then).getUTCDay()];
-  return `${Number(day)} ${MONTHS[Number(month) - 1]}`;
+  return { days: Math.round((today - then) / DAY_MS), weekday: WEEKDAYS[new Date(then).getUTCDay()], date: `${Number(day)} ${MONTHS[Number(month) - 1]}` };
 }
 
-function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, viewerId: string): ForYouNote {
+/** Today, Yesterday, a weekday within the week, else "9 Dec". */
+export function dayLabel(iso: string, now: Date): string {
+  const at = daysAgo(iso, now);
+  if (!at) return "";
+  if (at.days === 0) return "Today";
+  if (at.days === 1) return "Yesterday";
+  return at.days > 1 && at.days < 7 ? at.weekday : at.date;
+}
+
+/** When an answer is due: "09:00" today, "Thu 09:00" within six days, else "9 Jan 09:00". */
+export function answerTime(iso: string | null | undefined, now: Date): string | null {
+  const time = clock(iso);
+  if (!iso || !time) return null;
+  const at = daysAgo(iso, now);
+  if (!at || at.days === 0) return time;
+  return `${at.days < 0 && at.days >= -6 ? at.weekday : at.date} ${time}`;
+}
+
+function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, viewerId: string, now: Date): ForYouNote {
   const asker = item.reporter_id && item.reporter_id !== viewerId ? item.reporter_name : null;
-  const by = clock(item.closes_at);
+  const by = answerTime(item.closes_at, now);
   return {
     key: `${item.kind}:${item.plan_id}`,
     plan_id: item.plan_id,
@@ -115,7 +129,7 @@ export function buildForYou(input: ForYouInput): ForYou {
     if (seen.has(key)) return;
     if (item.kind === "approval_requested") {
       const closes = item.closes_at ? Date.parse(item.closes_at) : Number.NaN;
-      needs.push({ note: needsNote(item, input.viewerId), closes: Number.isNaN(closes) ? Number.POSITIVE_INFINITY : closes, index });
+      needs.push({ note: needsNote(item, input.viewerId, input.now), closes: Number.isNaN(closes) ? Number.POSITIVE_INFINITY : closes, index });
     } else if (item.kind === "plan_applied") {
       earlier.push(appliedNote(item, input.viewerId, input.now));
     } else {

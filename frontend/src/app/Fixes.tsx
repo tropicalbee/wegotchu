@@ -157,7 +157,7 @@ function Repair({ repair, fixed, large }: { repair: NonNullable<Fix["repair"]>; 
 
 function Who({ fix }: { fix: Fix }) {
   return (
-    <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] whitespace-nowrap">
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption whitespace-nowrap">
       <span className="flex items-center gap-1.5 text-ink-3">
         <Persona who={fix.byId ?? "agent"} className="size-4" />
         {fix.by} reported it
@@ -181,8 +181,8 @@ export function Fixes({ client = api }: { client?: Api }) {
   return (
     <LaptopShell active="Fixes" client={client} mainClassName="overflow-y-auto [scrollbar-width:none]">
       <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
-        <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
-        <div className="mt-1 text-[0.875rem] text-ink-3">
+        <h1 className="text-heading font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
+        <div className="mt-1 text-body text-ink-3">
           {loading ? <Skeleton className="h-5 w-64" /> : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [open.length && `${open.length} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ")}
         </div>
         {loading && (
@@ -190,7 +190,7 @@ export function Fixes({ client = api }: { client?: Api }) {
             {[0, 1, 2].map((row) => <Skeleton key={row} className="h-11 rounded-xl" />)}
           </div>
         )}
-        {error && <p role="alert" className="mt-4 text-[0.875rem] text-ink-2">{error}</p>}
+        {error && <p role="alert" className="mt-4 text-body text-ink-2">{error}</p>}
 
         {open.map((fix) => (
           <a
@@ -200,15 +200,15 @@ export function Fixes({ client = api }: { client?: Api }) {
             className="mt-6 flex items-center gap-7 rounded-2xl border border-line-strong bg-pane p-6 transition-colors hover:border-ink-3"
           >
             <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-3 text-[0.8125rem] text-ink-3">
+              <span className="flex items-baseline gap-3 text-caption text-ink-3">
                 <span className="min-w-0 truncate">“{fix.said}”</span>
                 <span className="num shrink-0">{fix.when}</span>
               </span>
-              <span className="mt-2.5 block text-[1.125rem] leading-snug font-semibold tracking-[-0.015em] text-ink">{fix.title}</span>
-              <span className="mt-1 block text-[0.875rem] text-ink-2">{fix.outcome}</span>
+              <span className="mt-2.5 block text-title leading-snug font-semibold tracking-[-0.015em] text-ink">{fix.title}</span>
+              <span className="mt-1 block text-body text-ink-2">{fix.outcome}</span>
               <span className="mt-4 flex flex-col items-start gap-3">
                 {fix.waiting.length > 0 && (
-                  <Badge variant="outline" className="border-line-strong text-[0.75rem] text-ink-2">
+                  <Badge variant="outline" className="border-line-strong text-caption text-ink-2">
                     <CircleDashed className="size-3" strokeWidth={2} /> Waiting on {fix.waiting.join(" and ")}
                   </Badge>
                 )}
@@ -221,7 +221,7 @@ export function Fixes({ client = api }: { client?: Api }) {
 
         {done.length > 0 && (
           <>
-            <h2 className="mt-10 text-[0.8125rem] font-normal text-ink-3">Fixed</h2>
+            <h2 className="mt-10 text-caption font-normal text-ink-3">Fixed</h2>
             <ol className="mt-2.5 flex flex-col">
               {done.map((fix) => (
                 <li key={fix.id} className="border-b border-line last:border-b-0">
@@ -233,10 +233,10 @@ export function Fixes({ client = api }: { client?: Api }) {
                     {fix.repair && <Repair repair={fix.repair} fixed />}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-3">
-                        <span className="min-w-0 truncate text-[0.9375rem] font-medium text-ink">{fix.title}</span>
-                        <span className="num ml-auto shrink-0 text-[0.8125rem] text-ink-3">{fix.when}</span>
+                        <span className="min-w-0 truncate text-body font-medium text-ink">{fix.title}</span>
+                        <span className="num ml-auto shrink-0 text-caption text-ink-3">{fix.when}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[0.8125rem] text-ink-3">“{fix.said}”</span>
+                      <span className="mt-0.5 block truncate text-caption text-ink-3">“{fix.said}”</span>
                       <span className="mt-2.5 block"><Who fix={fix} /></span>
                     </span>
                   </a>
@@ -252,7 +252,7 @@ export function Fixes({ client = api }: { client?: Api }) {
 
 function Tag({ tone, children }: { tone: "broken" | "hop"; children: React.ReactNode }) {
   return (
-    <Badge variant="outline" className={cn("shrink-0 text-[0.8125rem]", tone === "broken" ? "border-dashed border-ink-2 text-ink" : "border-line-strong text-ink-2")}>
+    <Badge variant="outline" className={cn("shrink-0 text-caption", tone === "broken" ? "border-dashed border-ink-2 text-ink" : "border-line-strong text-ink-2")}>
       {children}
     </Badge>
   );
@@ -312,8 +312,8 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
       }
       aside={<GraphPane graph={pane.graph} detail={pane.detail} />}
     >
-      <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3.5 px-8 pt-7 pb-12 text-[0.9375rem] leading-snug">
-        {error && <p role="alert" className="text-[0.875rem] text-ink-2">{error}</p>}
+      <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3.5 px-8 pt-7 pb-12 text-body leading-snug">
+        {error && <p role="alert" className="text-body text-ink-2">{error}</p>}
         {!detail && !error && (
           <div role="status" aria-busy="true" aria-label="Loading this fix" className="flex flex-col gap-3.5">
             <Skeleton className="h-6 w-3/4" />
@@ -331,7 +331,7 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
                   <span className="font-medium">{fix?.by ?? "Someone"}</span>: {disruption?.text ?? fix?.said}
                 </h1>
                 {disruption && (
-                  <p className="num mt-0.5 text-[0.875rem] text-ink-3">
+                  <p className="num mt-0.5 text-body text-ink-3">
                     Matched to {disruption.title}
                     {disruption.new_end ? `, now ends ${clock(disruption.new_end)}` : disruption.new_start ? `, now starts ${clock(disruption.new_start)}` : ""}.
                   </p>
@@ -347,7 +347,7 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
             ))}
 
             {(detail.messages ?? []).length > 0 && (
-              <div className="mt-1 rounded-lg border border-line bg-pane p-3.5 font-mono text-[0.8125rem] leading-[1.75]" aria-label="What the agents said">
+              <div className="mt-1 rounded-lg border border-line bg-pane p-3.5 font-mono text-caption leading-[1.75]" aria-label="What the agents said">
                 {(detail.messages ?? []).map((line) => (
                   <div key={line.id} className="grid grid-cols-[3rem_6.25rem_minmax(0,1fr)] gap-x-2">
                     <samp className="num text-ink-3">{clock(line.ts)}</samp>
@@ -366,11 +366,11 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
                 <PlanCard card={card} viewerId={thread.member?.person_id ?? ""} wide pending={thread.pending[card.plan_id]} downloading={thread.pending.download} failed={thread.failed[card.plan_id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} />
               </div>
             ) : (
-              chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-[0.875rem] text-ink-3">No plan worked for everyone. Ask someone directly, or change the plan by hand.</p>
+              chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-body text-ink-3">No plan worked for everyone. Ask someone directly, or change the plan by hand.</p>
             )}
 
             {others.length > 0 && (
-              <nav className="mt-2 text-[0.8125rem]" aria-label="Ask why">
+              <nav className="mt-2 text-caption" aria-label="Ask why">
                 <span className="text-ink-3">Ask why</span>
                 <ul className="mt-2 flex flex-col gap-2">
                   {others.map((person) => <AskWhy key={person.id} client={client} runId={runId} person={person} />)}

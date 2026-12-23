@@ -50,13 +50,13 @@ export function Understood({ client = api }: { client?: Api }) {
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">2 of 3</span>}
+        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-caption text-ink-3">2 of 3</span>}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">Here’s what we understood</h1>
-        <p className="mt-2 text-[0.9375rem] text-ink-2">Tap yes or no. Your agent uses this when a plan breaks.</p>
-        <p className="mt-3 flex items-center gap-1.5 text-[0.8125rem] text-ink-3">
+        <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">Here’s what we understood</h1>
+        <p className="mt-2 text-body text-ink-2">Tap yes or no. Your agent uses this when a plan breaks.</p>
+        <p className="mt-3 flex items-center gap-1.5 text-caption text-ink-3">
           <Lock className="size-3.5" strokeWidth={2} />
           Marks what only your agent sees.
         </p>
@@ -65,19 +65,19 @@ export function Understood({ client = api }: { client?: Api }) {
         <ul className="mt-6 flex flex-col gap-8">
           {plans.map((plan) => (
             <li key={plan.id}>
-              <h2 className="text-[1rem] font-semibold tracking-[-0.01em] text-ink">{plan.title}</h2>
-              <p className="num text-[0.8125rem] text-ink-3">{plan.when}</p>
+              <h2 className="text-title font-semibold tracking-[-0.01em] text-ink">{plan.title}</h2>
+              <p className="num text-caption text-ink-3">{plan.when}</p>
 
               <ul className="mt-3 divide-y divide-line border-y border-line">
                 {plan.guesses.map((g) => (
                   <li key={g.id} className="flex items-center gap-3 py-2.5">
-                    <span className="min-w-0 flex-1 text-[0.9375rem] text-ink">{g.reason}</span>
+                    <span className="min-w-0 flex-1 text-body text-ink">{g.reason}</span>
                     <YesNo answer={state.answers[g.id]} onAnswer={(answer) => state.answer(g.id, answer)} />
                   </li>
                 ))}
               </ul>
 
-              <p className="mt-4 flex items-center gap-1.5 text-[0.8125rem] text-ink-2">
+              <p className="mt-4 flex items-center gap-1.5 text-caption text-ink-2">
                 <Lock aria-label="Private" className="size-3.5 text-ink-3" strokeWidth={2} />
                 If it clashes
               </p>
@@ -88,7 +88,7 @@ export function Understood({ client = api }: { client?: Api }) {
                     type="button"
                     aria-pressed={plan.flex === f} onClick={() => state.chooseFlexibility(plan.id, f)}
                     className={cn(
-                      "h-9 rounded-full border px-3.5 text-[0.875rem] transition-colors active:bg-raised",
+                      "h-control-sm rounded-full border px-3.5 text-caption transition-colors active:bg-raised",
                       plan.flex === f ? "border-ink bg-ink text-paper" : "border-line-strong text-ink-2 hover:text-ink",
                     )}
                   >
@@ -102,8 +102,8 @@ export function Understood({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button disabled={state.pending.confirm || state.status === "loading"} onClick={() => void state.confirm()} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{state.pending.confirm ? "Saving..." : "Looks right"}</Button>
-        <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">Anything you skip, your agent asks about later.</p>
+        <Button disabled={state.pending.confirm || state.status === "loading"} onClick={() => void state.confirm()} className="h-control w-full rounded-full text-body active:opacity-85">{state.pending.confirm ? "Saving..." : "Looks right"}</Button>
+        <p className="mt-2.5 text-center text-caption text-ink-3">Anything you skip, your agent asks about later.</p>
       </footer>
     </div>
   );

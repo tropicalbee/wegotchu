@@ -3,6 +3,7 @@ import { ArrowRight, Check, Copy, KeyRound, Lock } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { COPY_FAILED, copyText } from "../app/copy";
 
 export function Divider() {
   return (
@@ -140,16 +141,14 @@ const COMMANDS = [
 export function RunIt() {
   const [tab, setTab] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const current = COMMANDS[tab];
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(current.lines.join("\n"));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
+    const done = await copyText(current.lines.join("\n"));
+    setCopied(done);
+    setFailed(!done);
+    if (done) window.setTimeout(() => setCopied(false), 1600);
   };
 
   return (
@@ -171,6 +170,7 @@ export function RunIt() {
                 onClick={() => {
                   setTab(i);
                   setCopied(false);
+                  setFailed(false);
                 }}
                 className={cn(
                   "relative h-11 px-3 text-[0.8125rem] transition-colors",
@@ -204,6 +204,7 @@ export function RunIt() {
             {copied ? <Check className="text-fix" /> : <Copy />}
           </Button>
         </div>
+        {failed && <p role="alert" className="px-4 pb-3 text-[0.875rem] text-ink-2">{COPY_FAILED}</p>}
       </div>
       <p className="mt-4 text-[0.875rem] text-ink-3">
         Live agents are optional: set LLM_PROVIDER to nvidia, groq or gemini and add your key in .env.

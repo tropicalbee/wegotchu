@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import api, { type Api } from "./api";
 import { seen, type Checklist, type Me } from "./onboarding";
 import { useOnboarding } from "./useOnboarding";
+import { copyText } from "./copy";
 
 export function useInvites(client: Api = api) {
   const load = useCallback(async () => { const [checklist, me] = await Promise.all([client.get<Checklist>("/household/checklist"), client.get<Me>("/me")]); return { ...checklist, me }; }, [client]);
@@ -28,11 +29,9 @@ export function useInvites(client: Api = api) {
       try { await navigator.share({ title: "Join our family", text: "Join our family on wegotchu", url }); return; }
       catch (error) { if (error instanceof Error && error.name === "AbortError") return; }
     }
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(url); setCopied((old) => ({ ...old, [personId]: true }));
-        timers.current.push(setTimeout(() => setCopied((old) => ({ ...old, [personId]: false })), 2000)); return;
-      } catch { /* The selectable link works when clipboard permission is denied. */ }
+    if (await copyText(url)) {
+      setCopied((old) => ({ ...old, [personId]: true }));
+      timers.current.push(setTimeout(() => setCopied((old) => ({ ...old, [personId]: false })), 2000)); return;
     }
     setLinks((old) => ({ ...old, [personId]: url }));
   });

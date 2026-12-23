@@ -60,3 +60,6 @@ export function extractSetup(value: string) {
   try { return new URL(trimmed).hash ? new URLSearchParams(new URL(trimmed).hash.slice(1)).get("setup") ?? "" : trimmed; }
   catch { return trimmed; }
 }
+
+export const placeCount = (count: number) => `${count} ${count === 1 ? "place" : "places"}`;
+export const noTravelTimes = (count: number) => `${placeCount(count)} ${count === 1 ? "has" : "have"} no travel times yet`;

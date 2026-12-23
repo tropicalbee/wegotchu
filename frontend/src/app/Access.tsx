@@ -5,6 +5,7 @@ import { useState } from "react";
 import api, { ApiError, type Api } from "./api";
 import { navigate } from "./navigation";
 import { FieldError } from "./OnboardingState";
+import { COPY_FAILED, copyText } from "./copy";
 
 // Two small access screens, both passwordless: the recovery code and signed out.
 
@@ -25,7 +26,7 @@ function Shell({ children, back, title }: { children: React.ReactNode; back?: bo
           <span className="w-10" />
         )}
         {title ? (
-          <h1 className="mx-auto text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+          <h1 className="mx-auto text-body font-semibold tracking-[-0.01em] text-ink">{title}</h1>
         ) : (
           <LogoMark className="mx-auto h-7 text-ink" />
         )}
@@ -43,17 +44,17 @@ function Footer({ children }: { children: React.ReactNode }) {
 function Title({ children, sub }: { children: React.ReactNode; sub: string }) {
   return (
     <>
-      <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">{children}</h1>
-      <p className="mt-2 text-[0.9375rem] text-ink-2">{sub}</p>
+      <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">{children}</h1>
+      <p className="mt-2 text-body text-ink-2">{sub}</p>
     </>
   );
 }
 
-const field = "h-11 w-full rounded-xl border border-line-strong bg-pane px-3.5 text-[1rem] text-ink placeholder:text-ink-3";
+const field = "h-control w-full rounded-xl border border-line-strong bg-pane px-3.5 text-field text-ink placeholder:text-ink-3";
 
 /** Shown once, right after setup: the admin's way back in without the server. */
 export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <Shell>
       <main className="min-h-0 flex-1 overflow-y-auto px-5">
@@ -64,23 +65,24 @@ export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: 
           Save your recovery code
         </Title>
         <div className="mt-7 rounded-2xl border border-line-strong bg-pane p-4">
-          <p className="num font-mono text-[1.0625rem] leading-relaxed tracking-[0.02em] break-all text-ink">
+          <p className="num font-mono text-title leading-relaxed tracking-[0.02em] break-all text-ink">
             {code}
           </p>
           <Button
             disabled={!code}
-            onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => setCopied(false)); }}
+            onClick={() => void copyText(code).then(setCopied)}
             variant="outline"
-            className="mt-3 h-9 rounded-full border-line-strong bg-transparent px-3.5 text-[0.875rem] active:bg-raised"
+            className="mt-3 h-control-sm rounded-full border-line-strong bg-transparent px-3.5 text-caption active:bg-raised"
           >
             <Copy className="size-4" strokeWidth={1.75} />
             {copied ? "Copied" : "Copy"}
           </Button>
+          {copied === false && <p role="alert" className="mt-2 text-caption text-ink-2">{COPY_FAILED}</p>}
         </div>
-        <p className="mt-3 text-[0.8125rem] text-ink-3">Keep it in your password manager or somewhere only you can reach.</p>
+        <p className="mt-3 text-caption text-ink-3">Keep it in your password manager or somewhere only you can reach.</p>
       </main>
       <Footer>
-        <Button onClick={onSaved} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
+        <Button onClick={onSaved} className="h-control w-full rounded-full text-body active:opacity-85">
           <Check className="size-4" strokeWidth={2.5} />
           I saved it
         </Button>
@@ -109,16 +111,16 @@ export function SignedOut({ client = api }: { client?: Api }) {
         <Title sub="wegotchu has no passwords. Ask anyone in your family to send you a new link, or paste a code here.">
           Welcome back
         </Title>
-        <label htmlFor="code" className="mt-7 block text-[0.8125rem] text-ink-2">
+        <label htmlFor="code" className="mt-7 block text-caption text-ink-2">
           Link or code
         </label>
         <input id="code" value={code} onChange={(event) => setCode(event.target.value)} disabled={pending} placeholder="Paste it here" autoComplete="off" spellCheck={false} className={`mt-1.5 ${field}`} />
         <FieldError message={error} />
-        <p className="mt-6 text-[0.8125rem] text-ink-2">On your other phone or laptop already?</p>
-        <p className="mt-1 text-[0.875rem] text-ink-3">Open Settings there, then Use on another device.</p>
+        <p className="mt-6 text-caption text-ink-2">On your other phone or laptop already?</p>
+        <p className="mt-1 text-body text-ink-3">Open Settings there, then Use on another device.</p>
       </main>
       <Footer>
-        <Button disabled={!code.trim() || pending} onClick={() => void join()} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? "Checking..." : "Continue"}</Button>
+        <Button disabled={!code.trim() || pending} onClick={() => void join()} className="h-control w-full rounded-full text-body active:opacity-85">{pending ? "Checking..." : "Continue"}</Button>
       </Footer>
     </Shell>
   );

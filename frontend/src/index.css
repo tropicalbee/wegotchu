@@ -107,6 +107,38 @@
   --radius-xl: 1rem;
 }
 
+/*
+ * The app's only text sizes and control heights. The landing page keeps its own.
+ *            phone  laptop
+ * badge       11     11    the number in a count
+ * caption     13     13    names, times, hints, every small button (h-control-sm)
+ * body        15     14    what people read, and full-size buttons (h-control)
+ * field       16     14    text fields (iOS zooms in below 16)
+ * title       17     16    the title of a card or sheet
+ * heading     24     20    the name of a screen
+ */
+@theme {
+  --text-badge: 0.6875rem;
+  --text-caption: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-field: 1rem;
+  --text-title: 1.0625rem;
+  --text-heading: 1.5rem;
+  --spacing-control: 2.75rem;
+  --spacing-control-sm: 2.25rem;
+}
+/* A mouse or trackpad too: a phone held sideways keeps 16px fields and full-size targets. */
+@media (min-width: 48rem) and (pointer: fine) {
+  :root {
+    --text-body: 0.875rem;
+    --text-field: 0.875rem;
+    --text-title: 1rem;
+    --text-heading: 1.25rem;
+    --spacing-control: 2.25rem;
+    --spacing-control-sm: 2rem;
+  }
+}
+
 @layer base {
   html,
   body {
@@ -208,6 +240,12 @@
     vertical-align: -0.12em;
     background: var(--ink-3);
     animation: caret 1s steps(1) infinite;
+  }
+  @keyframes bell-swing {
+    20% { transform: rotate(14deg); }
+    40% { transform: rotate(-11deg); }
+    60% { transform: rotate(7deg); }
+    80% { transform: rotate(-4deg); }
   }
   @keyframes caret {
     50% {

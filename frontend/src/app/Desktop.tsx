@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import api, { type Api } from "./api";
-import { Composer, chipsFor, type Draft } from "./Composer";
-import { ForYouSheet, scrollToPlan } from "./ForYouSheet";
+import { Composer, chipsFor } from "./Composer";
 import { GraphPane } from "./GraphPane";
 import { Face, LaptopShell, Sidebar } from "./LaptopShell";
 import type { GraphData, RunDetail } from "./runModel";
@@ -50,33 +49,21 @@ export function Desktop({ client = api }: { client?: Api }) {
   const runId = latestRunId(thread);
   const pane = useRunPane(client, runId, threadVersion(thread));
   const provider = pane.detail?.provider;
-  const [forYouOpen, setForYouOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
   return (
     <LaptopShell
       active="Family thread"
       client={client}
-      forYou={{ count: thread.forYou.count, open: forYouOpen, onOpen: () => setForYouOpen((open) => !open) }}
       mainClassName="flex min-w-0 flex-col"
-      badge={provider ? <span className="rounded-md border border-line px-2 py-0.5 font-mono text-[0.75rem] text-ink-3">{provider}</span> : null}
+      badge={provider ? <span className="rounded-md border border-line px-2 py-0.5 font-mono text-caption text-ink-3">{provider}</span> : null}
       aside={<GraphPane graph={pane.graph} detail={pane.detail} />}
     >
       {thread.state.offline && (
-        <p role="status" className="border-b border-line px-8 py-2 text-[0.8125rem] text-ink-3">You’re offline. Your messages will wait.</p>
+        <p role="status" className="border-b border-line px-8 py-2 text-caption text-ink-3">You’re offline. Your messages will wait.</p>
       )}
       <ThreadLog thread={thread} wide />
       <div className="mx-auto w-full max-w-[42rem] px-5 pb-3">
-        <Composer chips={chipsFor(thread.people, thread.member?.person_id)} send={thread.send} pending={Boolean(thread.pending.send)} offline={thread.state.offline} draft={draft} />
+        <Composer chips={chipsFor(thread.people, thread.member?.person_id)} send={thread.send} pending={Boolean(thread.pending.send)} offline={thread.state.offline} />
       </div>
-      {forYouOpen && <ForYouSheet
-        forYou={thread.forYou}
-        status={thread.forYouStatus}
-        retry={thread.retry}
-        placement="panel"
-        onClose={() => setForYouOpen(false)}
-        onOpenPlan={(planId) => { setForYouOpen(false); requestAnimationFrame(() => scrollToPlan(planId)); }}
-        onThank={(text) => { setForYouOpen(false); setDraft({ id: Date.now(), text }); }}
-      />}
     </LaptopShell>
   );
 }

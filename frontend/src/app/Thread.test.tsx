@@ -4,8 +4,9 @@ import { Thread, ThreadLog } from "./Thread.tsx";
 import { PlanCard } from "./PlanCard";
 import { Join } from "./Join";
 import { useThread } from "./useThread";
+import { useForYou } from "./useForYou";
 import { chipsFor, Composer } from "./Composer";
-import { peek } from "./screenCache";
+import { invalidate, peek } from "./screenCache";
 import type { Api } from "./api";
 import type { Approval, Card } from "./threadModel";
 
@@ -64,7 +65,7 @@ describe("family thread", () => {
     render(<Thread client={api} />);
     expect(await screen.findByText("Tell the family what changed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Running late" }));
-    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("I’m running late, till ");
+    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("@wegotchu I’m running late, till ");
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Message the family"), { target: { value: "Running late" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -299,7 +300,7 @@ describe("For you in the family thread", () => {
   it("fetches a card only for a declined item, once per refresh", async () => {
     const declinedCard = cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] });
     const { api, calls } = inboxClient([REQUEST, APPLIED, DECLINED], { p3: declinedCard });
-    const { result } = renderHook(() => useThread(api));
+    const { result } = renderHook(() => useForYou(api));
     await waitFor(() => expect(result.current.forYou.earlier.map((n) => n.plan_id)).toEqual(["p2", "p3"]));
     await act(async () => { await result.current.retry(); });
     const cardCalls = calls.filter((path) => path.endsWith("/card"));
@@ -311,7 +312,7 @@ describe("For you in the family thread", () => {
   it("a declined plan already in the thread is read once per refresh, not twice", async () => {
     const card = cardOf({ plan_id: "p1", run_id: "r1", state: "declined", gave_up: true, approvals: [approval("mira", "Mira", "decline")] });
     const { api, calls } = inboxClient([{ ...DECLINED, plan_id: "p1" }], { p1: card }, [RUN]);
-    const { result } = renderHook(() => useThread(api));
+    const { result } = renderHook(() => useForYou(api));
     await waitFor(() => expect(result.current.forYou.earlier).toHaveLength(1));
     await act(async () => { await result.current.retry(); });
     expect(calls.filter((path) => path === "/plans/p1/card")).toHaveLength(2);
@@ -320,7 +321,7 @@ describe("For you in the family thread", () => {
   it("a declined note follows its card when the retry gives up", async () => {
     const cards = { p3: cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] }) };
     const { api } = inboxClient([DECLINED], cards);
-    const { result } = renderHook(() => useThread(api));
+    const { result } = renderHook(() => useForYou(api));
     await waitFor(() => expect(result.current.forYou.earlier[0]?.body).toBe("We’re finding another way."));
     cards.p3 = { ...cards.p3, retrying: false, gave_up: true };
     await act(async () => { await result.current.retry(); });
@@ -330,7 +331,7 @@ describe("For you in the family thread", () => {
   it("a declined card that failed once is asked for again on the next refresh", async () => {
     const cards: Record<string, Card> = {};
     const { api, calls } = inboxClient([DECLINED], cards);
-    const { result } = renderHook(() => useThread(api));
+    const { result } = renderHook(() => useForYou(api));
     await waitFor(() => expect(calls).toContain("/plans/p3/card"));
     expect(result.current.forYou.earlier).toEqual([]);
     cards.p3 = cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] });
@@ -348,6 +349,7 @@ describe("For you in the family thread", () => {
     await screen.findByRole("button", { name: "For you" });
     await waitFor(() => expect(peek(api, "thread")).toBeTruthy());
     first.unmount();
+    invalidate(api, "for-you");
     get.mockImplementation(async (path: string) => path === "/me/inbox" ? new Promise((resolve) => { answer = resolve; }) : base(path));
     render(<Thread client={api} />);
     fireEvent.click(screen.getByRole("button", { name: "For you" }));
@@ -360,11 +362,11 @@ describe("For you in the family thread", () => {
 
   it("a failing card fetch for a declined item drops only that note and raises no thread error", async () => {
     const { api } = inboxClient([REQUEST, DECLINED]);
-    const { result } = renderHook(() => useThread(api));
-    await waitFor(() => expect(result.current.forYou.count).toBe(1));
-    await waitFor(() => expect(result.current.state.status).toBe("ready"));
-    expect(result.current.forYou.earlier).toEqual([]);
-    expect(result.current.error).toBe("");
+    const { result } = renderHook(() => ({ inbox: useForYou(api), thread: useThread(api) }));
+    await waitFor(() => expect(result.current.inbox.forYou.count).toBe(1));
+    await waitFor(() => expect(result.current.thread.state.status).toBe("ready"));
+    expect(result.current.inbox.forYou.earlier).toEqual([]);
+    expect(result.current.thread.error).toBe("");
   });
 
   it("Say thanks closes the sheet and fills the message box without sending", async () => {
@@ -384,7 +386,7 @@ describe("For you in the family thread", () => {
     const original = Element.prototype.scrollIntoView;
     const media = window.matchMedia;
     Element.prototype.scrollIntoView = scroll;
-    window.matchMedia = ((query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" })) as typeof window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)", addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
     try {
       const cards = { p1: cardOf({ plan_id: "p1", run_id: "r1", state: "declined", next_plan_id: "p2", approvals: [approval("mira", "Mira", "decline")] }), p2: cardOf({ plan_id: "p2", run_id: "r1" }) };
       const { api } = inboxClient([], cards, [{ ...RUN, plan_ids: ["p1", "p2"] }]);
@@ -422,12 +424,13 @@ describe("For you in the family thread", () => {
     await screen.findByRole("button", { name: "For you" });
     await waitFor(() => expect(peek(api, "thread")).toBeTruthy());
     first.unmount();
+    invalidate(api, "for-you");
     get.mockImplementation(async (path: string) => { if (path === "/me/inbox") throw new Error("down"); return base(path); });
-    const { result } = renderHook(() => useThread(api));
-    await waitFor(() => expect(result.current.error).not.toBe(""));
-    await act(async () => { await result.current.loadOlder(); });
-    expect(result.current.error).toBe("");
-    expect(result.current.forYouStatus).toBe("error");
+    const { result } = renderHook(() => ({ inbox: useForYou(api), thread: useThread(api) }));
+    await waitFor(() => expect(result.current.inbox.status).toBe("error"));
+    await act(async () => { await result.current.thread.loadOlder(); });
+    expect(result.current.thread.error).toBe("");
+    expect(result.current.inbox.status).toBe("error");
   });
 
   it("tapping a Needs you card closes the sheet and scrolls to the plan card", async () => {

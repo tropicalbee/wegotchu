@@ -50,7 +50,7 @@ describe("buildForYou", () => {
   });
 
   it("the close time is read from the string with no timezone shift", () => {
-    const { needs } = buildForYou(input([request({ closes_at: "2026-12-15T21:15:00+05:30" })]));
+    const { needs } = buildForYou(input([request({ closes_at: "2026-12-16T21:15:00+05:30" })]));
     expect(needs[0].when).toEqual({ by: true, text: "21:15" });
   });
 

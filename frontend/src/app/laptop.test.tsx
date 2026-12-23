@@ -85,20 +85,10 @@ describe("laptop sidebar", () => {
     expect(window.location.pathname).toBe("/app/covered");
   });
 
-  it("shows For you right after Family thread only when the thread passes it, and the button opens the panel", async () => {
+  it("has no For you entry; the bell is in the title bar", async () => {
     const { api } = client();
-    const onOpen = vi.fn();
-    render(<Sidebar active="Family thread" client={api} forYou={{ count: 2, open: false, onOpen }} />);
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    const entries = Array.from(nav.children).map((element) => element.getAttribute("aria-label") ?? element.textContent);
-    expect(entries.slice(0, 2)).toEqual(["Family thread", "For you, 2 need you"]);
-    const button = within(nav).getByRole("button", { name: "For you, 2 need you" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(button.textContent).toContain("2");
-    fireEvent.click(button);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    cleanup();
-    render(<Sidebar active="Fixes" client={api} />);
+    render(<Sidebar active="Family thread" client={api} />);
+    await screen.findByText("Nikhil");
     expect(screen.queryByRole("button", { name: /For you/ })).toBeNull();
   });
 });

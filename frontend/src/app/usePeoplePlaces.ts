@@ -30,9 +30,10 @@ export function usePeoplePlaces(client: Api = api) {
     }
   };
   const addPlace = (name: string, owner_id: string | null = null) => state.action("place", async () => { const place = await client.post<{ id: string }>("/household/places", { name, owner_id }); refreshFamily(client); await state.retry(); return place; });
+  const renamePlace = (id: string, name: string) => state.action(`rename:${id}`, async () => { await client.patch(`/household/places/${encodeURIComponent(id)}`, { name }); refreshFamily(client); await state.retry(); return true; });
   const travel = (from_id: string, to_id: string, minutes: number) => state.action(`travel:${from_id}:${to_id}`, async () => {
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 600) throw new ApiError(422, "Use a whole number from 1 to 600 minutes");
     await client.put("/household/travel", { from_id, to_id, minutes }); refreshFamily(client); await state.retry(); return true;
   });
-  return { ...state, draftPeople, addPerson, saveDrafts, addPlace, travel };
+  return { ...state, draftPeople, addPerson, saveDrafts, addPlace, renamePlace, travel };
 }

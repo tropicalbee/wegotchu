@@ -7,6 +7,7 @@ import api, { type Api } from "./api";
 import { navigate } from "./navigation";
 import { useInvites } from "./useInvites";
 import { OnboardingState, FieldError } from "./OnboardingState";
+import { COPY_FAILED } from "./copy";
 
 // Design state: Sarah on step 3. William has joined, Ellie's link is copied, Emma's is not sent yet.
 
@@ -14,7 +15,7 @@ function Face({ name, joined }: { name: string; joined?: boolean }) {
   return (
     <Avatar className="size-10 border border-line-strong">
       <AvatarFallback
-        className={cn("text-[0.875rem] font-medium", joined ? "bg-fix-soft text-fix-ink" : "bg-raised text-ink-2")}
+        className={cn("text-body font-medium", joined ? "bg-fix-soft text-fix-ink" : "bg-raised text-ink-2")}
       >
         {name[0]}
       </AvatarFallback>
@@ -37,12 +38,12 @@ export function Invites({ client = api }: { client?: Api }) {
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        <span className="num w-10 text-right text-[0.8125rem] text-ink-3">3 of 3</span>
+        <span className="num w-10 text-right text-caption text-ink-3">3 of 3</span>
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">Invite your family</h1>
-        <p className="mt-2 text-[0.9375rem] text-ink-2">
+        <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">Invite your family</h1>
+        <p className="mt-2 text-body text-ink-2">
           Send each person their own link. It works once, for 24 hours, and sets up their agent.
         </p>
 
@@ -52,12 +53,13 @@ export function Invites({ client = api }: { client?: Api }) {
             <li key={p.person_id} className="flex items-center gap-3 py-3">
               <Face name={p.name} joined={p.state === "joined"} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[0.9375rem] font-medium text-ink">{p.name}</span>
-                <span className={cn("block text-[0.8125rem]", p.state === "joined" ? "text-fix-ink" : "text-ink-3")}>
+                <span className="block text-body font-medium text-ink">{p.name}</span>
+                <span className={cn("block text-caption", p.state === "joined" ? "text-fix-ink" : "text-ink-3")}>
                   {p.state === "joined" ? "Joined" : p.state === "copied" ? "Link copied, not joined yet" : "Not sent yet"}
                 </span>
                 <FieldError message={state.errors[p.person_id]} />
-                {state.links[p.person_id] && <span className="block select-all break-all text-[0.8125rem] text-ink-3">{state.links[p.person_id]}</span>}
+                {state.links[p.person_id] && <span role="alert" className="block text-caption text-ink-2">{COPY_FAILED}</span>}
+                {state.links[p.person_id] && <span className="block select-all break-all text-caption text-ink-3">{state.links[p.person_id]}</span>}
               </span>
               {p.state === "joined" ? (
                 <Check className="size-4 text-fix" strokeWidth={2.5} aria-label="Joined" />
@@ -77,7 +79,7 @@ export function Invites({ client = api }: { client?: Api }) {
                     variant="outline"
                     disabled={state.pending[p.person_id]}
                     onClick={() => void state.send(p.person_id, true)}
-                    className="h-9 rounded-full border-line-strong bg-transparent px-3.5 text-[0.875rem] text-ink active:bg-raised"
+                    className="h-control-sm rounded-full border-line-strong bg-transparent px-3.5 text-caption text-ink active:bg-raised"
                   >
                     <Share className="size-4" strokeWidth={1.75} />
                     {state.pending[p.person_id] ? "Sending..." : "Send"}
@@ -88,12 +90,12 @@ export function Invites({ client = api }: { client?: Api }) {
           ))}
         </ul>
 
-        {(state.data?.people ?? []).filter((p) => !p.has_agent).map((p) => <p key={p.person_id} className="mt-4 text-[0.8125rem] text-ink-3">{p.name} has no phone or agent. They are still in every plan.</p>)}
+        {(state.data?.people ?? []).filter((p) => !p.has_agent).map((p) => <p key={p.person_id} className="mt-4 text-caption text-ink-3">{p.name} has no phone or agent. They are still in every plan.</p>)}
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button onClick={() => navigate("/app/calendar")} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">Add your calendar</Button>
-        <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">Next, connect your own calendar.</p>
+        <Button onClick={() => navigate("/app/calendar")} className="h-control w-full rounded-full text-body active:opacity-85">Add your calendar</Button>
+        <p className="mt-2.5 text-center text-caption text-ink-3">Next, connect your own calendar.</p>
       </footer>
     </div>
   );

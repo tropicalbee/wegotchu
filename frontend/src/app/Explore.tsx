@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import api, { type Api } from "./api";
 import { LaptopShell } from "./LaptopShell";
 import { message } from "./useOnboarding";
+import { COPY_FAILED, copyText } from "./copy";
 
 // Presets are the repo's queries/explore files, served by GET /query/presets. Each pairs its table query with the
 // subgraph behind the answer (`graph`), so a preset can be drawn even when its table is values only.
@@ -17,14 +18,12 @@ const MCP = `relate serve --mcp stdio \\
 /** Ask the same graph from your own Claude, over MCP, read only. Opens from one quiet line. */
 function OwnClaude({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(MCP.replace(/\\\n\s*/g, ""));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
+    const done = await copyText(MCP.replace(/\\\n\s*/g, ""));
+    setCopied(done);
+    setFailed(!done);
+    if (done) window.setTimeout(() => setCopied(false), 2000);
   };
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center p-6">
@@ -37,7 +36,7 @@ function OwnClaude({ onClose }: { onClose: () => void }) {
       >
         <header className="flex items-center gap-2.5">
           <Bot className="size-4 text-ink-2" strokeWidth={1.75} />
-          <h2 id="mcp-title" className="text-[1rem] font-semibold tracking-[-0.01em] text-ink">
+          <h2 id="mcp-title" className="text-title font-semibold tracking-[-0.01em] text-ink">
             Ask from your own Claude
           </h2>
           <button
@@ -49,17 +48,17 @@ function OwnClaude({ onClose }: { onClose: () => void }) {
             <X className="size-4" strokeWidth={2} />
           </button>
         </header>
-        <p className="mt-2 text-[0.875rem] leading-relaxed text-ink-2">
+        <p className="mt-2 text-body leading-relaxed text-ink-2">
           Connect Claude Code or Claude Desktop over MCP and ask in plain words, like “who covered most this month?”.
         </p>
         <div className="relative mt-4 rounded-xl border border-line bg-paper">
-          <pre className="overflow-x-auto px-4 py-3.5 pr-12 font-mono text-[0.75rem] leading-[1.7] text-ink">{MCP}</pre>
+          <pre className="overflow-x-auto px-4 py-3.5 pr-12 font-mono text-caption leading-[1.7] text-ink">{MCP}</pre>
           <button
             type="button"
             onClick={() => void copy()}
             aria-label={copied ? "Copied" : "Copy command"}
             className={cn(
-              "absolute top-2.5 right-2.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[0.75rem] transition-colors",
+              "absolute top-2.5 right-2.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-caption transition-colors",
               copied ? "text-fix-ink" : "text-ink-3 hover:bg-raised hover:text-ink",
             )}
           >
@@ -70,7 +69,8 @@ function OwnClaude({ onClose }: { onClose: () => void }) {
             {copied ? "Command copied" : ""}
           </span>
         </div>
-        <ul className="mt-4 flex flex-col gap-1.5 text-[0.8125rem] text-ink-2">
+        {failed && <p role="alert" className="mt-2 text-caption text-ink-2">{COPY_FAILED}</p>}
+        <ul className="mt-4 flex flex-col gap-1.5 text-caption text-ink-2">
           {["Read only: it can never change a plan", "Private notes stay sealed in each person’s store"].map((line) => (
             <li key={line} className="flex items-center gap-2">
               <Check className="size-3.5 shrink-0 text-ink-3" strokeWidth={2.25} />
@@ -112,10 +112,10 @@ function isGraphValue(value: unknown): value is GraphValue {
 
 /** A node reads as its label and name; a relationship as its type. Raw property bags never reach the table. */
 function GraphCell({ value }: { value: GraphValue }) {
-  if (value.kind === "rel") return <span className="font-mono text-[0.75rem] text-ink-3">{value.type}</span>;
+  if (value.kind === "rel") return <span className="font-mono text-caption text-ink-3">{value.type}</span>;
   return (
     <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-      <span className="text-[0.75rem] text-ink-3">{value.labels[0]}</span>
+      <span className="text-caption text-ink-3">{value.labels[0]}</span>
       <span>{value.caption}</span>
     </span>
   );
@@ -237,7 +237,7 @@ export function Explore({ client = api }: { client?: Api }) {
             title={off ? "This answer is values only. Return nodes to draw it." : undefined}
             onClick={() => setView(v)}
             className={cn(
-              "h-7 rounded-full px-3 text-[0.8125rem] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              "h-control-sm rounded-full px-3 text-caption transition-colors disabled:cursor-not-allowed disabled:opacity-40",
               (v === "Graph") === graph ? "bg-raised text-ink" : "text-ink-3 enabled:hover:text-ink",
             )}
           >
@@ -258,11 +258,11 @@ export function Explore({ client = api }: { client?: Api }) {
           >
             {graph ? (
               <div className="flex items-center gap-3">
-                <span className="text-[0.875rem] text-ink">{edited ? "Your query" : preset?.name}</span>
+                <span className="text-body text-ink">{edited ? "Your query" : preset?.name}</span>
                 <button
                   type="button"
                   onClick={() => setView("Table")}
-                  className="text-[0.8125rem] text-ink-3 underline-offset-4 hover:text-ink hover:underline"
+                  className="text-caption text-ink-3 underline-offset-4 hover:text-ink hover:underline"
                 >
                   Edit query
                 </button>
@@ -270,10 +270,10 @@ export function Explore({ client = api }: { client?: Api }) {
               </div>
             ) : (
             <>
-            <h1 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-ink">Explore the household graph</h1>
-            <p className="mt-1 text-[0.875rem] text-ink-3">
+            <h1 className="text-heading font-semibold tracking-[-0.02em] text-ink">Explore the household graph</h1>
+            <p className="mt-1 text-body text-ink-3">
               Every answer is a Cypher query on the family’s Relate graph, stored in{" "}
-              <code className="font-mono text-[0.8125rem] text-ink-2">relate-data/household</code>.
+              <code className="font-mono text-caption text-ink-2">relate-data/household</code>.
             </p>
 
             <div className="mt-6 flex flex-wrap gap-1.5">
@@ -284,7 +284,7 @@ export function Explore({ client = api }: { client?: Api }) {
                   aria-pressed={q.file === active}
                   onClick={() => choose(q.file)}
                   className={cn(
-                    "h-8 rounded-full border px-3 text-[0.8125rem] transition-colors",
+                    "h-control-sm rounded-full border px-3 text-caption transition-colors",
                     q.file === active ? "border-ink bg-ink text-paper" : "border-line-strong text-ink-2 hover:text-ink",
                   )}
                 >
@@ -294,7 +294,7 @@ export function Explore({ client = api }: { client?: Api }) {
             </div>
 
             {loadError && (
-              <p role="alert" className="mt-3 text-[0.875rem] text-ink-2">
+              <p role="alert" className="mt-3 text-body text-ink-2">
                 {loadError}
               </p>
             )}
@@ -306,7 +306,7 @@ export function Explore({ client = api }: { client?: Api }) {
               <div className="relative bg-pane">
                 <pre
                   aria-hidden
-                  className="pointer-events-none px-5 py-4 font-mono text-[0.78125rem] leading-[1.8] whitespace-pre-wrap text-ink-2"
+                  className="pointer-events-none px-5 py-4 font-mono text-caption leading-[1.8] whitespace-pre-wrap text-ink-2"
                 >
                   <Highlighted code={text + "\n"} />
                 </pre>
@@ -318,19 +318,19 @@ export function Explore({ client = api }: { client?: Api }) {
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void run(text);
                   }}
-                  className="absolute inset-0 block size-full resize-none bg-transparent px-5 py-4 font-mono text-[0.78125rem] leading-[1.8] text-transparent caret-ink outline-none selection:bg-raised selection:text-ink"
+                  className="absolute inset-0 block size-full resize-none bg-transparent px-5 py-4 font-mono text-caption leading-[1.8] text-transparent caret-ink outline-none selection:bg-raised selection:text-ink"
                 />
               </div>
               <div className="flex h-11 items-center gap-2 border-t border-line bg-pane px-3 pl-5">
-                <span className="flex items-center gap-1.5 text-[0.75rem] text-ink-3">
+                <span className="flex items-center gap-1.5 text-caption text-ink-3">
                   <Lock className="size-3.5" strokeWidth={1.75} />
                   Read only, up to 50 rows
                 </span>
-                <span className="ml-auto text-[0.75rem] text-ink-3">Ctrl + Enter</span>
+                <span className="ml-auto text-caption text-ink-3">Ctrl + Enter</span>
                 <Button
                   onClick={() => void run(text)}
                   disabled={query.running || !text.trim()}
-                  className="h-8 rounded-full px-3.5 text-[0.8125rem] active:opacity-85"
+                  className="h-control-sm rounded-full px-3.5 text-caption active:opacity-85"
                 >
                   <Play className="size-3.5" strokeWidth={2} />
                   {query.running ? "Running..." : "Run"}
@@ -339,7 +339,7 @@ export function Explore({ client = api }: { client?: Api }) {
             </div>
 
             <div className="mt-6 flex items-center gap-3">
-              <span className="num text-[0.75rem] text-ink-3">
+              <span className="num text-caption text-ink-3">
                 {query.answer
                   ? `${query.answer.rows.length} ${query.answer.rows.length === 1 ? "row" : "rows"}${query.answer.ms !== undefined ? `, ${query.answer.ms} ms` : ""}`
                   : query.running
@@ -371,32 +371,32 @@ export function Explore({ client = api }: { client?: Api }) {
                   {(drawing || !frame.url) && (
                     <div
                       role={frame.error ? "alert" : "status"}
-                      className="absolute inset-0 grid place-items-center rounded-xl border border-line bg-pane text-[0.8125rem] text-ink-3"
+                      className="absolute inset-0 grid place-items-center rounded-xl border border-line bg-pane text-caption text-ink-3"
                     >
                       {frame.error || "Drawing with Relate..."}
                     </div>
                   )}
                 </div>
-                <figcaption className="mt-2 text-[0.75rem] text-ink-3">
+                <figcaption className="mt-2 text-caption text-ink-3">
                   Drawn by Relate’s own <code className="font-mono text-ink-2">relate.viz</code>
                   {edited ? " from your query." : " from the part of the graph behind this answer."}
                 </figcaption>
               </figure>
             ) : (
             query.error ? (
-              <p role="alert" className="mt-3 rounded-xl border border-line bg-pane px-4 py-3 font-mono text-[0.8125rem] text-ink-2">
+              <p role="alert" className="mt-3 rounded-xl border border-line bg-pane px-4 py-3 font-mono text-caption text-ink-2">
                 {query.error}
               </p>
             ) : query.answer && query.answer.rows.length === 0 ? (
-              <p className="mt-3 text-[0.875rem] text-ink-3">No rows. The graph has nothing that matches.</p>
+              <p className="mt-3 text-body text-ink-3">No rows. The graph has nothing that matches.</p>
             ) : query.answer ? (
               <div
                 aria-busy={query.running}
                 className={cn("mt-3 overflow-x-auto transition-opacity", query.running && "opacity-40")}
               >
-                <table className="w-full text-left text-[0.875rem]">
+                <table className="w-full text-left text-body">
                   <thead>
-                    <tr className="border-b border-line text-[0.75rem] text-ink-3">
+                    <tr className="border-b border-line text-caption text-ink-3">
                       {query.answer.columns.map((column) => (
                         <th
                           key={column}
@@ -424,7 +424,7 @@ export function Explore({ client = api }: { client?: Api }) {
                                 "py-2.5 pr-6 last:pr-0",
                                 c === 0 ? "text-ink" : "text-ink-2",
                                 typeof value === "number" && "num text-right tabular-nums",
-                                id && "font-mono text-[0.8125rem] text-ink-3",
+                                id && "font-mono text-caption text-ink-3",
                               )}
                             >
                               {id ? `${value.slice(0, 8)}…` : isGraphValue(value) ? <GraphCell value={value} /> : cell(value)}
@@ -443,7 +443,7 @@ export function Explore({ client = api }: { client?: Api }) {
             <button
               type="button"
               onClick={() => setMcp(true)}
-              className="mt-8 flex items-center gap-2 text-[0.8125rem] text-ink-3 hover:text-ink"
+              className="mt-8 flex items-center gap-2 text-caption text-ink-3 hover:text-ink"
             >
               <Bot className="size-4" strokeWidth={1.75} />
               Prefer plain words? Ask from your own Claude

@@ -18,7 +18,7 @@ const ROLES = ["Partner", "Child", "Grandparent", "Sibling", "Other"];
 function Face({ name, className }: { name: string; className?: string }) {
   return (
     <Avatar className={cn("size-10 border border-line-strong", className)}>
-      <AvatarFallback className="bg-raised text-[0.875rem] font-medium text-ink-2">{name[0]}</AvatarFallback>
+      <AvatarFallback className="bg-raised text-body font-medium text-ink-2">{name[0]}</AvatarFallback>
     </Avatar>
   );
 }
@@ -30,7 +30,7 @@ function Choice({ on, children, onClick }: { on?: boolean; children: React.React
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        "h-9 rounded-full border px-3.5 text-[0.875rem] transition-colors active:bg-raised",
+        "h-control-sm rounded-full border px-3.5 text-caption transition-colors active:bg-raised",
         on ? "border-ink bg-ink text-paper" : "border-line-strong text-ink-2 hover:text-ink",
       )}
     >
@@ -43,8 +43,8 @@ function Toggle({ on, label, hint, onChange }: { on?: boolean; label: string; hi
   return (
     <label className="flex items-center gap-3 py-3">
       <span className="min-w-0 flex-1">
-        <span className="block text-[0.9375rem] text-ink">{label}</span>
-        <span className="block text-[0.8125rem] text-ink-3">{hint}</span>
+        <span className="block text-body text-ink">{label}</span>
+        <span className="block text-caption text-ink-3">{hint}</span>
       </span>
       <button
         type="button"
@@ -80,7 +80,7 @@ export function AddPerson({ onClose, adults = [], onSave, pending, error, initia
     <Sheet title={initial ? "Edit a person" : "Add a person"} onClose={onClose}>
         <span aria-hidden className="mx-auto block h-1 w-9 rounded-full bg-line-strong" />
         <header className="mt-4 flex items-center">
-          <h2 id="add-title" className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-ink">
+          <h2 id="add-title" className="text-title font-semibold tracking-[-0.01em] text-ink">
             {initial ? "Edit a person" : "Add a person"}
           </h2>
           <button
@@ -93,18 +93,18 @@ export function AddPerson({ onClose, adults = [], onSave, pending, error, initia
           </button>
         </header>
 
-        <label htmlFor="person-name" className="mt-4 block text-[0.8125rem] text-ink-2">
+        <label htmlFor="person-name" className="mt-4 block text-caption text-ink-2">
           Name
         </label>
         <input
           id="person-name"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-paper px-3.5 text-[1rem] text-ink"
+          className="mt-1.5 h-control w-full rounded-xl border border-line-strong bg-paper px-3.5 text-field text-ink"
         />
 
         <FieldError message={error} />
-        <p className="mt-4 text-[0.8125rem] text-ink-2">Who are they to you?</p>
+        <p className="mt-4 text-caption text-ink-2">Who are they to you?</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {ROLES.map((option) => (
             <Choice key={option} on={role === option} onClick={() => setRole(option)}>
@@ -113,12 +113,12 @@ export function AddPerson({ onClose, adults = [], onSave, pending, error, initia
           ))}
         </div>
 
-        {child && !initial ? <><p className="mt-4 text-[0.8125rem] text-ink-2">Who looks after them?</p><div className="mt-2 flex flex-wrap gap-2">{adults.map((adult) => <Choice key={adult.id} on={carers.includes(adult.id)} onClick={() => setCarers((old) => old.includes(adult.id) ? old.filter((id) => id !== adult.id) : [...old, adult.id])}>{adult.name}</Choice>)}</div></> : <div className="mt-3 divide-y divide-line">
+        {child && !initial ? <><p className="mt-4 text-caption text-ink-2">Who looks after them?</p><div className="mt-2 flex flex-wrap gap-2">{adults.map((adult) => <Choice key={adult.id} on={carers.includes(adult.id)} onClick={() => setCarers((old) => old.includes(adult.id) ? old.filter((id) => id !== adult.id) : [...old, adult.id])}>{adult.name}</Choice>)}</div></> : <div className="mt-3 divide-y divide-line">
           <Toggle on={canDrive} onChange={() => setCanDrive(!canDrive)} label="Can drive" hint="We can ask them to cover a ride" />
           {!initial && <Toggle on={phone} onChange={() => setPhone(!phone)} label="Has a phone" hint="They get an invite and their own agent" />}
         </div>}
 
-        <Button disabled={pending || !name.trim()} onClick={async () => { const result = await onSave(initial ? { name: name.trim(), role, can_drive: canDrive } : child ? { name: name.trim(), role, is_dependent: true, cared_for_by: carers } : { name: name.trim(), role, can_drive: canDrive, has_agent: phone }); if (result) onClose(); }} className="mt-4 h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{pending ? initial ? "Saving..." : "Adding..." : initial ? "Save" : `Add ${name || "a person"}`}</Button>
+        <Button disabled={pending || !name.trim()} onClick={async () => { const result = await onSave(initial ? { name: name.trim(), role, can_drive: canDrive } : child ? { name: name.trim(), role, is_dependent: true, cared_for_by: carers } : { name: name.trim(), role, can_drive: canDrive, has_agent: phone }); if (result) onClose(); }} className="mt-4 h-control w-full rounded-full text-body active:opacity-85">{pending ? initial ? "Saving..." : "Adding..." : initial ? "Save" : `Add ${name || "a person"}`}</Button>
     </Sheet>
   );
 }
@@ -150,18 +150,18 @@ export function StartFamily({ client = api }: { client?: Api }) {
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        <span className="num w-10 text-right text-[0.8125rem] text-ink-3">1 of 3</span>
+        <span className="num w-10 text-right text-caption text-ink-3">1 of 3</span>
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">Who’s in your family?</h1>
-        <p className="mt-2 text-[0.9375rem] text-ink-2">
+        <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">Who’s in your family?</h1>
+        <p className="mt-2 text-body text-ink-2">
           Add everyone who shares pickups, rides and appointments. Kids too.
         </p>
-        {setup.data?.provider_key_notice && <p role="note" className="mt-4 rounded-xl border border-line bg-pane px-3.5 py-3 text-[0.8125rem] leading-relaxed text-ink-2">{setup.data.provider_key_notice}</p>}
+        {setup.data?.provider_key_notice && <p role="note" className="mt-4 rounded-xl border border-line bg-pane px-3.5 py-3 text-caption leading-relaxed text-ink-2">{setup.data.provider_key_notice}</p>}
         <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
 
-        <label htmlFor="family" className="mt-7 block text-[0.8125rem] text-ink-2">
+        <label htmlFor="family" className="mt-7 block text-caption text-ink-2">
           Family name
         </label>
         <input
@@ -169,7 +169,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
           value={family || state.data?.me && (state.data.me as typeof state.data.me & { household_name?: string }).household_name || ""}
           onChange={(event) => setFamily(event.target.value)}
           disabled={!!client.token()}
-          className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-pane px-3.5 text-[1rem] text-ink"
+          className="mt-1.5 h-control w-full rounded-xl border border-line-strong bg-pane px-3.5 text-field text-ink"
         />
 
         <ul className="mt-7 divide-y divide-line border-y border-line">
@@ -179,13 +179,13 @@ export function StartFamily({ client = api }: { client?: Api }) {
                 <Face name={p.name} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className="text-[0.9375rem] font-medium text-ink">{p.name}</span>
-                    {p.you && <span className="text-[0.8125rem] text-ink-3">You</span>}
+                    <span className="text-body font-medium text-ink">{p.name}</span>
+                    {p.you && <span className="text-caption text-ink-3">You</span>}
                   </span>
-                  <span className="block truncate text-[0.8125rem] text-ink-3">{p.about}</span>
+                  <span className="block truncate text-caption text-ink-3">{p.about}</span>
                 </span>
-                {p.invite && !p.you && <span className="text-[0.8125rem] text-ink-3">Invite ready</span>}
-                {p.child && <span className="text-[0.8125rem] text-ink-3">No phone</span>}
+                {p.invite && !p.you && <span className="text-caption text-ink-3">Invite ready</span>}
+                {p.child && <span className="text-caption text-ink-3">No phone</span>}
               </div>
             </li>
           ))}
@@ -194,7 +194,7 @@ export function StartFamily({ client = api }: { client?: Api }) {
         <button
           type="button"
           onClick={() => setSheet(true)}
-          className="mt-3 flex h-12 w-full items-center gap-3 rounded-xl px-1 text-left text-[0.9375rem] text-ink-2 hover:text-ink active:bg-pane"
+          className="mt-3 flex h-12 w-full items-center gap-3 rounded-xl px-1 text-left text-body text-ink-2 hover:text-ink active:bg-pane"
         >
           <span className="grid size-10 place-items-center rounded-full border border-dashed border-line-strong">
             <Plus className="size-[1.125rem]" strokeWidth={2} />
@@ -205,10 +205,10 @@ export function StartFamily({ client = api }: { client?: Api }) {
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <FieldError message={setup.errors.name || setup.errors.continue} />
-        <Button disabled={setup.pending.continue || !client.token() && (!family.trim() || !yourName.trim())} onClick={() => void continueSetup()} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">
+        <Button disabled={setup.pending.continue || !client.token() && (!family.trim() || !yourName.trim())} onClick={() => void continueSetup()} className="h-control w-full rounded-full text-body active:opacity-85">
           {setup.pending.continue ? "Saving..." : `Continue with ${Math.max(1, displayed.length)} people`}
         </Button>
-        <p className="mt-2.5 text-center text-[0.8125rem] text-ink-3">You can add people later.</p>
+        <p className="mt-2.5 text-center text-caption text-ink-3">You can add people later.</p>
       </footer>
 
       {sheet && <AddPerson onClose={() => setSheet(false)} adults={people.filter((p) => !p.child).map((p) => ({ id: p.person_id, name: p.name }))} onSave={state.addPerson} pending={state.pending.name} error={state.errors.name} />}

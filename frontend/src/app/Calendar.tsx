@@ -34,7 +34,7 @@ function Help() {
               type="button"
               aria-expanded={isOpen}
               onClick={() => setOpen(isOpen ? null : app)}
-              className="flex h-12 w-full items-center text-left text-[0.9375rem] text-ink active:bg-pane"
+              className="flex h-12 w-full items-center text-left text-body text-ink active:bg-pane"
             >
               {app}
               <ChevronDown
@@ -42,7 +42,7 @@ function Help() {
                 strokeWidth={2}
               />
             </button>
-            {isOpen && <p className="pb-3.5 text-[0.875rem] text-ink-2">{steps}</p>}
+            {isOpen && <p className="pb-3.5 text-body text-ink-2">{steps}</p>}
           </li>
         );
       })}
@@ -57,8 +57,8 @@ function Other({ icon: Icon, label, hint, onClick }: { icon: typeof Link2; label
         <Icon className="size-[1.125rem] text-ink-2" strokeWidth={1.75} />
       </span>
       <span className="min-w-0">
-        <span className="block text-[0.9375rem] text-ink">{label}</span>
-        <span className="block text-[0.8125rem] text-ink-3">{hint}</span>
+        <span className="block text-body text-ink">{label}</span>
+        <span className="block text-caption text-ink-3">{hint}</span>
       </span>
     </button>
   );
@@ -81,17 +81,17 @@ export function Calendar({ client = api }: { client?: Api }) {
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-[0.8125rem] text-ink-3">1 of 3</span>}
+        {origin ? <span className="w-10" /> : <span className="num w-10 text-right text-caption text-ink-3">1 of 3</span>}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <h1 className="mt-4 text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-ink">Bring in your calendar</h1>
-        <p className="mt-2 text-[0.9375rem] text-ink-2">
+        <h1 className="mt-4 text-heading leading-tight font-semibold tracking-[-0.02em] text-ink">Bring in your calendar</h1>
+        <p className="mt-2 text-body text-ink-2">
           Your agent needs to know when you’re busy. Nothing is shared until you say so.
         </p>
         <OnboardingState status={state.status} error={state.errors.load} retry={state.retry} />
 
-        <label htmlFor="cal-link" className="mt-7 block text-[0.8125rem] text-ink-2">
+        <label htmlFor="cal-link" className="mt-7 block text-caption text-ink-2">
           Paste your calendar link
         </label>
         <div className="relative mt-1.5">
@@ -102,19 +102,19 @@ export function Calendar({ client = api }: { client?: Api }) {
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             disabled={state.pending.link}
-            className="h-11 w-full truncate rounded-xl border border-line-strong bg-pane pr-3.5 pl-10 text-[1rem] text-ink"
+            className="h-control w-full truncate rounded-xl border border-line-strong bg-pane pr-3.5 pl-10 text-field text-ink"
           />
         </div>
         <FieldError message={state.errors.link} />
-        {state.summary && <p className="mt-1.5 text-[0.8125rem] text-ink-3">Added {state.summary.imported + state.summary.updated} plans{state.summary.unknown_locations.length ? `. ${state.summary.unknown_locations.length} places we don't know yet` : ""}</p>}
-        <p className="mt-1.5 text-[0.8125rem] text-ink-3">We check it every hour, so changes show up on their own.</p>
+        {state.summary && <p className="mt-1.5 text-caption text-ink-3">Added {state.summary.imported + state.summary.updated} plans{state.summary.unknown_locations.length ? `. ${state.summary.unknown_locations.length} places we don't know yet` : ""}</p>}
+        <p className="mt-1.5 text-caption text-ink-3">We check it every hour, so changes show up on their own.</p>
 
-        <p className="mt-6 text-[0.8125rem] text-ink-2">Where do I find it?</p>
+        <p className="mt-6 text-caption text-ink-2">Where do I find it?</p>
         <div className="mt-2">
           <Help />
         </div>
 
-        <p className="mt-6 text-[0.8125rem] text-ink-2">Or</p>
+        <p className="mt-6 text-caption text-ink-2">Or</p>
         <div className="mt-1 divide-y divide-line">
           <Other icon={CalendarPlus} label="Add plans by hand" hint="Pickups, appointments, the things others rely on" onClick={() => navigate(keepOrigin("/app/plans"))} />
           <Other icon={CalendarArrowUp} label="Choose a calendar file" hint="An .ics file from a computer, up to 1 MB" onClick={() => file.current?.click()} />
@@ -124,9 +124,9 @@ export function Calendar({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button disabled={state.pending.link || state.status === "loading" || !state.summary && !url.trim()} onClick={() => state.summary ? void state.skip() : void state.connect(url)} className="h-11 w-full rounded-full text-[0.9375rem] active:opacity-85">{state.pending.link ? "Connecting..." : state.summary ? "Continue" : "Connect calendar"}</Button>
+        <Button disabled={state.pending.link || state.status === "loading" || !state.summary && !url.trim()} onClick={() => state.summary ? void state.skip() : void state.connect(url)} className="h-control w-full rounded-full text-body active:opacity-85">{state.pending.link ? "Connecting..." : state.summary ? "Continue" : "Connect calendar"}</Button>
         {!origin && (
-          <button type="button" disabled={state.pending.skip} onClick={() => void state.skip()} className="mt-1 h-10 w-full text-[0.875rem] text-ink-2 hover:text-ink">
+          <button type="button" disabled={state.pending.skip} onClick={() => void state.skip()} className="mt-1 h-control w-full text-body text-ink-2 hover:text-ink">
             Skip for now
           </button>
         )}

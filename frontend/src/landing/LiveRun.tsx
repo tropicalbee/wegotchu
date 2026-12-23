@@ -369,10 +369,10 @@ function ApprovalRequest({ beat }: { beat: number }) {
             </Badge>
           ) : (
             <>
-              <Button size="sm" tabIndex={-1} className="h-8 rounded-full px-4">
+              <Button size="sm" tabIndex={-1} className="h-8 rounded-full px-4 text-sm">
                 Approve
               </Button>
-              <Button size="sm" tabIndex={-1} variant="ghost" className="h-8 rounded-full px-3 text-ink-2">
+              <Button size="sm" tabIndex={-1} variant="ghost" className="h-8 rounded-full px-3 text-sm text-ink-2">
                 Decline
               </Button>
             </>

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BellButton, ForYouSheet, scrollToPlan } from "./ForYouSheet";
+import { ForYouSheet, scrollToPlan } from "./ForYouSheet";
+import { sendToThread } from "./threadIntent";
 import { Composer } from "./Composer";
 import type { ForYou, ForYouNote } from "./forYou";
 
@@ -64,6 +65,11 @@ describe("For you sheet", () => {
     fireEvent.click(within(dialog()).getByRole("button", { name: "Say thanks" }));
     expect(props.onThank).toHaveBeenCalledWith(COVERED.thanks);
     expect(props.onOpenPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("Say thanks has a phone-sized hit area", () => {
+    setup();
+    expect(within(dialog()).getByRole("button", { name: "Say thanks" }).className).toContain("after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']");
   });
 
   it("each Say thanks button is described by its own card's title", () => {
@@ -130,21 +136,7 @@ describe("accessibility", () => {
   });
 });
 
-describe("bell", () => {
-  it("one thing waiting reads as singular", () => {
-    render(<BellButton count={1} onClick={() => undefined} />);
-    expect(screen.getByRole("button", { name: "For you, 1 needs you" })).toBeTruthy();
-  });
-
-  it("count 0 has no badge, 2 shows 2, 12 shows 9+", () => {
-    const { rerender } = render(<BellButton count={0} onClick={() => undefined} />);
-    expect(screen.getByRole("button", { name: "For you" }).textContent).toBe("");
-    rerender(<BellButton count={2} onClick={() => undefined} />);
-    expect(screen.getByRole("button", { name: "For you, 2 need you" }).textContent).toBe("2");
-    rerender(<BellButton count={12} onClick={() => undefined} />);
-    expect(screen.getByRole("button", { name: "For you, 12 need you" }).textContent).toBe("9+");
-  });
-
+describe("scrolling to a plan", () => {
   it("scrollToPlan scrolls the plan card and does nothing when it is missing", () => {
     const element = document.createElement("div");
     element.id = "plan-p1";
@@ -159,17 +151,19 @@ describe("bell", () => {
 });
 
 describe("composer draft", () => {
-  it("a draft fills the box; a new id replaces typed text; the same id again leaves it alone", async () => {
+  it("a message asked for fills the box; a new one replaces typed text; a re-render leaves it alone", async () => {
     const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callback(0); return 0; });
+    window.history.replaceState(null, "", "/app");
     const props = { send: vi.fn(async () => undefined), pending: false, offline: false, chips: [] };
-    const { rerender } = render(<Composer {...props} draft={{ id: 1, text: "Thank you, Ravi" }} />);
+    const { rerender } = render(<Composer {...props} />);
     const box = screen.getByLabelText("Message the family") as HTMLTextAreaElement;
+    await act(async () => sendToThread({ say: "Thank you, Ravi" }));
     expect(box.value).toBe("Thank you, Ravi");
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: "Thank you so much, Ravi" } });
-    await act(async () => rerender(<Composer {...props} draft={{ id: 1, text: "Thank you, Ravi" }} />));
+    await act(async () => rerender(<Composer {...props} />));
     expect(box.value).toBe("Thank you so much, Ravi");
-    await act(async () => rerender(<Composer {...props} draft={{ id: 2, text: "Thank you, Kofi" }} />));
+    await act(async () => sendToThread({ say: "Thank you, Kofi" }));
     expect(box.value).toBe("Thank you, Kofi");
     expect(props.send).not.toHaveBeenCalled();
     frame.mockRestore();

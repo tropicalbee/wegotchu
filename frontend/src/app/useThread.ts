@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import api, { ApiError, type Api } from "./api";
-import { buildForYou, type Inbox, type InboxItem } from "./forYou";
+import { onMemberEvents } from "./events";
 import { peek, register, store } from "./screenCache";
+import { message } from "./useOnboarding";
 import { initialThreadState, threadReducer, type Card, type StepLine, type ThreadItem } from "./threadModel";
 
 type Member = { person_id: string; name: string; admin?: boolean };
 type Page = { items: ThreadItem[]; next_before: string | null };
 type RunDetail = { messages?: { id: string; from_agent: string; kind: string; public_text: string }[]; plans?: { applied: boolean; rejected_for: string | null; rejected_person: string | null }[] };
 type Ledger = { person_id: string; name: string; covered: number; total: number }[];
-type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }> } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string };
+type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string };
 const personName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 type ThreadFirstPage = { items: ThreadItem[]; nextBefore: string | null; viewer: Member; roster: Ledger };
 /** The first page of the thread with the viewer and the household roster: what the thread screen needs to draw. */
@@ -17,7 +18,7 @@ export async function loadThread(client: Api): Promise<ThreadFirstPage> {
   return { items: page.items, nextBefore: page.next_before, viewer, roster: roster.people };
 }
 register("thread", loadThread);
-const detail = (error: unknown) => error instanceof ApiError ? error.detail : "Can’t reach wegotchu. Check your connection.";
+const detail = (error: unknown) => error instanceof ApiError ? message(error) : "Can’t reach wegotchu. Check your connection.";
 
 export function useThread(client: Api = api) {
   const [seed] = useState(() => peek<ThreadFirstPage>(client, "thread"));
@@ -34,11 +35,11 @@ export function useThread(client: Api = api) {
   const nextBefore = useRef<string | null>(seed?.nextBefore ?? null);
   const paged = useRef(false);
   const serial = useRef(0);
-  const [inbox, setInbox] = useState<InboxItem[] | null>(null);
-  // Read only while there is no inbox, and kept apart from `error`, which every action clears.
-  const [loadFailed, setLoadFailed] = useState(false);
+  // False while a refresh is under way, so its plan cards may still be coming.
+  const [settled, setSettled] = useState(false);
+  const turn = useRef(0);
 
-  const loadDetails = useCallback(async (items: ThreadItem[], viewer: Member, ledger: Ledger) => {
+  const loadDetails = useCallback(async (items: ThreadItem[], viewer: Member, ledger: Ledger, stale: () => boolean = () => false) => {
     const runs = items.filter((item): item is Extract<ThreadItem, { kind: "run" }> => item.kind === "run");
     for (const run of runs) {
       const full = await client.get<RunDetail>(`/runs/${encodeURIComponent(run.run_id)}`);
@@ -55,55 +56,60 @@ export function useThread(client: Api = api) {
       const fairness = full.plans?.find((plan) => plan.rejected_for === "fairness");
       const covered = ledger.find((person) => person.person_id === fairness?.rejected_person);
       if (covered) lines.push({ id: `${run.run_id}:fairness`, kind: "fairness", person_id: covered.person_id, text: `not ${covered.name} again, ${covered.name} covered ${covered.covered} of the last ${covered.total}.` });
-      if (!mounted.current) return;
+      if (!mounted.current || stale()) return;
       dispatch({ type: "stepsLoaded", runId: run.run_id, steps: lines });
       for (const planId of run.plan_ids) {
-        const card = await client.get<Card>(`/plans/${encodeURIComponent(planId)}/card`);
-        if (mounted.current) dispatch({ type: "cardLoaded", card });
+        try {
+          const card = await client.get<Card>(`/plans/${encodeURIComponent(planId)}/card`);
+          if (mounted.current && !stale()) dispatch({ type: "cardLoaded", card });
+        } catch (reason) {
+          // A card the server refuses is that plan's own problem; the others still load.
+          if (!(reason instanceof ApiError && reason.status >= 400 && reason.status < 500)) throw reason;
+        }
       }
     }
   }, [client]);
 
-  const refresh = useCallback(async () => {
-    const [first, waiting] = await Promise.all([loadThread(client), client.get<Inbox>("/me/inbox")]).catch((reason: unknown) => {
-      if (mounted.current) setLoadFailed(true);
-      throw reason;
-    });
-    if (!mounted.current) return;
+  const read = useCallback(async (stale: () => boolean) => {
+    const first = await loadThread(client);
+    if (!mounted.current || stale()) return;
     const { items, viewer, roster } = first;
     me.current = viewer;
     people.current = roster;
     setPeople(roster);
-    setInbox(waiting?.items ?? []);
     if (!paged.current) { nextBefore.current = first.nextBefore; store(client, "thread", first); }
     setMember(viewer);
     dispatch({ type: "loaded", items, nextBefore: nextBefore.current });
-    await loadDetails(items, viewer, roster);
-    const loaded = new Set(items.flatMap((item) => item.kind === "run" ? item.plan_ids : []));
-    // Declined notes need their card (the reason and what happens next), and no decline state is final.
-    for (const item of waiting?.items ?? []) {
-      if (item.kind !== "plan_declined" || loaded.has(item.plan_id)) continue;
-      try {
-        const card = await client.get<Card>(`/plans/${encodeURIComponent(item.plan_id)}/card`);
-        if (mounted.current) dispatch({ type: "cardLoaded", card });
-      } catch {
-        // A missing card only hides that one note; the thread itself is fine.
-      }
-    }
+    await loadDetails(items, viewer, roster, stale);
   }, [client, loadDetails]);
+
+  const refresh = useCallback(async () => {
+    const mine = ++turn.current;
+    setSettled(false);
+    // A newer refresh owns the screen: this one writes nothing more, not even its failure.
+    const stale = () => mine !== turn.current;
+    try { await read(stale); }
+    catch (reason) {
+      if (stale()) return;
+      if (mounted.current && !me.current) dispatch({ type: "failed" });
+      throw reason;
+    } finally { if (mounted.current && !stale()) setSettled(true); }
+  }, [read]);
 
   useEffect(() => {
     mounted.current = true;
-    const abort = new AbortController();
     const online = () => { dispatch({ type: "offline", offline: false }); void refresh().catch((reason) => { if (mounted.current) setError(detail(reason)); }); };
     const offline = () => dispatch({ type: "offline", offline: true });
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     if (!navigator.onLine) offline();
-    void refresh().catch((reason) => { if (mounted.current) { setError(detail(reason)); if (!seed) dispatch({ type: "failed" }); } });
-    void client.stream("/me/events", () => { void refresh().catch((reason) => { if (mounted.current) setError(detail(reason)); }); }, abort.signal).catch((reason) => { if (!abort.signal.aborted && mounted.current) setError(detail(reason)); });
-    return () => { mounted.current = false; abort.abort(); window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
-  }, [client, refresh, seed]);
+    void refresh().catch((reason) => { if (mounted.current) setError(detail(reason)); });
+    const leave = onMemberEvents(client, (failure) => {
+      if (failure !== undefined) { if (mounted.current) setError(detail(failure)); return; }
+      void refresh().catch((reason) => { if (mounted.current) setError(detail(reason)); });
+    });
+    return () => { mounted.current = false; leave(); window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
+  }, [client, refresh]);
 
   const action = useCallback(async (key: string, work: () => Promise<void>) => {
     if (busy.current.has(key)) return;
@@ -115,12 +121,18 @@ export function useThread(client: Api = api) {
     finally { busy.current.delete(key); if (mounted.current) setPending((current) => ({ ...current, [key]: false })); }
   }, []);
 
+  // "Did a plan change?" under the sender's newest message; in memory only, so only they see it.
+  const [offer, setOffer] = useState<{ messageId: string; text: string } | null>(null);
   const send = useCallback(async (text: string) => {
     const clean = text.trim();
     if (!clean) return;
+    let sent = false;
     await action("send", async () => {
+      setOffer(null);
       const reply = await client.post<ChatReply>("/chat", { text: clean });
+      sent = true;
       if (reply.kind === "message") {
+        if (reply.offer) setOffer({ messageId: reply.message.id, text: clean });
         dispatch({ type: "olderLoaded", items: [{ ...reply.message, kind: "message" }], nextBefore: nextBefore.current });
       } else if ("text" in reply) {
         const id = `local:${++serial.current}`;
@@ -130,7 +142,19 @@ export function useThread(client: Api = api) {
       }
       await refresh();
     });
+    return sent;
   }, [action, client, refresh]);
+
+  const findFix = useCallback(() => action("send", async () => {
+    if (!offer) return;
+    setOffer(null);
+    let reply: ChatReply;
+    try { reply = await client.post<ChatReply>("/chat", { text: offer.text, find_fix: true }); }
+    catch (reason) { if (mounted.current) setOffer((now) => now ?? offer); throw reason; }
+    // The message is already in the thread, so only an answer such as "Which plan changed" is added.
+    if ("text" in reply) dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: reply.text, ts: new Date().toISOString() } });
+    await refresh();
+  }), [action, client, offer, refresh]);
 
   const decide = useCallback((planId: string, decision: "approve" | "decline", opts?: { personId?: string; reason?: string }) => action(planId, async () => {
     const viewer = me.current?.person_id;
@@ -164,9 +188,5 @@ export function useThread(client: Api = api) {
   }), [action, client, loadDetails]);
   const retry = useCallback(() => action("retry", refresh), [action, refresh]);
   const download = useCallback(() => action("download", async () => { if (me.current) await client.download(`/export/${encodeURIComponent(me.current.person_id)}.ics`); }), [action, client]);
-  const viewerId = member?.person_id ?? "";
-  // Not memoised: day labels must follow the clock past midnight.
-  const forYou = buildForYou({ inbox: inbox ?? [], cards: state.cards, people: crew, viewerId, now: new Date() });
-  const forYouStatus: "loading" | "ready" | "error" = inbox ? "ready" : loadFailed ? "error" : "loading";
-  return { state, member, people: crew, pending, failed, error, forYou, forYouStatus, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
+  return { offer, findFix, dismissOffer: () => setOffer(null), state, member, people: crew, pending, failed, error, settled, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
 }

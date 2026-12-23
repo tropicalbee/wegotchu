@@ -65,7 +65,7 @@ export function useCycle<T extends HTMLElement>(last: number, mode: "view" | "ho
 
 const on = (step: number, at: number) => (step >= at ? "true" : "false");
 
-const SENTENCE = "Sarah's meeting is running till 18:30";
+const SENTENCE = "@wegotchu Sarah's meeting runs till 18:30";
 
 /** Notice: the sentence types in, the calendar search runs, the real event is picked out. */
 function Notice({ step }: { step: number }) {
@@ -307,7 +307,7 @@ export function HowItWorks() {
         />
         <Step
           title="Notice."
-          body="Say what changed in plain words. It finds the real event in the family's calendars."
+          body="Tell @wegotchu what changed, in plain words. It finds the real event in the family's calendars."
           last={3}
           stepMs={1100}
           Visual={Notice}

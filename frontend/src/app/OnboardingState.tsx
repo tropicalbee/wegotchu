@@ -6,7 +6,7 @@ import type { HookStatus } from "./useOnboarding";
 export function OnboardingState({ status, error, retry }: { status: HookStatus; error?: string; retry: () => unknown }) {
   if (status === "offline") return <OfflineBanner />;
   if (status === "loading") return <div role="status" aria-label="Loading" aria-busy="true" className="mt-6 space-y-3"><Skeleton className="h-11 rounded-xl" /><Skeleton className="h-11 rounded-xl" /></div>;
-  if (status === "error") return <div role="alert" className="mt-3 text-[0.8125rem] text-ink-3"><p>{error}</p><Button variant="outline" onClick={() => void retry()}>Retry</Button></div>;
+  if (status === "error") return <div role="alert" className="mt-3 text-caption text-ink-3"><p>{error}</p><Button variant="outline" onClick={() => void retry()}>Retry</Button></div>;
   return null;
 }
 
@@ -26,4 +26,4 @@ export function SettingsSkeleton({ className }: { className?: string }) {
   );
 }
 
-export function FieldError({ message }: { message?: string }) { return message ? <p role="alert" className="mt-1.5 text-[0.8125rem] text-ink-3">{message}</p> : null; }
+export function FieldError({ message }: { message?: string }) { return message ? <p role="alert" className="mt-1.5 text-caption text-ink-3">{message}</p> : null; }

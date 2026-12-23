@@ -221,6 +221,56 @@ describe("S64 useOnboarding without options", () => {
   });
 });
 
+describe("S81 reload after a save", () => {
+  it.each([["cached", { key: "slow", client: {} as Api }], ["uncached", undefined]])(
+    "ends on the new data when an older load is still in flight (%s)",
+    async (_name, options) => {
+      const loads: ((value: string) => void)[] = [];
+      const load = () => new Promise<string>((resolve) => loads.push(resolve));
+      let save = async () => {};
+      function Probe() {
+        const state = useOnboarding(load, options);
+        save = async () => { await state.action("save", () => state.retry()); };
+        return <p>{state.data ?? "none"}</p>;
+      }
+      render(<Probe />);
+      await waitFor(() => expect(loads).toHaveLength(1));
+      let saved = Promise.resolve();
+      await act(async () => { saved = save(); });
+      expect(loads).toHaveLength(2);
+      await act(async () => { loads[1]("after the save"); await saved; });
+      await act(async () => { loads[0]("before the save"); });
+      expect(screen.getByText("after the save")).toBeTruthy();
+      if (options) expect(peek(options.client, "slow")).toBe("after the save");
+    },
+  );
+});
+
+describe("R1 a load under way does not undo a save", () => {
+  it.each([["cached", { key: "late", client: {} as Api }], ["uncached", undefined]])("keeps what was just saved (%s)", async (_name, options) => {
+    const loads: ((value: string) => void)[] = [];
+    const load = () => new Promise<string>((resolve) => loads.push(resolve));
+    let set = (_value: string) => {};
+    let reload = async () => {};
+    let status = "";
+    function Probe() {
+      const state = useOnboarding(load, options);
+      set = state.setData; reload = state.retry; status = state.status;
+      return <p>{state.data ?? "none"}</p>;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(loads).toHaveLength(1));
+    await act(async () => { loads[0]("first"); });
+    await act(async () => { void reload(); });
+    expect(loads).toHaveLength(2);
+    act(() => set("saved"));
+    await act(async () => { loads[1]("before the save"); });
+    expect(screen.getByText("saved")).toBeTruthy();
+    expect(status).toBe("ready");
+    if (options) expect(peek(options.client, "late")).toBe("saved");
+  });
+});
+
 describe("S64 prefetch triggers", () => {
   it("hovering the Fixes link loads the fixes once, and a second hover within 30 seconds does not", async () => {
     const world = newWorld();

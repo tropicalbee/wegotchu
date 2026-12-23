@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlanCard } from "./PlanCard";
 import type { Approval, Card } from "./threadModel";
+
+// The fixtures close on 15 Dec; answer times name the day when that is not today.
+beforeEach(() => vi.setSystemTime(new Date("2026-12-15T18:00:00Z")));
+afterEach(() => vi.useRealTimers());
 
 afterEach(cleanup);
 
@@ -169,10 +173,10 @@ describe("plan card faces", () => {
     expect(view.container.querySelector("article")?.id).toBe("plan-plan");
   });
 
-  it("wide keeps the pair at 20rem", () => {
+  it("wide keeps the pair at 15rem", () => {
     const { view } = setup(cardOf(), { wide: true });
     const pair = screen.getByRole("button", { name: "Approve" }).parentElement as HTMLElement;
-    expect(pair.parentElement?.className).toContain("max-w-[20rem]");
+    expect(pair.parentElement?.className).toContain("max-w-[15rem]");
     expect(view.container.querySelector("article")?.className).toContain("p-5");
   });
 });

@@ -1,3 +1,4 @@
+import { answerTime } from "./forYou";
 import type { Card } from "./threadModel";
 
 export type FaceName = "open" | "waiting" | "proxy" | "ready" | "applied" | "declined" | "retrying" | "next" | "gaveup" | "closed" | "superseded" | "cancelled";
@@ -19,13 +20,13 @@ const list = (names: string[]) => names.length < 2 ? names.join("") : `${names.s
 const NONE: FaceAction = { kind: "none" };
 
 /** What a plan card shows for one viewer: the face, its one sentence and its one action. The components only render this. */
-export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean; failed?: boolean } = {}): CardFace {
+export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean; failed?: boolean; now?: Date } = {}): CardFace {
   const decline = card.approvals.find((approval) => approval.decision === "decline");
   const decliner = decline ? (decline.person_id === viewerId ? "You" : decline.name) : "Someone";
   const others = card.approvals.filter((approval) => approval.person_id !== viewerId);
   const pending = others.filter((approval) => approval.decision === null).map((approval) => approval.name);
   const saidYes = others.filter((approval) => approval.decision === "approve").map((approval) => approval.name);
-  const by = card.closes_at ? card.closes_at.slice(11, 16) : null;
+  const by = answerTime(card.closes_at, ctx.now ?? new Date());
   const proxy = card.decide_for[0];
   const hasOwnDecision = card.my_decision !== "approve" && card.can_approve;
 
