@@ -44,7 +44,7 @@ Nothing outside the actor opens a persistent store. Sandboxes are separate: they
 
 ## Disruption detection
 
-A disruption arrives as text from the family thread (`POST /chat`) or `POST /runs`. The thread first sorts each message as a change, a question or other. A question is answered from the household graph only, with the Cypher shown; a change starts a run. The text is embedded (`fastembed` with `BAAI/bge-small-en-v1.5` by default, 384 dimensions, or a deterministic mock embedding) and matched with a `SEARCH` over the `commitment_title` vector index, optionally filtered by owner. The parser turns the match into a change to that commitment: `extend`, `move` or `cancel`. The matched commitment, its score and the traversal that follows are all shown in the app.
+A disruption arrives as text from the family thread (`POST /chat`) or `POST /runs`. A message that names wegotchu is sorted as a change, a question or other. Other messages stay family chat and are not sent to an AI provider; a household question is still answered from the graph, and one that looks like a change gets an offer that only the sender sees. A question is answered from the household graph only, with the Cypher shown; a change starts a run. The text is embedded (`fastembed` with `BAAI/bge-small-en-v1.5` by default, 384 dimensions, or a deterministic mock embedding) and matched with a `SEARCH` over the `commitment_title` vector index, optionally filtered by owner. The parser turns the match into a change to that commitment: `extend`, `move` or `cancel`. The matched commitment, its score and the traversal that follows are all shown in the app.
 
 ## Cascade
 

@@ -186,7 +186,7 @@ The model decides how well negotiation goes. Plans are always validated by the s
 
 1. Run the demo and `npm run dev` as above.
 2. Open Sarah's join link from the terminal.
-3. In the family thread, type "My weekly sync is running till 18:30". The practice model matches by words, so name the plan as the calendar does; a live model also understands "my meeting".
+3. In the family thread, type "@wegotchu My weekly sync is running till 18:30". The practice model matches by words, so name the plan as the calendar does; a live model also understands "my meeting". Messages that don't name wegotchu are normal family chat and are not sent to an AI provider. If one looks like a change, only you see an offer to find a fix, and it goes to the AI only if you tap it.
 4. Expected result on the seed household:
    - the disruption matches Sarah's meeting;
    - the cascade lists Sophie's pickup at hop 1 and, once a cover is proposed, the downstream break at hop 2 (Ellie's appointment if William takes the pickup);

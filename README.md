@@ -108,7 +108,7 @@ backend/.venv/bin/python tasks.py demo                 # terminal 1: backend on 
 cd frontend && npm run dev            # terminal 2: web app on http://localhost:5173
 ```
 
-Open one of the join links printed in the first terminal (they look like `http://localhost:5173/app/join#code=...`). Sarah's is a good start. In the family chat, type "My weekly sync is running till 18:30". You will see the knock-on problems, the helpers' messages, the plans with their scores and checks, and buttons to approve and apply. After the plan is applied, each person can download their updated calendar from the app.
+Open one of the join links printed in the first terminal (they look like `http://localhost:5173/app/join#code=...`). Sarah's is a good start. In the family chat, type "@wegotchu My weekly sync is running till 18:30". You will see the knock-on problems, the helpers' messages, the plans with their scores and checks, and buttons to approve and apply. After the plan is applied, each person can download their updated calendar from the app. Messages that don't name wegotchu are normal family chat and are not sent to an AI provider. If one looks like a change, only you see an offer to find a fix, and it goes to the AI only if you tap it.
 
 After `setup`, run every other `tasks.py` command with the project's own Python, not the global one: `backend\.venv\Scripts\python.exe tasks.py ...` on Windows, `backend/.venv/bin/python tasks.py ...` on macOS and Linux. The global Python does not have the backend packages. If `py` is missing on Windows, use `python` for `setup`.
 
