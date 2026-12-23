@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import api, { ApiError, type Api } from "./api";
+import { buildForYou, type Inbox, type InboxItem } from "./forYou";
 import { peek, register, store } from "./screenCache";
 import { initialThreadState, threadReducer, type Card, type StepLine, type ThreadItem } from "./threadModel";
 
@@ -33,6 +34,9 @@ export function useThread(client: Api = api) {
   const nextBefore = useRef<string | null>(seed?.nextBefore ?? null);
   const paged = useRef(false);
   const serial = useRef(0);
+  const [inbox, setInbox] = useState<InboxItem[] | null>(null);
+  // Read only while there is no inbox, and kept apart from `error`, which every action clears.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadDetails = useCallback(async (items: ThreadItem[], viewer: Member, ledger: Ledger) => {
     const runs = items.filter((item): item is Extract<ThreadItem, { kind: "run" }> => item.kind === "run");
@@ -61,16 +65,31 @@ export function useThread(client: Api = api) {
   }, [client]);
 
   const refresh = useCallback(async () => {
-    const [first] = await Promise.all([loadThread(client), client.get("/me/inbox")]);
+    const [first, waiting] = await Promise.all([loadThread(client), client.get<Inbox>("/me/inbox")]).catch((reason: unknown) => {
+      if (mounted.current) setLoadFailed(true);
+      throw reason;
+    });
     if (!mounted.current) return;
     const { items, viewer, roster } = first;
     me.current = viewer;
     people.current = roster;
     setPeople(roster);
+    setInbox(waiting?.items ?? []);
     if (!paged.current) { nextBefore.current = first.nextBefore; store(client, "thread", first); }
     setMember(viewer);
     dispatch({ type: "loaded", items, nextBefore: nextBefore.current });
     await loadDetails(items, viewer, roster);
+    const loaded = new Set(items.flatMap((item) => item.kind === "run" ? item.plan_ids : []));
+    // Declined notes need their card (the reason and what happens next), and no decline state is final.
+    for (const item of waiting?.items ?? []) {
+      if (item.kind !== "plan_declined" || loaded.has(item.plan_id)) continue;
+      try {
+        const card = await client.get<Card>(`/plans/${encodeURIComponent(item.plan_id)}/card`);
+        if (mounted.current) dispatch({ type: "cardLoaded", card });
+      } catch {
+        // A missing card only hides that one note; the thread itself is fine.
+      }
+    }
   }, [client, loadDetails]);
 
   useEffect(() => {
@@ -145,5 +164,9 @@ export function useThread(client: Api = api) {
   }), [action, client, loadDetails]);
   const retry = useCallback(() => action("retry", refresh), [action, refresh]);
   const download = useCallback(() => action("download", async () => { if (me.current) await client.download(`/export/${encodeURIComponent(me.current.person_id)}.ics`); }), [action, client]);
-  return { state, member, people: crew, pending, failed, error, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
+  const viewerId = member?.person_id ?? "";
+  // Not memoised: day labels must follow the clock past midnight.
+  const forYou = buildForYou({ inbox: inbox ?? [], cards: state.cards, people: crew, viewerId, now: new Date() });
+  const forYouStatus: "loading" | "ready" | "error" = inbox ? "ready" : loadFailed ? "error" : "loading";
+  return { state, member, people: crew, pending, failed, error, forYou, forYouStatus, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
 }

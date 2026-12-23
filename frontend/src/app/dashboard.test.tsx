@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Desktop } from "./Desktop";
 import { FixDetail, Fixes, describeFix } from "./Fixes";
@@ -231,5 +231,76 @@ describe("laptop settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Sign out of this computer/ }));
     await waitFor(() => expect(signOut).toHaveBeenCalled());
     await waitFor(() => expect(window.location.pathname).toBe("/app/signed-out"));
+  });
+});
+
+describe("For you on a laptop", () => {
+  const APPLIED = { kind: "plan_applied", run_id: "r0", plan_id: "p0", reporter_id: "priya", reporter_name: "Priya", title: "Swim class is covered", summary: "Nikhil takes Swim class at 18:00", mine: null, applied_at: "2026-12-15T10:00:00+05:30", taker_id: "nikhil", taker_name: "Nikhil" };
+  const toggle = () => screen.getByRole("button", { name: "For you" });
+  const panel = () => screen.queryByRole("dialog", { name: "For you" });
+  const box = () => screen.getByLabelText("Message the family") as HTMLTextAreaElement;
+  /** A mouse press as the browser sends it: pointer down, focus moves, then the click. Radix arms its outside listener a tick late. */
+  async function press(element: HTMLElement) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    fireEvent.pointerDown(element);
+    act(() => element.focus());
+    fireEvent.click(element);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+  }
+  async function desktop() {
+    const { api, get, post } = client({ applied: false });
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (path: string) => path === "/me/inbox" ? { items: [APPLIED], running_run_id: null } as never : base(path));
+    render(<Desktop client={api} />);
+    await screen.findByText("My train is 75 minutes late");
+    return { post };
+  }
+
+  it("the sidebar button opens the right-edge panel and closes it again", async () => {
+    await desktop();
+    await press(toggle());
+    expect(panel()?.className).toContain("w-[24.5rem]");
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    await press(toggle());
+    expect(panel()).toBeNull();
+    await press(toggle());
+    expect(panel()).not.toBeNull();
+    for (const name of SEED) expect(document.body.textContent).not.toContain(name);
+  });
+
+  it("moving focus back to the sidebar button leaves the panel open, so Enter closes it", async () => {
+    await desktop();
+    await press(toggle());
+    await act(async () => { toggle().focus(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(panel()).not.toBeNull();
+    // Enter on a button reaches the page as a click with no pointer before it.
+    await act(async () => { toggle().click(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(panel()).toBeNull();
+  });
+
+  it("a click into the message box closes the panel and keeps the focus there", async () => {
+    await desktop();
+    await press(toggle());
+    await press(box());
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("Close gives the focus back to the sidebar button", async () => {
+    await desktop();
+    await press(toggle());
+    await press(within(panel()!).getByRole("button", { name: "Close" }));
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("Say thanks closes the panel and leaves the draft focused in the message box, unsent", async () => {
+    const { post } = await desktop();
+    await press(toggle());
+    await press(within(panel()!).getByRole("button", { name: "Say thanks" }));
+    expect(panel()).toBeNull();
+    expect(box().value).toBe("Thank you for taking Swim class, Nikhil");
+    expect(document.activeElement).toBe(box());
+    expect(post).not.toHaveBeenCalled();
   });
 });

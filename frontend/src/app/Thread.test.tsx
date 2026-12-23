@@ -5,6 +5,7 @@ import { PlanCard } from "./PlanCard";
 import { Join } from "./Join";
 import { useThread } from "./useThread";
 import { chipsFor } from "./Composer";
+import { peek } from "./screenCache";
 import type { Api } from "./api";
 import type { Approval, Card } from "./threadModel";
 
@@ -259,5 +260,190 @@ describe("family thread", () => {
     window.history.replaceState(null, "", "/app/join");
     const view = render(<Join client={client()} />);
     for (const name of ["Sarah", "William", "Ellie", "Emma", "Sophie"]) expect(view.container.textContent).not.toContain(name);
+  });
+});
+
+describe("For you in the family thread", () => {
+  const common = { run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", title: "You take Arun’s pickup", summary: "Priya takes Arun’s pickup at 17:30", mine: "Take Arun’s pickup at 17:30" };
+  const REQUEST = { ...common, kind: "approval_requested", plan_id: "p1", created_at: "2026-12-15T15:00:00Z", closes_at: "2026-12-15T16:00:00-08:00" };
+  const APPLIED = { ...common, kind: "plan_applied", plan_id: "p2", title: "Arun’s pickup is covered", summary: "Ravi takes Arun’s pickup at 17:30", mine: null, applied_at: "2026-12-15T10:00:00-08:00", taker_id: "ravi", taker_name: "Ravi" };
+  const DECLINED = { ...common, kind: "plan_declined", plan_id: "p3", person_id: "mira", declined_at: "2026-12-15T09:00:00-08:00" };
+  const RUN = { kind: "run", run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", text: "My meeting runs late", ts: "2026-12-15T12:00:00Z", status: "done", summary: "Here’s a fix for Arun’s pickup.", plan_ids: ["p1"] };
+
+  /** A thread whose inbox holds `items`; `cards` answers /plans/{id}/card, a missing id throws. */
+  function inboxClient(items: unknown[], cards: Record<string, Card> = {}, thread: unknown[] = []) {
+    const base = client();
+    const calls: string[] = [];
+    const api = { ...base, get: vi.fn(async (path: string) => {
+      calls.push(path);
+      if (path === "/me") return { person_id: "priya", name: "Priya" };
+      if (path === "/me/inbox") return { items, running_run_id: null };
+      if (path === "/ledger") return { people: [{ person_id: "priya", name: "Priya", covered: 0, total: 0 }, { person_id: "mira", name: "Mira", covered: 0, total: 0 }, { person_id: "kofi", name: "Kofi", covered: 0, total: 0 }] };
+      if (path === "/thread") return { items: thread, next_before: null };
+      if (path.startsWith("/runs/")) return { messages: [], plans: [] };
+      const card = /^\/plans\/([^/]+)\/card$/.exec(path);
+      if (card) { if (cards[card[1]]) return cards[card[1]]; throw new Error("no card"); }
+      return base.get(path);
+    }) } as unknown as Api;
+    return { api, calls };
+  }
+
+  it("the inbox reaches the bell and the sheet", async () => {
+    const { api } = inboxClient([REQUEST]);
+    render(<Thread client={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "For you, 1 needs you" }));
+    expect(within(screen.getByRole("dialog", { name: "For you" })).getByText("Kofi could use a hand")).toBeTruthy();
+    for (const name of ["Sarah", "William", "Ellie", "Emma", "Sophie"]) expect(document.body.textContent).not.toContain(name);
+  });
+
+  it("fetches a card only for a declined item, once per refresh", async () => {
+    const declinedCard = cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] });
+    const { api, calls } = inboxClient([REQUEST, APPLIED, DECLINED], { p3: declinedCard });
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(result.current.forYou.earlier.map((n) => n.plan_id)).toEqual(["p2", "p3"]));
+    await act(async () => { await result.current.retry(); });
+    const cardCalls = calls.filter((path) => path.endsWith("/card"));
+    expect(cardCalls).toEqual(["/plans/p3/card", "/plans/p3/card"]);
+    expect(calls.filter((path) => path === "/me/inbox")).toHaveLength(2);
+    expect((api.stream as ReturnType<typeof vi.fn>).mock.calls.filter(([path]) => path === "/me/events")).toHaveLength(1);
+  });
+
+  it("a declined plan already in the thread is read once per refresh, not twice", async () => {
+    const card = cardOf({ plan_id: "p1", run_id: "r1", state: "declined", gave_up: true, approvals: [approval("mira", "Mira", "decline")] });
+    const { api, calls } = inboxClient([{ ...DECLINED, plan_id: "p1" }], { p1: card }, [RUN]);
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(result.current.forYou.earlier).toHaveLength(1));
+    await act(async () => { await result.current.retry(); });
+    expect(calls.filter((path) => path === "/plans/p1/card")).toHaveLength(2);
+  });
+
+  it("a declined note follows its card when the retry gives up", async () => {
+    const cards = { p3: cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] }) };
+    const { api } = inboxClient([DECLINED], cards);
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(result.current.forYou.earlier[0]?.body).toBe("We’re finding another way."));
+    cards.p3 = { ...cards.p3, retrying: false, gave_up: true };
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.forYou.earlier[0].body).toBe("Nothing else fits yet. Talk it through together in the thread.");
+  });
+
+  it("a declined card that failed once is asked for again on the next refresh", async () => {
+    const cards: Record<string, Card> = {};
+    const { api, calls } = inboxClient([DECLINED], cards);
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(calls).toContain("/plans/p3/card"));
+    expect(result.current.forYou.earlier).toEqual([]);
+    cards.p3 = cardOf({ plan_id: "p3", state: "declined", retrying: true, approvals: [approval("mira", "Mira", "decline")] });
+    await act(async () => { await result.current.retry(); });
+    expect(result.current.forYou.earlier.map((n) => n.title)).toEqual(["Mira can’t this time"]);
+  });
+
+  it("does not say nothing needs you before the inbox has answered", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { api } = inboxClient([]);
+    const get = api.get as ReturnType<typeof vi.fn>;
+    const base = get.getMockImplementation()! as (path: string) => Promise<unknown>;
+    // The first visit fills the screen cache, so the second one draws the thread at once while its inbox is still on the way.
+    const first = render(<Thread client={api} />);
+    await screen.findByRole("button", { name: "For you" });
+    await waitFor(() => expect(peek(api, "thread")).toBeTruthy());
+    first.unmount();
+    get.mockImplementation(async (path: string) => path === "/me/inbox" ? new Promise((resolve) => { answer = resolve; }) : base(path));
+    render(<Thread client={api} />);
+    fireEvent.click(screen.getByRole("button", { name: "For you" }));
+    const sheet = screen.getByRole("dialog", { name: "For you" });
+    expect(within(sheet).getByRole("status", { name: "Loading" })).toBeTruthy();
+    expect(within(sheet).queryByText(/Nothing right now/)).toBeNull();
+    await act(async () => { answer({ items: [], running_run_id: null }); });
+    expect(await within(sheet).findByText(/Nothing right now/)).toBeTruthy();
+  });
+
+  it("a failing card fetch for a declined item drops only that note and raises no thread error", async () => {
+    const { api } = inboxClient([REQUEST, DECLINED]);
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(result.current.forYou.count).toBe(1));
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    expect(result.current.forYou.earlier).toEqual([]);
+    expect(result.current.error).toBe("");
+  });
+
+  it("Say thanks closes the sheet and fills the message box without sending", async () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callback(0); return 0; });
+    const { api } = inboxClient([APPLIED]);
+    render(<Thread client={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "For you" }));
+    fireEvent.click(await within(screen.getByRole("dialog", { name: "For you" })).findByRole("button", { name: "Say thanks" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "For you" })).toBeNull());
+    expect((screen.getByLabelText("Message the family") as HTMLTextAreaElement).value).toBe("Thank you for taking Arun’s pickup, Ravi");
+    expect(api.post).not.toHaveBeenCalled();
+    frame.mockRestore();
+  });
+
+  it("See the next plan scrolls without animation when reduced motion is asked for", async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    const media = window.matchMedia;
+    Element.prototype.scrollIntoView = scroll;
+    window.matchMedia = ((query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" })) as typeof window.matchMedia;
+    try {
+      const cards = { p1: cardOf({ plan_id: "p1", run_id: "r1", state: "declined", next_plan_id: "p2", approvals: [approval("mira", "Mira", "decline")] }), p2: cardOf({ plan_id: "p2", run_id: "r1" }) };
+      const { api } = inboxClient([], cards, [{ ...RUN, plan_ids: ["p1", "p2"] }]);
+      render(<Thread client={api} />);
+      await waitFor(() => expect(document.getElementById("plan-p2")).not.toBeNull());
+      fireEvent.click(await screen.findByRole("button", { name: "See the next plan" }));
+      expect(scroll).toHaveBeenCalledWith({ behavior: "auto", block: "center" });
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.matchMedia = media;
+    }
+  });
+
+  it("a failed inbox shows Try again in the sheet, and trying again brings the list", async () => {
+    const { api } = inboxClient([REQUEST]);
+    const get = api.get as ReturnType<typeof vi.fn>;
+    const base = get.getMockImplementation()! as (path: string) => Promise<unknown>;
+    let down = true;
+    get.mockImplementation(async (path: string) => { if (down && path === "/me/inbox") throw new Error("down"); return base(path); });
+    render(<Thread client={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "For you" }));
+    const sheet = screen.getByRole("dialog", { name: "For you" });
+    expect(await within(sheet).findByText("Can’t load this right now.")).toBeTruthy();
+    down = false;
+    fireEvent.click(within(sheet).getByRole("button", { name: "Try again" }));
+    expect(await within(sheet).findByText("Kofi could use a hand")).toBeTruthy();
+  });
+
+  it("the sheet keeps the inbox error after another action clears the thread error", async () => {
+    const { api } = inboxClient([]);
+    const get = api.get as ReturnType<typeof vi.fn>;
+    const base = get.getMockImplementation()! as (path: string) => Promise<unknown>;
+    // The first visit fills the screen cache, so the second one draws the thread at once.
+    const first = render(<Thread client={api} />);
+    await screen.findByRole("button", { name: "For you" });
+    await waitFor(() => expect(peek(api, "thread")).toBeTruthy());
+    first.unmount();
+    get.mockImplementation(async (path: string) => { if (path === "/me/inbox") throw new Error("down"); return base(path); });
+    const { result } = renderHook(() => useThread(api));
+    await waitFor(() => expect(result.current.error).not.toBe(""));
+    await act(async () => { await result.current.loadOlder(); });
+    expect(result.current.error).toBe("");
+    expect(result.current.forYouStatus).toBe("error");
+  });
+
+  it("tapping a Needs you card closes the sheet and scrolls to the plan card", async () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callback(0); return 0; });
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    const { api } = inboxClient([REQUEST], { p1: cardOf({ plan_id: "p1", run_id: "r1" }) }, [RUN]);
+    render(<Thread client={api} />);
+    await screen.findByText("Here’s a fix for Arun’s pickup.");
+    await waitFor(() => expect(document.getElementById("plan-p1")).not.toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "For you, 1 needs you" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "For you" })).getByRole("button", { name: /Kofi could use a hand/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "For you" })).toBeNull());
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    Element.prototype.scrollIntoView = original;
+    frame.mockRestore();
   });
 });

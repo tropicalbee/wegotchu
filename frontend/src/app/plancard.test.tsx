@@ -126,23 +126,23 @@ describe("plan card faces", () => {
   it("declined by you, retrying and gave up say so; retrying and gave up have no chevron", () => {
     const declined = cardOf({ my_decision: "decline", can_approve: false, state: "declined", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
     setup(declined);
-    expect(screen.getByRole("status").textContent).toBe("You said no. Finding another fix.");
+    expect(screen.getByRole("status").textContent).toBe("You can’t this time. We’re finding another way.");
     expect(screen.getByRole("button", { name: /Details/ })).toBeTruthy();
     cleanup();
     const kofiSaysNo = cardOf({ state: "declined", can_approve: false, retrying: true, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")] });
     setup(kofiSaysNo);
-    expect(screen.getByRole("status").textContent).toBe("Kofi said no. Finding another fix.");
+    expect(screen.getByRole("status").textContent).toBe("Kofi can’t this time. We’re finding another way.");
     expect(screen.queryByRole("button", { name: /Details/ })).toBeNull();
     cleanup();
     setup({ ...kofiSaysNo, retrying: false, gave_up: true });
-    expect(screen.getByText("Kofi said no and nothing else works. Talk it through below.")).toBeTruthy();
+    expect(screen.getByText("Kofi can’t this time, and nothing else fits yet. Talk it through below.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Details/ })).toBeNull();
   });
 
   it("next: See the next plan only when the thread can scroll to it", () => {
     const next = cardOf({ next_plan_id: "plan-2", state: "declined", can_approve: false, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")] });
     setup(next);
-    expect(screen.getByText("Kofi said no. There’s another fix.")).toBeTruthy();
+    expect(screen.getByText("Kofi can’t this time. There’s another way.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "See the next plan" })).toBeNull();
     cleanup();
     const goTo = vi.fn();

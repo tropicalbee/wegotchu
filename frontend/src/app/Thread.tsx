@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Settings } from "lucide-react";
 import api, { type Api } from "./api";
-import { Composer, chipsFor } from "./Composer";
+import { Composer, chipsFor, type Draft } from "./Composer";
+import { BellButton, ForYouSheet, scrollToPlan } from "./ForYouSheet";
 import { HowWeGotHere } from "./HowWeGotHere";
 import { prefetch } from "./screenCache";
 import { PlanCard } from "./PlanCard";
@@ -56,6 +57,8 @@ export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: 
 export function Thread({ client }: { client?: Api }) {
   const thread = useThread(client);
   const { state, member } = thread;
+  const [forYouOpen, setForYouOpen] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const warm = (key: string) => ({ onPointerEnter: () => prefetch(client ?? api, [key]), onFocus: () => prefetch(client ?? api, [key]) });
   const names = [...new Set([member?.name, ...state.items.map((item) => item.kind === "message" ? item.name : item.reporter_name)].filter((name): name is string => Boolean(name)))];
   return <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
@@ -63,22 +66,31 @@ export function Thread({ client }: { client?: Api }) {
       <span aria-hidden className="relative size-10 shrink-0"><Face name={names[0] ?? "Family"} className="absolute top-0 left-0 size-[1.625rem]" /><Face name={names[1] ?? names[0] ?? "Family"} className="absolute right-0 bottom-0 size-[1.625rem] ring-2 ring-paper" /></span>
       <div className="min-w-0 leading-tight"><h1 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">Our family</h1><p className="truncate text-[0.75rem] text-ink-3">{names.join(", ")}</p></div>
       <span className="ml-auto flex items-center gap-1">
+        <BellButton count={thread.forYou.count} expanded={forYouOpen} onClick={() => setForYouOpen(true)} />
         <a href="/app/settings" aria-label="Settings" {...warm("settings")} className="grid size-9 place-items-center rounded-full text-ink-3 hover:bg-raised hover:text-ink"><Settings aria-hidden className="size-4" strokeWidth={1.75} /></a>
         {member?.admin && <a href="/app/family" aria-label="Our family" {...warm("family")} className="grid size-9 place-items-center rounded-full hover:bg-raised"><ChevronDown aria-hidden className="size-4 -rotate-90 text-ink-3" strokeWidth={2} /></a>}
       </span>
     </header>
     {state.offline && <OfflineBanner />}
     <ThreadLog thread={thread} />
-    <Composer chips={chipsFor(thread.people, member?.person_id)} send={thread.send} pending={Boolean(thread.pending.send)} offline={state.offline} />
+    <Composer chips={chipsFor(thread.people, member?.person_id)} send={thread.send} pending={Boolean(thread.pending.send)} offline={state.offline} draft={draft} />
+    {forYouOpen && <ForYouSheet
+      forYou={thread.forYou}
+      status={thread.forYouStatus}
+      retry={thread.retry}
+      placement="screen"
+      onClose={() => setForYouOpen(false)}
+      onOpenPlan={(planId) => { setForYouOpen(false); requestAnimationFrame(() => scrollToPlan(planId)); }}
+      onThank={(text) => { setForYouOpen(false); setDraft({ id: Date.now(), text }); }}
+    />}
   </div>;
 }
 
 function RunBubbles({ item, thread, wide }: { item: Extract<ThreadApi["state"]["items"][number], { kind: "run" }>; thread: ThreadApi; wide: boolean }) {
   const mine = item.reporter_id === thread.member?.person_id;
   const reply = item.status === "running" ? <TypingBubble /> : <Bubble>{item.summary ?? "We couldn’t find a fix that works for everyone yet."}</Bubble>;
-  const goTo = (planId: string) => document.getElementById(`plan-${planId}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   const result = item.status !== "running" && <>
-    {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={goTo} /> : null)}
+    {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={scrollToPlan} /> : null)}
     {item.plan_ids.length === 0 && <p className="mt-2 text-[0.875rem] text-ink-3">Ask someone directly, or change the plan by hand.</p>}
     <HowWeGotHere runId={item.run_id} wide={wide} steps={thread.state.steps[item.run_id] ?? []} hidden={thread.state.hidden} pending={thread.pending} thatsRight={thread.thatsRight} overrule={thread.overrule} />
   </>;

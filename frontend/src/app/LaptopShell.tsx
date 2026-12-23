@@ -1,9 +1,10 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { HeartHandshake, MessagesSquare, Route, Search, Settings, Users } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
+import { ForYouNavButton } from "./ForYouSheet";
 import { navigate } from "./navigation";
 import { invalidate, load, peek, prefetch, register } from "./screenCache";
 
@@ -91,16 +92,22 @@ const NAV = [
   { icon: Search, label: "Explore", to: "/app/explore", prefetchKeys: undefined },
 ];
 
-export function Sidebar({ active = "Family thread", client = api }: { active?: string; client?: Api }) {
+/** The For you entry; only the family thread passes it, since only that screen holds the inbox. */
+export type ForYouNav = { count: number; open: boolean; onOpen: () => void };
+
+export function Sidebar({ active = "Family thread", client = api, forYou }: { active?: string; client?: Api; forYou?: ForYouNav }) {
   const family = useFamily(client);
   return (
     <aside className="hidden min-h-0 flex-col border-r border-line px-3 py-4 md:flex">
       <nav className="flex flex-col gap-0.5" aria-label="Main">
         {NAV.map(({ icon: Icon, label, to, prefetchKeys }) => (
-          <AppLink key={label} to={to} current={label === active} prefetchKeys={prefetchKeys} client={client}>
-            <Icon className="size-4" strokeWidth={1.75} />
-            {label}
-          </AppLink>
+          <Fragment key={label}>
+            <AppLink to={to} current={label === active} prefetchKeys={prefetchKeys} client={client}>
+              <Icon className="size-4" strokeWidth={1.75} />
+              {label}
+            </AppLink>
+            {forYou && label === "Family thread" && <ForYouNavButton {...forYou} />}
+          </Fragment>
         ))}
       </nav>
 
@@ -149,10 +156,12 @@ export function LaptopShell({
   crumb,
   badge,
   aside,
+  forYou,
   children,
 }: {
   active: string;
   client?: Api;
+  forYou?: ForYouNav;
   mainClassName?: string;
   /** Replaces the plain current-view name, e.g. "Fixes / <one fix>". */
   crumb?: ReactNode;
@@ -182,7 +191,7 @@ export function LaptopShell({
           aside ? "xl:grid-cols-[15rem_minmax(0,1fr)_23rem]" : "xl:grid-cols-[15rem_minmax(0,1fr)]",
         )}
       >
-        <Sidebar active={active} client={client} />
+        <Sidebar active={active} client={client} forYou={forYou} />
         <main className={cn("min-h-0", mainClassName)}>{children}</main>
         {aside}
       </div>

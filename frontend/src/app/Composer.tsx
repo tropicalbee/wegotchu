@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -15,15 +15,25 @@ export function chipsFor(people: { person_id: string; name: string }[], viewerId
     { label: "Who has pickup?", send: true, text: "Who has pickup?" },
   ];
 }
-export function Composer({ send, pending, offline, chips }: { send: (text: string) => Promise<void>; pending: boolean; offline: boolean; chips: Chip[] }) {
+/** A message to put in the box, such as a thank-you. A new `id` replaces the text; nothing is sent. */
+export type Draft = { id: number; text: string };
+
+export function Composer({ send, pending, offline, chips, draft }: { send: (text: string) => Promise<void>; pending: boolean; offline: boolean; chips: Chip[]; draft?: Draft | null }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const submit = () => { if (text.trim() && !pending && !offline) { const message = text; setText(""); void send(message); } };
+  const fill = (value: string) => {
+    setText(value);
+    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(value.length, value.length); } });
+  };
   const choose = (chip: Chip) => {
     if (chip.send) { void send(chip.text); return; }
-    setText(chip.text);
-    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(chip.text.length, chip.text.length); } });
+    fill(chip.text);
   };
+  const draftId = draft?.id;
+  // Keyed on the id alone, so a re-render with the same draft never overwrites what the person typed since.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (draft) fill(draft.text); }, [draftId]);
   return <footer className="shrink-0 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
     <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1.5 mb-1 [scrollbar-width:none]">
       {chips.map((chip) => <button key={chip.label} type="button" disabled={pending || offline} onClick={() => choose(chip)} className="h-[2.125rem] shrink-0 rounded-full border border-line-strong px-3.5 text-[0.8125rem] text-ink-2 transition-colors hover:bg-raised hover:text-ink active:bg-raised disabled:pointer-events-none disabled:opacity-40 relative after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']">{chip.label}</button>)}

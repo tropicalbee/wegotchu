@@ -84,25 +84,25 @@ describe("cardFace", () => {
 
   it("declined by you: says so and waits, quietly", () => {
     const card = cardOf({ my_decision: "decline", can_approve: false, state: "declined", approvals: [approval("priya", "Priya", "decline"), approval("kofi", "Kofi")] });
-    expect(cardFace(card, "priya")).toMatchObject({ face: "declined", status: "You said no. Finding another fix.", tone: "quiet", action: { kind: "none" }, details: true });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "declined", status: "You can’t this time. We’re finding another way.", tone: "quiet", action: { kind: "none" }, details: true });
   });
 
   it("retrying after someone else said no: names them, no chevron", () => {
     const card = cardOf({ state: "declined", can_approve: false, approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline", "I have a work call")] });
-    expect(cardFace(card, "priya")).toMatchObject({ face: "retrying", status: "Kofi said no. Finding another fix.", details: false, tone: "quiet" });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "retrying", status: "Kofi can’t this time. We’re finding another way.", details: false, tone: "quiet" });
     expect(cardFace({ ...card, state: "open", retrying: true }, "priya").face).toBe("retrying");
   });
 
   it("next: another plan is ready to see", () => {
     const card = cardOf({ next_plan_id: "plan-2", state: "declined", approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")] });
-    expect(cardFace(card, "priya")).toMatchObject({ face: "next", status: "Kofi said no. There’s another fix.", action: { kind: "next", plan_id: "plan-2" }, tone: "quiet" });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "next", status: "Kofi can’t this time. There’s another way.", action: { kind: "next", plan_id: "plan-2" }, tone: "quiet" });
   });
 
   it("gave up: names the decliner, or says You, and has no chevron", () => {
     const card = cardOf({ gave_up: true, state: "declined", approvals: [approval("priya", "Priya"), approval("kofi", "Kofi", "decline")] });
-    expect(cardFace(card, "priya")).toMatchObject({ face: "gaveup", status: "Kofi said no and nothing else works. Talk it through below.", details: false, action: { kind: "none" } });
+    expect(cardFace(card, "priya")).toMatchObject({ face: "gaveup", status: "Kofi can’t this time, and nothing else fits yet. Talk it through below.", details: false, action: { kind: "none" } });
     const mine = cardOf({ gave_up: true, my_decision: "decline", approvals: [approval("priya", "Priya", "decline")] });
-    expect(cardFace(mine, "priya").status).toBe("You said no and nothing else works. Talk it through below.");
+    expect(cardFace(mine, "priya").status).toBe("You can’t this time, and nothing else fits yet. Talk it through below.");
   });
 
   it("closed: always the same sentence, whatever the server wrote", () => {

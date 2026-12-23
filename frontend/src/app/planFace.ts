@@ -34,10 +34,10 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
   else if (card.cancelled) { face = "cancelled"; status = card.cancelled_by_name ? `${card.cancelled_by_name} cancelled this plan.` : "This plan was cancelled."; }
   else if (card.superseded) { face = "superseded"; status = "Another plan was used."; }
   else if (card.closed || card.expired || card.state === "rejected") { face = "closed"; status = card.closed || card.expired ? "Closed. No one answered in time." : "This plan didn’t work out."; }
-  else if (card.gave_up) { face = "gaveup"; status = `${decliner} said no and nothing else works. Talk it through below.`; }
-  else if (card.next_plan_id) { face = "next"; status = `${decliner} said no. There’s another fix.`; action = { kind: "next", plan_id: card.next_plan_id }; }
-  else if (card.retrying || (card.state === "declined" && decline?.person_id !== viewerId)) { face = "retrying"; status = `${decliner} said no. Finding another fix.`; }
-  else if (card.my_decision === "decline") { face = "declined"; status = "You said no. Finding another fix."; }
+  else if (card.gave_up) { face = "gaveup"; status = `${decliner} can’t this time, and nothing else fits yet. Talk it through below.`; }
+  else if (card.next_plan_id) { face = "next"; status = `${decliner} can’t this time. There’s another way.`; action = { kind: "next", plan_id: card.next_plan_id }; }
+  else if (card.retrying || (card.state === "declined" && decline?.person_id !== viewerId)) { face = "retrying"; status = `${decliner} can’t this time. We’re finding another way.`; }
+  else if (card.my_decision === "decline") { face = "declined"; status = "You can’t this time. We’re finding another way."; }
   else if (card.ready_to_apply) { face = "ready"; status = "Everyone said yes."; action = { kind: "update" }; }
   else if (proxy && !hasOwnDecision) {
     face = "proxy";
