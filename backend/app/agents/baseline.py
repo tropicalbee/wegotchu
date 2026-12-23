@@ -9,9 +9,9 @@ from ..llm.client import load_prompt
 from ..planning.models import PlanChange, RankedPlan, RunResult, SandboxResult, Violation
 from ..planning.provenance import write_run
 from ..planning.sandbox import snapshot_subgraph, validate_plan_async
-from ..planning.score import cover_counts, ledger_load, score_plan
+from ..planning.score import cover_counts, ledger_load, owes_break, score_plan
 from .coordinator import RunContext
-from .disruption import match_disruption
+from .understand import match_for_run
 
 DAY_ROWS = (
     "MATCH (c:Commitment) OPTIONAL MATCH (c)-[:AT]->(l:Location) MATCH (p:Person {id: c.owner_id}) "
@@ -23,13 +23,14 @@ DAY_ROWS = (
 class BaselinePlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    changes: list[PlanChange] = Field(min_length=1, max_length=3)
+    # Null or empty: nothing has to change.
+    changes: list[PlanChange] | None = Field(default=None, max_length=3)
     explanation: str
 
     @field_validator("changes")
     @classmethod
     def no_extend(cls, changes):
-        if any(change.kind == "extend" for change in changes):
+        if any(change.kind in ("extend", "cover") for change in changes or ()):
             raise ValueError("baseline changes must be reassign, move or drop")
         return changes
 
@@ -125,15 +126,22 @@ async def run_baseline(
     flexibility: dict[str, str] | None = None,
 ) -> RunResult:
     run_id = uuid4().hex
+    match = await match_for_run(
+        ctx.household,
+        ctx.embedder,
+        ctx.llm,
+        text,
+        day=day,
+        about=ctx.about,
+        understood=ctx.understood,
+    )
+    day = match.day or day
     rows = await load_day_rows(ctx.household, day)
     ordered = await ctx.household.read(
         "MATCH (p:Person) WHERE p.seq IS NOT NULL RETURN p.id AS id ORDER BY p.seq"
     )
     person_order = {row["id"]: index for index, row in enumerate(ordered)}
     flat = flat_calendar_text(rows, person_order=person_order)
-    match = await match_disruption(
-        ctx.household, ctx.embedder, ctx.llm, text, day=day, about=ctx.about
-    )
     change = match.change
     trigger = PlanChange(
         kind="drop" if change.kind == "cancel" else change.kind,
@@ -141,7 +149,11 @@ async def run_baseline(
         new_start=change.new_start,
         new_end=change.new_end,
     )
-    broken = _broken_commitment(rows, match)
+    broken = (
+        next(r for r in rows if r["id"] == match.commitment_id)
+        if change.kind == "cover"
+        else _broken_commitment(rows, match)
+    )
     people = await ctx.household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
     names = {p["id"]: p["name"] for p in people}
     roster = ", ".join(
@@ -153,7 +165,7 @@ async def run_baseline(
         f"BROKEN: {broken['title']}\n"
         f"BROKEN_ID: {broken['id']}\n"
         f"BROKEN_TIME: {_dt(broken['start']):%H:%M}-{_dt(broken['end']):%H:%M}\n"
-        f"BROKEN_OWNER: {broken['person']}\n"
+        f"BROKEN_OWNER: {names.get(match.dropped_person, broken['person'])}\n"
         f"PEOPLE: {roster}\n"
         f"CALENDAR:\n{flat}"
     )
@@ -164,7 +176,21 @@ async def run_baseline(
         schema=BaselinePlan,
         agent="baseline",
     )
-    changes = answer.changes
+    changes = answer.changes or []
+    if not changes:
+        result = RunResult(run_id=run_id, mode="baseline", match=match, breaks=[], plans=[])
+        await write_run(
+            ctx.household,
+            result,
+            text=text,
+            trigger=trigger,
+            messages=[],
+            plans=[],
+            provider=ctx.llm.provider,
+            model=ctx.llm.model,
+        )
+        await ctx.emit({"type": "plans", "plans": []})
+        return result
     flexibility = flexibility or {}
     subgraph = await snapshot_subgraph(ctx.household, day, list(names))
     disrupted = subgraph.model_copy(deep=True)
@@ -218,6 +244,14 @@ async def run_baseline(
                 for c in unknown_flex
             )
             sandbox = SandboxResult(valid=False, violations=violations)
+    if change.kind == "cover" and not any(
+        c.kind == "reassign"
+        and c.commitment_id == match.commitment_id
+        and c.to_person_id != match.dropped_person
+        for c in changes
+    ):
+        missing = Violation(rule="needs_cover", message="Someone still has to take it")
+        sandbox = SandboxResult(valid=False, violations=[*sandbox.violations, missing])
     absorbers = sorted({c.to_person_id for c in changes if c.to_person_id in names})
     originals = {r["id"]: r for r in subgraph.commitments}
     original_owner = originals.get(
@@ -237,6 +271,7 @@ async def run_baseline(
         absorbers,
         {p: await cover_counts(ctx.household, p, day) for p in absorbers},
         names,
+        {p for p in absorbers if await owes_break(ctx.household, p)},
     )
     plan = RankedPlan(
         plan_id=uuid4().hex,

@@ -660,7 +660,7 @@ def test_setup_code_cli_uses_configured_store_and_refuses_writer(tmp_path):
     root = Path(__file__).resolve().parents[2]
     data = tmp_path / "configured-data"
     # Configure only the child process; the parent and system environment stay intact.
-    child_env = {**os.environ, "DATA_DIR": str(data)}
+    child_env = {**os.environ, "DATA_DIR": str(data), "PUBLIC_APP_URL": "http://localhost:5173"}
     command = [sys.executable, str(root / "tasks.py"), "setup-code"]
     result = subprocess.run(
         command, cwd=root, env=child_env, capture_output=True, text=True, timeout=15, check=False

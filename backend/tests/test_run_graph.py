@@ -474,6 +474,15 @@ def test_live_provider_uses_the_guided_coordinator(household_store, seed_dir, tm
         async def complete_json(self, **kwargs):
             self.purposes.append(kwargs["purpose"])
             assert kwargs["purpose"] != "coordinator_step", "guided mode must not ask the model"
+            if kwargs["purpose"] == "understand":
+                number = next(
+                    line.split(".")[0]
+                    for line in kwargs["user"].splitlines()
+                    if ". Weekly sync |" in line
+                )
+                return kwargs["schema"](
+                    message="change", event=int(number), change="extend", new_end="18:30"
+                )
             return await self.inner.complete_json(**kwargs)
 
     async def scenario():
@@ -485,7 +494,7 @@ def test_live_provider_uses_the_guided_coordinator(household_store, seed_dir, tm
             assert ("reassign", "sophie-pickup@wegotchu|2026-12-15", "william") in {
                 (c.kind, c.commitment_id, c.to_person_id) for c in best.changes
             }
-            assert "person_reply" in ctx.llm.purposes and "parse_disruption" in ctx.llm.purposes
+            assert "person_reply" in ctx.llm.purposes and "understand" in ctx.llm.purposes
             ctx.settings = Settings(embeddings="mock", coordinator="llm")
             ctx.llm.purposes.clear()
             try:

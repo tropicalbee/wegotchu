@@ -61,6 +61,14 @@ In short:
 
 Which steps run, and in what order, is fixed in code by default (`COORDINATOR=guided`). The AI reads your message and writes each helper's reply, but the coordinating helper follows a set procedure: find the plan, trace what breaks, ask the people who could help, try the plans, score them. With `COORDINATOR=llm` the model chooses its own steps instead. Either way, the same rules check every plan.
 
+A family can also:
+
+- report a change for any of the next seven days ("Friday's pickup is cancelled") and ask about any of them.
+- link a calendar or upload one. An approved plan stays when the calendar syncs again, and weekly pickups keep who drives.
+- get a phone alert when someone needs an answer. The alert never says a name, a plan or a time. It needs an https address.
+- have more than one admin, and remove someone who leaves. Their private notes can then never be read again.
+- back up everything into one file and restore it.
+
 ![A fix after everyone approved it: the chosen plan, two plans that failed their checks, and the messages that led there](assets/screenshots/plan-applied.png)
 
 ## Graph vs no graph
@@ -68,6 +76,8 @@ Which steps run, and in what order, is fixed in code by default (`COORDINATOR=gu
 Every time, wegotchu also asks an ordinary AI the same question, giving it only the flat calendar text a normal calendar app would show. It uses the same model, and its plan is checked by the same rules in the same throwaway copy. Both runs are saved in the graph, and `/app/compare` shows them side by side: which rules each plan broke and why.
 
 In the example household, the flat-calendar answer is "William picks up Sophie". The checks reject it: William is already driving Ellie, who can't drive, so it double-books him and leaves Sophie with nobody at 17:30. wegotchu's plan moves Ellie to the 16:30 slot only her helper knew about, passes every check, and does not ask Emma again.
+
+On fourteen situations with a real model (Gemini, 24 December 2026, one run each), wegotchu left a day that works in 12, and the plain assistant in 5. Ten of the fourteen had also been used to find faults, so take it as a check, not a benchmark. The table, the two misses and the limits are in [documentation/EVALUATION.md](documentation/EVALUATION.md).
 
 What this comparison is, and what it isn't: the baseline stands in for a simple calendar assistant. It sees what a shared calendar shows and answers with one person to cover. It cannot move an appointment, make several changes at once, ask anyone, or see private alternatives. So it shows what a family gets from a calendar app plus a chatbot today. It is not a controlled test of the graph alone, because wegotchu also has more ways to fix things.
 
@@ -162,7 +172,7 @@ A real model writes the helpers' replies, reads your message and answers questio
 
 The rules check every plan the same way whichever model you use, so a weak model can't get a broken plan applied. It can fail to find a good one, though. If a run looks wrong, run it again or try a stronger model. There are limits on how many model calls one run (`LLM_MAX_CALLS_PER_RUN`, 40) and one household per day (`LLM_DAILY_CALLS`, 400) can make. The practice model never counts.
 
-More detail, including Linux and macOS notes and what to do when something goes wrong, is in [documentation/SETUP.md](documentation/SETUP.md).
+More detail, including Docker, Linux and macOS notes, and what to do when something goes wrong, is in [documentation/SETUP.md](documentation/SETUP.md).
 
 ## Why Relate
 
@@ -251,6 +261,8 @@ The "Who covered" page shows the record of who covered for whom. Older favours c
 
 A plan's score is the cost of its changes plus a fairness term. Taking over someone's plan costs 2, moving a plan that can move costs 3, and dropping one that can be dropped costs 4. Extra travel adds 0.1 a minute and each extra person involved adds 1. The fairness term is the covering person's past favours, each one halving in weight every 14 days, times 1.5. Anyone who has covered 3 or more times in the last 28 days is marked as overloaded.
 
+Someone who is overloaded is not asked while a fair plan exists. If there is none, they are asked last, and only when a child or someone who can't drive would be left without help. They are told why, and they can say no without a reason. Afterwards they get a break until someone else has covered. Work rosters follow a similar order: [cover is usually a hard rule and an even share a soft one](https://en.wikipedia.org/wiki/Nurse_scheduling_problem), and [extra work often goes first to whoever has done the least](https://lawinsider.com/clause/equalization-of-overtime/_2). The load matters too: in [a 2026 survey of siblings caring for a parent with dementia](https://journals.sagepub.com/doi/10.1177/01640275261450640), those who felt they gave more care than the others reported more depressive symptoms. The break afterwards is my own idea and has not been tested with real families.
+
 I picked these numbers so that the example family comes out the way a person would expect. They are not drawn from research, and nobody has checked them against how real families judge what is fair. A family that sees it differently can change them in [`backend/app/config.py`](backend/app/config.py). Every plan shows its score broken down term by term, so you can see what pushed a plan up or down.
 
 ## Bringing your own calendar
@@ -263,6 +275,7 @@ To start a real family instead of the made-up one, set `START_EMPTY=true` in `.e
 
 - [documentation/SETUP.md](documentation/SETUP.md): requirements, install, settings, families who live in different places, phone alerts, backups, calendars, tests, fixing problems.
 - [documentation/ARCHITECTURE.md](documentation/ARCHITECTURE.md): how the parts fit together, for developers.
+- [documentation/EVALUATION.md](documentation/EVALUATION.md): what was measured, how, and what it does not show.
 - [documentation/RELATE.md](documentation/RELATE.md): the stored graph, the queries, and how to inspect it.
 
 ## Privacy
@@ -275,14 +288,14 @@ Be aware of what this does not cover:
 - Before a helper's reply is shared, a check compares it with that person's private notes and swaps the wording for a neutral sentence if it repeats them. It catches copied words, not a reworded version of the same fact.
 - It has not been independently security audited, and it is not end-to-end encrypted.
 
-What it can't do yet: by default the helper that runs the negotiation repairs one broken requirement per run, so a disruption that breaks several unrelated things at once may end with no valid plan; at apply time it re-checks only the plans the fix touches, so a calendar change made elsewhere between planning and approval is not caught; it handles one family per server; it reads calendars a week at a time; approvals happen in the app, with optional phone alerts, and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
+What it can't do yet: by default the helper that runs the negotiation repairs one broken requirement per run, so a disruption that breaks several unrelated things at once may end with no valid plan; when a plan is applied, the rules run again on the current calendars of the people it affects, and nobody else's; it handles one family per server; it reads calendars a week at a time; approvals happen in the app, with optional phone alerts, and it sends no texts or emails; with a real AI model the quality of the result depends on the model; and the Google Calendar link needs your own Google settings and a server reachable from the internet. The family in the examples is made up, and the repo holds no real personal data.
 
 ## Tools and AI disclosure
 
 | Area | What I used |
 |---|---|
 | Database | Relate (`relate-db` 1.6.0), the only database |
-| Backend | FastAPI, Pydantic, `icalendar`, `recurring-ical-events`, `cryptography`, `httpx` |
+| Backend | FastAPI, Pydantic, `icalendar`, `recurring-ical-events`, `cryptography`, `httpx`; `http-ece` and `py-vapid` for phone alerts |
 | Embeddings | `fastembed` with `BAAI/bge-small-en-v1.5`, running on your machine |
 | AI providers | NVIDIA, Groq or Gemini through the `openai` client, or the built-in practice model |
 | Web app | React, Vite, TypeScript, Tailwind, shadcn/ui, lucide-react icons, Geist fonts (SIL Open Font License) |

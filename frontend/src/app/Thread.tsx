@@ -35,7 +35,7 @@ type ThreadApi = ReturnType<typeof useThread>;
 function Choices({ item, choose }: { item: LocalItem; choose: ThreadApi["choose"] }) {
   if (!item.choices?.length) return null;
   return <div role="group" aria-label="Which plan?" className="flex flex-wrap gap-2 py-1">
-    {item.choices.map((choice) => <button key={choice.id} type="button" onClick={() => { document.getElementById("say")?.focus(); void choose(item, choice.id); }} className="h-control-sm rounded-full border border-line-strong px-3.5 text-caption text-ink-2 hover:bg-raised hover:text-ink">{choice.when ? `${choice.title}, ${choice.when}` : choice.title}</button>)}
+    {item.choices.map((choice) => <button key={`${choice.id}:${choice.change ?? ""}`} type="button" onClick={() => { document.getElementById("say")?.focus(); void choose(item, choice.id, choice.change); }} className="h-control-sm rounded-full border border-line-strong px-3.5 text-caption text-ink-2 hover:bg-raised hover:text-ink">{choice.when ? `${choice.title}, ${choice.when}` : choice.title}</button>)}
   </div>;
 }
 

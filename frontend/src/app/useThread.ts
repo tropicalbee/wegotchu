@@ -10,7 +10,8 @@ type Member = { person_id: string; name: string; admin?: boolean; timezone?: str
 type Page = { items: ThreadItem[]; next_before: string | null };
 type RunDetail = { messages?: { id: string; from_agent: string; kind: string; public_text: string }[]; plans?: { applied: boolean; rejected_for: string | null; rejected_person: string | null }[] };
 type Ledger = { person_id: string; name: string; covered: number; total: number }[];
-type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string; choices?: Choice[] };
+const MORE = "You mentioned something else too. Send it as its own message, so nothing gets lost.";
+type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string; more?: boolean } | { kind: "answer" | "other"; text: string; cypher?: string; choices?: Choice[] };
 // randomUUID is missing on plain http.
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 // A run keeps the words without the name, as the server's without_name does.
@@ -138,11 +139,13 @@ export function useThread(client: Api = api) {
 
   // One id per message until it gets through, so a lost reply never sends it twice.
   const ids = useRef(new Map<string, string>());
-  const chat = useCallback(async (key: string, body: { text: string; find_fix?: boolean; about?: string }) => {
+  const chat = useCallback(async (key: string, body: { text: string; find_fix?: boolean; about?: string; change?: Choice["change"] }) => {
     const id = ids.current.get(key) ?? newId();
     ids.current.set(key, id);
     const reply = await client.post<ChatReply>("/chat", { ...body, client_id: id });
     ids.current.delete(key);
+    // Only the sender sees it, once: the run covers one of the two things they said.
+    if ("run_id" in reply && reply.more) dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: MORE, ts: new Date().toISOString() } });
     return reply;
   }, [client]);
   const shown = useRef(state.items);
@@ -205,11 +208,11 @@ export function useThread(client: Api = api) {
     await refresh().finally(() => setWaiting(null));
   }), [action, chat, offer, refresh]);
 
-  const choose = useCallback((item: LocalItem, about: string) => action("send", async () => {
+  const choose = useCallback((item: LocalItem, about: string, change?: Choice["change"]) => action("send", async () => {
     dispatch({ type: "localAdded", item: { ...item, choices: undefined } });
     setWaiting({ text: null, typing: true, before: seenIds() });
     let reply: ChatReply;
-    try { reply = await chat(`about:${about}:${item.ask}`, { text: item.ask!, about, find_fix: true }); }
+    try { reply = await chat(`about:${about}:${change ?? ""}:${item.ask}`, { text: item.ask!, about, change, find_fix: true }); }
     catch (reason) { dispatch({ type: "localAdded", item }); setWaiting(null); throw reason; }
     if ("text" in reply) { setWaiting(null); dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: reply.text, ts: new Date().toISOString(), choices: reply.choices, ask: item.ask } }); }
     await refresh().finally(() => setWaiting(null));

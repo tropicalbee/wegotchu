@@ -170,7 +170,7 @@ async def test_6_which_plan_changed_offers_choices_and_takes_an_answer(app, clie
     await state.household.write(
         "MATCH (c:Commitment {owner_id: 'emma'}) SET c.visibility = 'busy_only'"
     )
-    text = "can't pick up Sophie today"
+    text = "something about the pickup today"
     reply = (await client.post("/chat", json={"text": text, "find_fix": True})).json()
     ids = [c["id"] for c in reply["choices"]]
     assert PICKUP in ids and len(ids) <= 5

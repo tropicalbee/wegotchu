@@ -1,0 +1,1456 @@
+{
+ "family": "solo",
+ "about": "Single mum on hospital shifts, two children at different schools, a non-driving grandma nearby and a neighbour who helps.",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "nadia",
+   "name": "Nadia",
+   "role": "mum",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "kofi",
+    "amara",
+    "yetunde"
+   ]
+  },
+  {
+   "id": "kofi",
+   "name": "Kofi",
+   "role": "son, 10",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "amara",
+   "name": "Amara",
+   "role": "daughter, 6",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "yetunde",
+   "name": "Yetunde",
+   "role": "Nadia's mum, the kids call her Bibi",
+   "dependent": false,
+   "drives": false,
+   "cares_for": [
+    "kofi",
+    "amara"
+   ]
+  },
+  {
+   "id": "pieter",
+   "name": "Pieter",
+   "role": "neighbour",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "kofi"
+   ]
+  }
+ ],
+ "places": [
+  "Home",
+  "Oakfield Primary",
+  "St Brigid's Infants",
+  "County Hospital",
+  "Leisure centre pool",
+  "Dental practice",
+  "Community hall",
+  "Liam's house"
+ ],
+ "events": [
+  {
+   "id": "early-shift",
+   "title": "Early shift ward 4",
+   "who": "nadia",
+   "for": null,
+   "place": "County Hospital",
+   "start": "2026-12-15T07:00",
+   "end": "2026-12-15T15:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "amara-pickup-tue",
+   "title": "Amara pick up",
+   "who": "yetunde",
+   "for": "amara",
+   "place": "St Brigid's Infants",
+   "start": "2026-12-15T15:15",
+   "end": "2026-12-15T15:35",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "kofi-pickup-tue",
+   "title": "Kofi pickup",
+   "who": "nadia",
+   "for": "kofi",
+   "place": "Oakfield Primary",
+   "start": "2026-12-15T15:30",
+   "end": "2026-12-15T15:50",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "amara-dentist",
+   "title": "Dentist - Amara",
+   "who": "nadia",
+   "for": "amara",
+   "place": "Dental practice",
+   "start": "2026-12-15T16:20",
+   "end": "2026-12-15T16:55",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "kofi-swim",
+   "title": "Kofi swimming",
+   "who": "kofi",
+   "for": null,
+   "place": "Leisure centre pool",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T18:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "swim-drive",
+   "title": "K to pool (Pieter)",
+   "who": "pieter",
+   "for": "kofi",
+   "place": "Leisure centre pool",
+   "start": "2026-12-15T16:35",
+   "end": "2026-12-15T17:00",
+   "needs": "driver",
+   "belongs_to": "kofi-swim",
+   "private": false
+  },
+  {
+   "id": "bibi-sits",
+   "title": "Mum sits with kids",
+   "who": "yetunde",
+   "for": "amara",
+   "place": "Home",
+   "start": "2026-12-15T18:45",
+   "end": "2026-12-15T20:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "parents-eve",
+   "title": "Parents evening Oakfield",
+   "who": "nadia",
+   "for": "kofi",
+   "place": "Oakfield Primary",
+   "start": "2026-12-15T19:00",
+   "end": "2026-12-15T20:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "late-shift-wed",
+   "title": "Late shift",
+   "who": "nadia",
+   "for": null,
+   "place": "County Hospital",
+   "start": "2026-12-16T13:00",
+   "end": "2026-12-16T21:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "kofi-pickup-wed",
+   "title": "Pick up Kofi",
+   "who": "pieter",
+   "for": "kofi",
+   "place": "Oakfield Primary",
+   "start": "2026-12-16T15:30",
+   "end": "2026-12-16T15:50",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "therapy",
+   "title": "Therapy",
+   "who": "nadia",
+   "for": null,
+   "place": "Community hall",
+   "start": "2026-12-17T12:00",
+   "end": "2026-12-17T13:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "hip-clinic",
+   "title": "Mum hip clinic",
+   "who": "yetunde",
+   "for": null,
+   "place": "County Hospital",
+   "start": "2026-12-17T10:30",
+   "end": "2026-12-17T11:15",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "clinic-lift",
+   "title": "Lift for Mum",
+   "who": "pieter",
+   "for": "yetunde",
+   "place": "County Hospital",
+   "start": "2026-12-17T10:00",
+   "end": "2026-12-17T10:30",
+   "needs": "driver",
+   "belongs_to": "hip-clinic",
+   "private": false
+  },
+  {
+   "id": "amara-concert",
+   "title": "Amara xmas concert",
+   "who": "amara",
+   "for": null,
+   "place": "St Brigid's Infants",
+   "start": "2026-12-18T14:00",
+   "end": "2026-12-18T15:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "kofi-football",
+   "title": "Football training",
+   "who": "kofi",
+   "for": null,
+   "place": "Community hall",
+   "start": "2026-12-18T16:30",
+   "end": "2026-12-18T17:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "work-do",
+   "title": "Ward xmas do",
+   "who": "nadia",
+   "for": null,
+   "place": "Community hall",
+   "start": "2026-12-18T19:30",
+   "end": "2026-12-18T23:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "liam-party",
+   "title": "Liam's party",
+   "who": "kofi",
+   "for": null,
+   "place": "Liam's house",
+   "start": "2026-12-19T14:00",
+   "end": "2026-12-19T16:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "boiler",
+   "title": "Boiler man - Pieter letting in",
+   "who": "pieter",
+   "for": "nadia",
+   "place": "Home",
+   "start": "2026-12-21T09:00",
+   "end": "2026-12-21T11:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "solo-01",
+   "from": "nadia",
+   "text": "My shift is running over, I won't get off the ward until 4.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "early-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "16:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-02",
+   "from": "yetunde",
+   "text": "I cannot collect Amara today, my hip is very bad.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "amara-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-03",
+   "from": "nadia",
+   "text": "The dentist has moved Amara to 4:45.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "move",
+     "start": "16:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-04",
+   "from": "pieter",
+   "text": "I'm afraid I can't run Kofi to the pool this afternoon, my van is at the garage.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-05",
+   "from": "nadia",
+   "text": "Swimming is cancelled today, the pool heating has broken.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-06",
+   "from": "nadia",
+   "text": "Parents evening has been pushed back to 7:30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "parents-eve",
+     "kind": "move",
+     "start": "19:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-07",
+   "from": "yetunde",
+   "text": "Nadia, tonight I can stay with the children only until 8 o'clock.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "bibi-sits",
+     "kind": "extend",
+     "start": null,
+     "end": "20:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-08",
+   "from": "pieter",
+   "text": "Something's come up on Wednesday and I can't do the school pickup for Kofi.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "kofi-pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-09",
+   "from": "nadia",
+   "text": "My therapy on Thursday is now at 1pm.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "therapy",
+     "kind": "move",
+     "start": "13:00",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-10",
+   "from": "nadia",
+   "text": "I'm not going to the ward christmas do on Friday.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "work-do",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-11",
+   "from": "yetunde",
+   "text": "The hospital rang. My clinic on Thursday is cancelled.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "hip-clinic",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-12",
+   "from": "nadia",
+   "text": "Football on Friday finishes at 6 this week instead of half five.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-football",
+     "kind": "extend",
+     "start": null,
+     "end": "18:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-13",
+   "from": "nadia",
+   "text": "stuk on ward bed 9 kicked off, gona be 1630 at least sory",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "early-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "16:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-14",
+   "from": "yetunde",
+   "text": "THE SCHOOL SAY AMARA CLUB TODAY SHE FINISH 4 NOT QUARTER PAST 3",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-pickup-tue",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-15",
+   "from": "pieter",
+   "text": "running bit late, ill grab the lad for swimming at 10 to 5 not 25 to 👍",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim-drive",
+     "kind": "move",
+     "start": "16:50",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-16",
+   "from": "nadia",
+   "text": "dentist just rang theyve cancled amaras thing, somthing about the drill lol",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-17",
+   "from": "nadia",
+   "text": "pairents evening i cant make it tonite, im dead on my feet. can they do a diffrent day",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "parents-eve",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "parents-eve",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "parents-eve",
+     "kind": "move",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-18",
+   "from": "yetunde",
+   "text": "i not able for sit tonite dear i have the vomiting",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "bibi-sits",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-19",
+   "from": "pieter",
+   "text": "boilr bloke says afternoon now, 2ish, mon",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "boiler",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-20",
+   "from": "nadia",
+   "text": "kofis partys till five now not half 4 apparantly 🎂",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "liam-party",
+     "kind": "extend",
+     "start": null,
+     "end": "17:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-21",
+   "from": "nadia",
+   "text": "late shfit weds they want me til ten",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "late-shift-wed",
+     "kind": "extend",
+     "start": null,
+     "end": "22:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-22",
+   "from": "pieter",
+   "text": "thursday cant do yer mums lift, got jury thing",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "clinic-lift",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-23",
+   "from": "nadia",
+   "text": "car's completely dead in the staff car park. battery or something. I am not going anywhere soon",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "kofi-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "amara-dentist",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-24",
+   "from": "yetunde",
+   "text": "I have fallen on the step. I am alright but I will not be walking to the infants.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "amara-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-25",
+   "from": "nadia",
+   "text": "can anyone be in the house with them this evening if mum flakes, actually she has flaked",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "bibi-sits",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-26",
+   "from": "pieter",
+   "text": "Nadia love, doctor says no driving for me until tomorrow, eye drops. Sorry about the little man",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-27",
+   "from": "nadia",
+   "text": "Amara's got a temperature and the school nurse has sent her home with me already, so no teeth today",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "amara-pickup-tue",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-28",
+   "from": "nadia",
+   "text": "kofi says he's lost his goggles AND has a verruca. he's not getting in that water",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-29",
+   "from": "yetunde",
+   "text": "The bus is not running on Thursday, how will I get there if the man next door is busy. He says he is busy.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "clinic-lift",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-30",
+   "from": "nadia",
+   "text": "they've swapped me onto nights so the thing where I stand around with a warm prosecco is off for me",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "work-do",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-31",
+   "from": "nadia",
+   "text": "Friday's concert is now at half 1, can't believe they've changed it again",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-concert",
+     "kind": "move",
+     "start": "13:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-32",
+   "from": "pieter",
+   "text": "saturday I can't take him to his mate's do, we're at my sister's",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "liam-party",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-33",
+   "from": "nadia",
+   "text": "tomorrow i've been moved to start at 11 instead of 1",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "late-shift-wed",
+     "kind": "move",
+     "start": "11:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-34",
+   "from": "yetunde",
+   "text": "Thursday the clinic now is 9.30 in the morning.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "hip-clinic",
+     "kind": "move",
+     "start": "09:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-35",
+   "from": "nadia",
+   "text": "Amara's school play on the 22nd needs a costume and someone to take her for 6",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-36",
+   "from": "nadia",
+   "text": "dentist is 4.30... no sorry 4.40, I misread the text",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "move",
+     "start": "16:40",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-37",
+   "from": "yetunde",
+   "text": "I can get Amara, do not worry. But tonight I cannot sit, I have my neighbour from church coming.",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "bibi-sits",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-38",
+   "from": "pieter",
+   "text": "Wed pickup's fine btw. It's Monday I've a problem, can't let the boiler chap in",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "boiler",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-39",
+   "from": "nadia",
+   "text": "off at 3 as normal but no lunch so tell mum ill be home.. wait no they've just said stay till 5",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "early-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "17:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-40",
+   "from": "nadia",
+   "text": "False alarm, I'm getting off on time after all.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-41",
+   "from": "pieter",
+   "text": "van's sorted, I CAN still take him swimming 😅",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-42",
+   "from": "yetunde",
+   "text": "No no, the concert is not cancelled. Amara got it wrong.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-43",
+   "from": "nadia",
+   "text": "who's got amara this afternoon again?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-44",
+   "from": "yetunde",
+   "text": "What time you are finishing at the school tonight?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-45",
+   "from": "pieter",
+   "text": "is it the usual gate at Oakfield tmrw or the side one",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-46",
+   "from": "nadia",
+   "text": "If Kofi asks me one more time about a hamster I am moving to Norway. Cancel me.",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-47",
+   "from": "yetunde",
+   "text": "I have made too much jollof, someone must come and move it from my fridge",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-48",
+   "from": "pieter",
+   "text": "your recycling had blown halfway down the road, I've rescued it. you owe me a mince pie",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-49",
+   "from": "nadia",
+   "text": "the time's changed, it's 4 now",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-50",
+   "from": "yetunde",
+   "text": "That one we spoke about, it is not happening the way we said.",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "solo-r01",
+   "from": "pieter",
+   "text": "sorry earlier i said i’d be there at 4:35 but i’m actually free at 4:25",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim-drive",
+     "kind": "move",
+     "start": "16:25",
+     "end": "16:55"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r03",
+   "from": "pieter",
+   "text": "late 15:30",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r05",
+   "from": "kofi",
+   "text": "i cant go swimmng tmrw need somone",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r07",
+   "from": "pieter",
+   "text": "sorry guys i was planning to bring the boiler man over but i just got called into an emergency at work so i cant do that now i’ll need someone else to let him in",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "boiler",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r09",
+   "from": "pieter",
+   "text": "boiler shift moved to 08:00-10:00 😒🚫",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "boiler",
+     "kind": "move",
+     "start": "08:00",
+     "end": "10:00"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r11",
+   "from": "kofi",
+   "text": "Excuse me, could you possibly let me know the exact time for tomorrow's school pickup? Thank you.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r13",
+   "from": "yetunde",
+   "text": "I have a hip appointment on Thursday morning, so I’ll be at the hospital until about 11:30",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "hip-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "11:30"
+    },
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r15",
+   "from": "yetunde",
+   "text": "I realized my earlier note was wrong – the lift for mum actually starts at 10:30 not 10:00, so I’ll be there a bit later than I said",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "clinic-lift",
+     "kind": "move",
+     "start": "10:30",
+     "end": "11:00"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r17",
+   "from": "amara",
+   "text": "Dear Nadia, I wanted to inform you that my dentist appointment has been rescheduled to start at 16:40 and will finish at 17:15, so please adjust the travel plans accordingly.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "move",
+     "start": "16:40",
+     "end": "17:15"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "solo-r02",
+   "from": "amara",
+   "text": "mum the dentist cancelled cos the dentist is poorly 🦷 yay!! no more hole stuff lol dont be cross",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r04",
+   "from": "pieter",
+   "text": "nadia i can do amaras pickup tues if ur on the wards dont worry",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "amara-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r06",
+   "from": "nadia",
+   "text": "Mum's hip clinic has been cancelled by the hospital. It is a relief in a way, as she will not need a lift now. They say they will rebook.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "hip-clinic",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "clinic-lift",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r08",
+   "from": "kofi",
+   "text": "Right, so swimming has moved to half five. Thank you for telling me, Mum.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-swim",
+     "kind": "move",
+     "start": "17:30",
+     "end": "18:30"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r10",
+   "from": "pieter",
+   "text": "sorry nadia i said the bins were on wenesday, they're thurs. ignore me lol",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r12",
+   "from": "kofi",
+   "text": "nadia would it be terrible if someone else took me to liams party, pieter said he would but hes got the boiler man sorry",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "liam-party",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r14",
+   "from": "kofi",
+   "text": "Mum, I can sit with Amara tonight while you go to parents evening, and Bibi can have a rest. I am very responsible, honest.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r16",
+   "from": "kofi",
+   "text": "no bibi isnt ill shes just in the kitchen. but amara is sick at school 😷 she says her tummy, can u come",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "amara-pickup-tue",
+     "kind": "move",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r18",
+   "from": "kofi",
+   "text": "bro swimming is cancelled tonight 🙌🙌 pool is shut for cleaning apparently",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "kofi-swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "swim-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "solo-r20",
+   "from": "nadia",
+   "text": "ok mum says dinner at 6 lol shes made the jollof again 😋 dont be late x",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

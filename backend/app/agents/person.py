@@ -105,6 +105,31 @@ class AgentReply(BaseModel):
     flexibility: dict[str, Literal["fixed", "movable", "droppable"]] = Field(default_factory=dict)
 
 
+class HelperReply(AgentReply):
+    """What a helper's model is asked for: a counter may only move or drop its own events.
+
+    Other kinds still parse, so that one bad change can be left out and the reply kept.
+    """
+
+    @classmethod
+    def model_json_schema(cls, *args, **kwargs):
+        schema = super().model_json_schema(*args, **kwargs)
+        change = schema["$defs"]["PlanChange"]["properties"]
+        change["kind"]["enum"] = ["move", "drop"]
+        del change["to_person_id"]
+        return schema
+
+
+NOT_ALLOWED = (
+    "\n\nYour previous counter_changes had a change that is not allowed. Only move or drop "
+    "events listed under commitments, never the event you are asked to cover unless it is listed."
+)
+
+
+def _allowed(change: PlanChange, own_ids: set[str]) -> bool:
+    return change.kind in ("move", "drop") and change.commitment_id in own_ids
+
+
 def _settle_confirmation(reply, request, person_id):
     """Round 3 asks for yes or no on a whole plan. A plan that only takes commitments off this
     person, or a "counter" that offers nothing new, is a yes."""
@@ -164,6 +189,21 @@ class PersonAgent:
     async def read_private(self, cypher: str, params: dict | None = None) -> list[dict]:
         """Read this person's store through the actor's classification guard."""
         return await self._private.read(cypher, params, limit=50)
+
+    async def _ask_model(self, user: str) -> AgentReply:
+        try:
+            raw = await self._llm.complete_json(
+                purpose="person_reply",
+                system=load_prompt("person_reply"),
+                user=user,
+                schema=HelperReply,
+                agent=self.person_id,
+            )
+            return AgentReply.model_validate(
+                raw.model_dump() if isinstance(raw, HelperReply) else raw
+            )
+        except (ValidationError, LLMOutputError):
+            raise LLMOutputError("Invalid person agent reply") from None
 
     async def handle(self, request: AgentRequest) -> AgentReply:
         asked = await self._household.read(
@@ -231,20 +271,17 @@ class PersonAgent:
             ("memories", memories),
         ):
             parts.append(f"## {name}\n{json.dumps(value, ensure_ascii=False)}")
-        try:
-            raw = await self._llm.complete_json(
-                purpose="person_reply",
-                system=load_prompt("person_reply"),
-                user="\n".join(parts),
-                schema=AgentReply,
-                agent=self.person_id,
-            )
-            reply = AgentReply.model_validate(raw)
-        except (ValidationError, LLMOutputError):
-            raise LLMOutputError("Invalid person agent reply") from None
+        user = "\n".join(parts)
+        own_ids = {row["id"] for row in commitments}
+        reply = await self._ask_model(user)
+        left_out = []
+        if not all(_allowed(c, own_ids) for c in reply.counter_changes):
+            reply = await self._ask_model(user + NOT_ALLOWED)
+            kept = [c for c in reply.counter_changes if _allowed(c, own_ids)]
+            left_out = [c for c in reply.counter_changes if c not in kept]
+            reply = reply.model_copy(update={"counter_changes": kept})
         reply = _with_own_alternative(reply, request, commitments, constraints)
         reply = _settle_confirmation(reply, request, self.person_id)
-        own_ids = {row["id"] for row in commitments}
         if not set(reply.flexibility) <= own_ids:
             raise LLMOutputError(
                 "Person agent returned flexibility for another person's commitment"
@@ -261,7 +298,10 @@ class PersonAgent:
                 for item in value:
                     yield from strings(item)
 
-        public_strings = tuple(strings(reply.model_dump(mode="json")))
+        # A change that was left out still counts: the words around it may repeat what it held.
+        public_strings = tuple(
+            strings([reply.model_dump(mode="json"), *(c.model_dump(mode="json") for c in left_out)])
+        )
         secrets, times = _private_texts(constraints, preferences, limits, memories)
 
         def leaks(values):

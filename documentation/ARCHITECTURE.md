@@ -46,6 +46,16 @@ Nothing outside the actor opens a persistent store. Sandboxes are separate: they
 
 A disruption arrives as text from the family thread (`POST /chat`) or `POST /runs`. A message that names wegotchu is sorted as a change, a question or other. Other messages stay family chat and are not sent to an AI provider; a household question is still answered from the graph, and one that looks like a change gets an offer that only the sender sees. A question is answered from the household graph only, with the Cypher shown; a change starts a run. The text is embedded (`fastembed` with `BAAI/bge-small-en-v1.5` by default, 384 dimensions, or a deterministic mock embedding) and matched with a `SEARCH` over the `commitment_title` vector index, optionally filtered by owner. The parser turns the match into a change to that commitment: `extend`, `move` or `cancel`. The matched commitment, its score and the traversal that follows are all shown in the app.
 
+With a live model, `agents/understand.py` reads a message in one call. The model sees who wrote it, the family's roles and the shared events of the next seven days (never private ones), and names the event and the change: longer, moved, cancelled, or `cover` when the event stays but somebody else has to do it. Rules in code check the answer. An event that somebody else needs is cancelled only when the message says so; otherwise the app asks. The practice model uses the word matching above.
+
+The message also gives the day, by fixed rules in `agents/dayword.py` and without the model. A named day in the next seven wins. With no day, it is today, unless only a later day has a plan that matches. A message is stored as `PendingRun` before the run starts, so a restart shows it as interrupted and does not lose it.
+
+## Calendars and approved plans
+
+Each imported commitment stores whose calendar it came from (`calendar_owner`) and the times that calendar last gave (`src_start`, `src_end`). A sync compares the outside times with those. If they are the same, whatever an approved plan changed stays. If the event was moved in the outside calendar, the new time wins and the person who took it over keeps it. Only the calendar an event came from can remove it. An invitation that is in two people's calendars gives each of them a copy.
+
+New occurrences of a weekly event copy who it is for, who has to drive and what it depends on from the occurrence before. The duty goes back to the calendar's owner, not to the person who covered once.
+
 ## Cascade
 
 The cascade is Cypher, not a model. It starts from the changed commitment and finds, hop by hop:
@@ -99,6 +109,8 @@ The sandbox is closed after the call. The household store is untouched.
 
 These constants are engineering choices, tuned so the seed household gives the expected result. They are not a validated measure of household fairness. The score breakdown is stored on the plan and shown in the app. A plan rejected for fairness gets a `REJECTED_FOR {reason: 'fairness'}` edge to the person it would have overloaded.
 
+When no other valid plan is left, `queries/` decides whether someone would be stranded: the event is for a dependent or for a person who cannot drive. Only then is the best plan that failed on fairness alone offered, marked `last_resort`. The `COVERED_FOR` edge it writes carries the mark too, and until someone else has covered, that person counts as overloaded.
+
 ## Approval and apply
 
 Every affected person approves or declines their own part (`POST /plans/{id}/approve`, with a member token). Apply (`POST /plans/{id}/apply`) runs one transaction:
@@ -120,6 +132,13 @@ If a guard fails, nothing is written and the response is that the household chan
 - The explore console (`POST /query`) accepts read-only Cypher with a row cap and a timeout, and is rate limited.
 - Calendar link fetches have timeouts, a size limit and a redirect limit.
 
+## Alerts, removal, backup and upgrades
+
+- `push.py` sends Web Push alerts with fixed sentences and the app's address. Addresses are sealed in the auth store, belong to one sign-in and end with it. Only the push services of Google, Mozilla, Apple and Microsoft are accepted.
+- A removed person's node becomes `FormerPerson`, so live queries no longer find it and the history keeps the name. Their encryption key is overwritten. Events they had only taken over go back to the calendar's owner.
+- `tasks.py backup` needs the server stopped, because a store has one writer. The zip includes the keys. `restore` opens every store once to prove that it reads.
+- `graph/migrate.py` keeps a version in the household store and runs numbered migrations when it opens. An older app refuses data from a newer one.
+
 ## Known limitations
 
 - Isolation of private context is by architecture and guardrails. It has not had an independent security audit.
@@ -128,7 +147,7 @@ If a guard fails, nothing is written and the response is that the household chan
 - With a live provider, a person agent sends the decrypted private context its request needs to that provider. Only `LLM_PROVIDER=mock` keeps private context on the machine.
 - When the disclosure check fires, only `public_text` is replaced; the other reply fields are kept as they are.
 - In guided mode the coordinator repairs the first broken requirement (`requirements[0]` in `coordinator_policy.py`, from a requirements read capped at 50 rows). A disruption that breaks several independent requirements can end with no valid plan.
-- Apply re-checks the versions of the commitments the plan and the disruption touch, not the rest of the household. A commitment added or moved elsewhere between validation and apply is not caught, and approvals are read before the write transaction starts.
+- Before a plan is applied, the validation rules run again on the current calendars of the people it affects. A change in the calendar of someone the plan does not affect is not looked at. Approvals are read before the write transaction starts.
 - `affected_people` goes one `DEPENDS_ON` step out from the changed commitments.
 - One household per server, and one writer per store, so the backend runs as a single process.
 - Cascade depth and plan search are bounded by the coordinator's steps (`COORDINATOR_MAX_STEPS` is 12) and the call caps. A hard scenario can end with no valid plan.

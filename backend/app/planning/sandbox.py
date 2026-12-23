@@ -210,6 +210,17 @@ def validate_plan(
                 if change.to_person_id not in known_people:
                     raise KeyError(change.to_person_id)
                 conn.execute(
+                    "MATCH (x:Commitment)-[:DEPENDS_ON]->(c:Commitment {id: $id}) "
+                    "MATCH (x)-[r:REQUIRES]->(:Person {id: $old}) "
+                    "MATCH (p:Person {id: $person}) "
+                    "CREATE (x)-[:REQUIRES {capability: r.capability}]->(p) DELETE r",
+                    {
+                        "id": change.commitment_id,
+                        "old": row["owner_id"],
+                        "person": change.to_person_id,
+                    },
+                )
+                conn.execute(
                     "MATCH (p:Person)-[r:ATTENDS]->(c:Commitment {id: $id}) DELETE r",
                     {"id": change.commitment_id},
                 )

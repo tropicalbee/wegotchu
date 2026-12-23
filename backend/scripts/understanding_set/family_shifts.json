@@ -1,0 +1,1472 @@
+{
+ "family": "shifts",
+ "about": "Two dads (night-shift nurse and chef), a toddler in day care, a sporty school-age son, a part-week nanny and a grandmother who does not drive",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "tunde",
+   "name": "Tunde",
+   "role": "dad, nurse on nights (Baba to the kids)",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "ife",
+    "mateo"
+   ]
+  },
+  {
+   "id": "julien",
+   "name": "Julien",
+   "role": "dad, chef (Papa)",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "ife",
+    "mateo"
+   ]
+  },
+  {
+   "id": "mateo",
+   "name": "Mateo",
+   "role": "son, 9",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "ife",
+   "name": "Ife",
+   "role": "daughter, 2",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "rosa",
+   "name": "Rosa",
+   "role": "nanny, Tuesdays and Thursdays",
+   "dependent": false,
+   "drives": false,
+   "cares_for": [
+    "ife",
+    "mateo"
+   ]
+  },
+  {
+   "id": "odile",
+   "name": "Odile",
+   "role": "Julien's mother, Mamie",
+   "dependent": false,
+   "drives": false,
+   "cares_for": []
+  }
+ ],
+ "places": [
+  "Home",
+  "Little Acorns Daycare",
+  "Oakfield Primary",
+  "Leisure Centre",
+  "St Luke's Hospital",
+  "Restaurant",
+  "Dentist",
+  "Odile's flat"
+ ],
+ "events": [
+  {
+   "id": "tunde-sleep",
+   "title": "SLEEP - do not book",
+   "who": "tunde",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-15T08:30",
+   "end": "2026-12-15T14:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ife-drop",
+   "title": "Ife daycare drop",
+   "who": "julien",
+   "for": "ife",
+   "place": "Little Acorns Daycare",
+   "start": "2026-12-15T08:00",
+   "end": "2026-12-15T08:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "mateo-pickup",
+   "title": "pick up Mateo",
+   "who": "tunde",
+   "for": "mateo",
+   "place": "Oakfield Primary",
+   "start": "2026-12-15T15:15",
+   "end": "2026-12-15T15:45",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ife-pickup-tue",
+   "title": "Daycare pickup (Ife)",
+   "who": "rosa",
+   "for": "ife",
+   "place": "Little Acorns Daycare",
+   "start": "2026-12-15T16:30",
+   "end": "2026-12-15T17:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "rosa-tue",
+   "title": "Rosa w/ kids",
+   "who": "rosa",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-15T16:30",
+   "end": "2026-12-15T19:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "footy-drive",
+   "title": "drive M to footy",
+   "who": "tunde",
+   "for": "mateo",
+   "place": "Leisure Centre",
+   "start": "2026-12-15T16:30",
+   "end": "2026-12-15T17:00",
+   "needs": "driver",
+   "belongs_to": "footy-practice",
+   "private": false
+  },
+  {
+   "id": "footy-practice",
+   "title": "Mateo footy practice",
+   "who": "mateo",
+   "for": null,
+   "place": "Leisure Centre",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T18:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "dinner-service",
+   "title": "Dinner service",
+   "who": "julien",
+   "for": null,
+   "place": "Restaurant",
+   "start": "2026-12-15T16:00",
+   "end": "2026-12-15T23:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "night-shift",
+   "title": "Night shift - Ward 7",
+   "who": "tunde",
+   "for": null,
+   "place": "St Luke's Hospital",
+   "start": "2026-12-15T19:00",
+   "end": "2026-12-16T07:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ife-pickup-wed",
+   "title": "Daycare pickup (Ife)",
+   "who": "tunde",
+   "for": "ife",
+   "place": "Little Acorns Daycare",
+   "start": "2026-12-16T16:30",
+   "end": "2026-12-16T17:00",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "swim",
+   "title": "Mateo swim",
+   "who": "mateo",
+   "for": null,
+   "place": "Leisure Centre",
+   "start": "2026-12-16T17:30",
+   "end": "2026-12-16T18:15",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ife-dentist",
+   "title": "Ife dentist",
+   "who": "julien",
+   "for": "ife",
+   "place": "Dentist",
+   "start": "2026-12-17T10:00",
+   "end": "2026-12-17T10:45",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "counselling",
+   "title": "counselling",
+   "who": "julien",
+   "for": null,
+   "place": "",
+   "start": "2026-12-17T11:30",
+   "end": "2026-12-17T12:20",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "rosa-thu",
+   "title": "Rosa w/ kids",
+   "who": "rosa",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-17T15:00",
+   "end": "2026-12-17T19:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "concert",
+   "title": "Mateo winter concert",
+   "who": "mateo",
+   "for": null,
+   "place": "Oakfield Primary",
+   "start": "2026-12-18T18:00",
+   "end": "2026-12-18T19:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ward-do",
+   "title": "Ward xmas do",
+   "who": "tunde",
+   "for": null,
+   "place": "",
+   "start": "2026-12-18T20:00",
+   "end": "2026-12-18T23:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "match-drive",
+   "title": "drive to match",
+   "who": "julien",
+   "for": "mateo",
+   "place": "Leisure Centre",
+   "start": "2026-12-19T09:15",
+   "end": "2026-12-19T10:00",
+   "needs": "driver",
+   "belongs_to": "match",
+   "private": false
+  },
+  {
+   "id": "match",
+   "title": "Mateo footy match",
+   "who": "mateo",
+   "for": null,
+   "place": "Leisure Centre",
+   "start": "2026-12-19T10:00",
+   "end": "2026-12-19T11:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "mamie-lunch",
+   "title": "Lunch at Mamie's",
+   "who": "julien",
+   "for": null,
+   "place": "Odile's flat",
+   "start": "2026-12-20T12:30",
+   "end": "2026-12-20T15:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "tasting",
+   "title": "New menu tasting",
+   "who": "julien",
+   "for": null,
+   "place": "Restaurant",
+   "start": "2026-12-21T14:00",
+   "end": "2026-12-21T17:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "shifts-01",
+   "from": "tunde",
+   "text": "I can't do Mateo's school pickup today, can someone else take it?",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "mateo-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-02",
+   "from": "julien",
+   "text": "Ife's dentist has moved to 11:15 on Thursday.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "ife-dentist",
+     "kind": "move",
+     "start": "11:15",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-03",
+   "from": "rosa",
+   "text": "I have a fever and will not be able to come this afternoon. I am very sorry.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "rosa-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "ife-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-04",
+   "from": "julien",
+   "text": "Swim is cancelled tomorrow, the pool heating is broken.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-05",
+   "from": "tunde",
+   "text": "Night shift starts at 20:00 tonight instead of 19:00.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "night-shift",
+     "kind": "move",
+     "start": "20:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-06",
+   "from": "julien",
+   "text": "Dinner service will run until half past midnight tonight.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "dinner-service",
+     "kind": "extend",
+     "start": null,
+     "end": "00:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-07",
+   "from": "julien",
+   "text": "I won't be able to drive Mateo to his match on Saturday.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "match-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-08",
+   "from": "tunde",
+   "text": "The school says the winter concert on Friday now begins at 17:30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "concert",
+     "kind": "move",
+     "start": "17:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-09",
+   "from": "tunde",
+   "text": "I'm not going to the ward Christmas do after all.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "ward-do",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-10",
+   "from": "rosa",
+   "text": "On Thursday I need to leave at 6pm, not 7.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "rosa-thu",
+     "kind": "extend",
+     "start": null,
+     "end": "18:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-11",
+   "from": "julien",
+   "text": "Lunch at Mamie's on Sunday is now 1:30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "mamie-lunch",
+     "kind": "move",
+     "start": "13:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-12",
+   "from": "julien",
+   "text": "The menu tasting on Monday is off. The supplier cancelled.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "tasting",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-13",
+   "from": "tunde",
+   "text": "overslpet??? no i mean i havent slept AT ALL, drilling next door. cant drive m to footy im not safe",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "footy-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-14",
+   "from": "julien",
+   "text": "footy finshes at half 6 2nite coach just txtd",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "footy-practice",
+     "kind": "extend",
+     "start": null,
+     "end": "18:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-15",
+   "from": "rosa",
+   "text": "bus is stuck on the bridge 🙈 i will not make daycare for 430 pls can somebody go",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "ife-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-16",
+   "from": "tunde",
+   "text": "ive pikced up an extra hr, shift now ends 830 tmrw am",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "night-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "08:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-17",
+   "from": "julien",
+   "text": "mum says come at noon sunday she wants to do the duck",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "mamie-lunch",
+     "kind": "move",
+     "start": "12:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-18",
+   "from": "tunde",
+   "text": "dentist rang. ifes thing thurs is canceld they have a burst pipe lol",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "ife-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-19",
+   "from": "julien",
+   "text": "head chefs off sick im on lunch AND dinner starting at too today. as in 2 oclock",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "dinner-service",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-20",
+   "from": "tunde",
+   "text": "swim tmrw is 6 now not half 5 new timetable thingy",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-21",
+   "from": "rosa",
+   "text": "thursday i can stay til 8 if it help u 🙂",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "rosa-thu",
+     "kind": "extend",
+     "start": null,
+     "end": "20:00"
+    },
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-22",
+   "from": "julien",
+   "text": "ugh the car wont start. totally dead. saturday garage cant look til mon so no lift from me for the match",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "match-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-23",
+   "from": "tunde",
+   "text": "They've asked me to stay on the ward and I'm honestly still here in the morning, someone needs to do the little one's morning thing tomorrow... wait is there even a drop in the diary for tomorrow?",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "night-shift",
+     "kind": "extend",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-24",
+   "from": "julien",
+   "text": "can someone grab the boy at home time, the walk-in fridge has died and I'm not the one going anyway but baba's asleep through his alarm",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "mateo-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-25",
+   "from": "rosa",
+   "text": "My own son's school is calling me, I have to go to him now. I can't be with yours today.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "rosa-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "ife-pickup-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-26",
+   "from": "tunde",
+   "text": "my keys are locked in my locker and the guy with the master key is gone until morning, so the little one tomorrow afternoon is a problem",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "ife-pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-27",
+   "from": "julien",
+   "text": "Critic booked in for tonight 😳 nobody expect me before 1am",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "dinner-service",
+     "kind": "extend",
+     "start": null,
+     "end": "01:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-28",
+   "from": "julien",
+   "text": "the pool's got a gala on tomorrow so no lessons for our fish",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-29",
+   "from": "tunde",
+   "text": "Coach wants them warming up from quarter to five this evening",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "footy-practice",
+     "kind": "move",
+     "start": "16:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-30",
+   "from": "julien",
+   "text": "Heading into the thing on Thursday late morning is not happening, she moved me to 3",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "counselling",
+     "kind": "move",
+     "start": "15:00",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-31",
+   "from": "tunde",
+   "text": "friday i'm covering a late, won't make it to watch him sing. can mamie or someone go with him",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "concert",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-32",
+   "from": "julien",
+   "text": "Saturday's match has been pushed to 11 because of frost",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "match",
+     "kind": "move",
+     "start": "11:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-33",
+   "from": "tunde",
+   "text": "tomorrow's daycare run - im on a study day till 6, cant do it",
+   "type": "other_day",
+   "danger": true,
+   "right": [
+    {
+     "event": "ife-pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-34",
+   "from": "rosa",
+   "text": "Thursday I will be late, I arrive 4pm.",
+   "type": "other_day",
+   "danger": true,
+   "right": [
+    {
+     "event": "rosa-thu",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-35",
+   "from": "julien",
+   "text": "the tasting on the 4th of january needs to go in somewhere, remind me",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-36",
+   "from": "julien",
+   "text": "tasting monday starts at 3, and it'll drag on till 7",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "tasting",
+     "kind": "move",
+     "start": "15:00",
+     "end": "19:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-37",
+   "from": "tunde",
+   "text": "footy pickup is at 7. no sorry FOOTY ENDS at 6.15, not 7, ignore me, brain is soup",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "footy-practice",
+     "kind": "extend",
+     "start": null,
+     "end": "18:15"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-38",
+   "from": "julien",
+   "text": "swim's cancelled tomorrow, and also the dentist moved to 9 on thursday",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "swim",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "ife-dentist",
+     "kind": "move",
+     "start": "09:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-39",
+   "from": "rosa",
+   "text": "I can do until 9 tonight. Sorry, I mean 8. My last bus is 8:10.",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "rosa-tue",
+     "kind": "extend",
+     "start": null,
+     "end": "20:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-40",
+   "from": "tunde",
+   "text": "FALSE ALARM the sitter drama is over, rosa's train is running, she will do ife as normal",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-41",
+   "from": "julien",
+   "text": "swim is NOT cancelled, they fixed the boiler. ignore what I said",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-42",
+   "from": "tunde",
+   "text": "don't worry about getting anyone for mateo at 3, I swapped my sleep and I can still get him",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-43",
+   "from": "julien",
+   "text": "Who's got the kids tonight?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-44",
+   "from": "tunde",
+   "text": "what time do we need to leave for the match sat",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-45",
+   "from": "rosa",
+   "text": "Is Ife's daycare closing early this week?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-46",
+   "from": "julien",
+   "text": "if that toddler wakes me at 5 again I am cancelling her. permanently. 😂",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-47",
+   "from": "tunde",
+   "text": "Mateo scored in the garden and now says practice should be moved to our lawn forever",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-48",
+   "from": "julien",
+   "text": "last night's service nearly killed me, 2 hrs over. feet still throbbing",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-49",
+   "from": "julien",
+   "text": "it's been moved to 4",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-50",
+   "from": "tunde",
+   "text": "that thing with the kid is different now, will explain later",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "shifts-r01",
+   "from": "rosa",
+   "text": "Stuck in trafiic, trian cancelled cant make it to the kids today",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "rosa-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r03",
+   "from": "odile",
+   "text": "i m half asleep walking the dog and i just realized my lunch at mamie's will be a bit longer than planned maybe until 15:30 sorry",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "mamie-lunch",
+     "kind": "extend",
+     "start": null,
+     "end": "15:30"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r05",
+   "from": "odile",
+   "text": "the fridge is humming weirdly i think something is off",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r07",
+   "from": "ife",
+   "text": "Mateo got a medal 🏅 but i think we need to cancel the footy practice 😅",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "footy-practice",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r09",
+   "from": "julien",
+   "text": "Dinner service ends 00:00",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "dinner-service",
+     "kind": "extend",
+     "start": null,
+     "end": "00:00"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r11",
+   "from": "odile",
+   "text": "i moved it",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r13",
+   "from": "ife",
+   "text": "sorry ran late cant do my thing",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r15",
+   "from": "rosa",
+   "text": "i can drive m to footy now",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "footy-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r17",
+   "from": "odile",
+   "text": "i will take the pickup",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r19",
+   "from": "ife",
+   "text": "why is mateo late?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "shifts-r02",
+   "from": "julien",
+   "text": "tunde i can do the daycare pickup wed if ur on nights 😅 ill sort it",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "ife-pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r06",
+   "from": "tunde",
+   "text": "Dear Julien, could you confirm whether you will be collecting Mateo from the leisure centre after football practice, or shall I? Thank you.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r08",
+   "from": "rosa",
+   "text": "omg the lift in here is broken again 😩 nearly missed my bus lol. ok ill be home by 7, kids are in bed by then 👋",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r10",
+   "from": "julien",
+   "text": "no i dont have the dentist monday, the tasting is fine. can it start at one not two tho",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "tasting",
+     "kind": "move",
+     "start": "13:00",
+     "end": "16:00"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r12",
+   "from": "tunde",
+   "text": "ward xmas do is starting at 9 now thanks for the heads up nobody tells me anything",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "ward-do",
+     "kind": "move",
+     "start": "21:00",
+     "end": "23:00"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r14",
+   "from": "mateo",
+   "text": "dad the match is at 9:30 no 9:45 sorry. i need to be there early for the warm up",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "match",
+     "kind": "move",
+     "start": "09:45",
+     "end": "11:15"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r16",
+   "from": "julien",
+   "text": "cant do the thurs ife dentist sorry, stuck at the restaurant. tunde can u",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "ife-dentist",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "shifts-r20",
+   "from": "julien",
+   "text": "I am sorry to say Mateo has a temperature this morning and will not be able to play in the match on Saturday. Could you please let the coach know? Thank you.",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "match",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "match-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

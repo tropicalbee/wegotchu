@@ -12,6 +12,7 @@ export type PlanRow = {
   changes: Change[]; violations: { rule: string; message: string }[];
   rejected_for: "fairness" | "invalid" | "declined" | null; rejected_person: string | null;
   approvals: { person_id: string; decision: string }[]; affected_people: string[];
+  last_resort?: boolean;
 };
 export type RunMessage = { id: string; ts: string; from_agent: string; to_agent: string; kind: string; public_text: string; commitment_id: string | null };
 export type RunDetail = {
@@ -82,6 +83,7 @@ export function planTitle(plan: PlanRow, graph: GraphData): string {
 
 /** Why a plan won or lost, in the words a family member would use. */
 export function planVerdict(plan: PlanRow, chosen: PlanRow | null, list: Person[]): { text: string; ok: boolean } {
+  if (plan.last_resort && plan.valid && !plan.rejected_for) return { text: "Last resort", ok: true };
   if (plan.applied) return { text: "Applied", ok: true };
   if (plan.rejected_for === "fairness") return { text: `Unfair: leans on ${nameOf(list, plan.rejected_person)} again`, ok: false };
   if (plan.rejected_for === "declined") return { text: `Declined by ${nameOf(list, plan.rejected_person)}`, ok: false };
@@ -148,6 +150,7 @@ const REASONS: Record<string, string> = {
   unattended_dependent: "no one would be there",
   dependency_broken: "depends on a plan that changed",
   unfulfilled_requirement: "no one is free who can do it",
+  needs_cover: "someone else has to take it",
 };
 
 /** A cascade reason code in words; unknown codes still read as words. */

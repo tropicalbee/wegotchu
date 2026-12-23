@@ -1,0 +1,1432 @@
+{
+ "family": "farflung",
+ "about": "Retired couple (he is losing his sight and no longer drives), their daughter with a disabled teenage son in therapy, and a cousin who helps with lifts",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "walter",
+   "name": "Walter",
+   "role": "grandad, Adaeze's dad",
+   "dependent": false,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "ines",
+   "name": "Inês",
+   "role": "grandma, Walter's wife",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "walter"
+   ]
+  },
+  {
+   "id": "adaeze",
+   "name": "Adaeze",
+   "role": "daughter, Chidi's mum",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "chidi",
+    "walter"
+   ]
+  },
+  {
+   "id": "chidi",
+   "name": "Chidi",
+   "role": "grandson, 15, wheelchair user with a learning disability",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "rafiq",
+   "name": "Rafiq",
+   "role": "cousin who helps with lifts",
+   "dependent": false,
+   "drives": true,
+   "cares_for": []
+  }
+ ],
+ "places": [
+  "Home",
+  "Adaeze's house",
+  "Eye Hospital",
+  "Brookfield School",
+  "Therapy Centre",
+  "Hydro pool",
+  "Library",
+  "St Mary's",
+  "Dentist",
+  "GP surgery"
+ ],
+ "events": [
+  {
+   "id": "eye-drive",
+   "title": "take Walter to eye clinic",
+   "who": "ines",
+   "for": "walter",
+   "place": "Eye Hospital",
+   "start": "2026-12-15T09:45",
+   "end": "2026-12-15T10:30",
+   "needs": "driver",
+   "belongs_to": "eye-clinic",
+   "private": false
+  },
+  {
+   "id": "eye-clinic",
+   "title": "Eye clinic - injection",
+   "who": "walter",
+   "for": null,
+   "place": "Eye Hospital",
+   "start": "2026-12-15T10:30",
+   "end": "2026-12-15T11:45",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "eye-home",
+   "title": "lift home from clinic",
+   "who": "rafiq",
+   "for": "walter",
+   "place": "Eye Hospital",
+   "start": "2026-12-15T11:45",
+   "end": "2026-12-15T12:30",
+   "needs": "driver",
+   "belongs_to": "eye-clinic",
+   "private": false
+  },
+  {
+   "id": "work-tue",
+   "title": "Work",
+   "who": "adaeze",
+   "for": null,
+   "place": "",
+   "start": "2026-12-15T08:30",
+   "end": "2026-12-15T15:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "talking-books",
+   "title": "Talking books group",
+   "who": "walter",
+   "for": null,
+   "place": "Library",
+   "start": "2026-12-15T14:00",
+   "end": "2026-12-15T15:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "school-pickup",
+   "title": "pick up Chidi",
+   "who": "rafiq",
+   "for": "chidi",
+   "place": "Brookfield School",
+   "start": "2026-12-15T15:45",
+   "end": "2026-12-15T16:15",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "ot-drive",
+   "title": "take C to OT",
+   "who": "adaeze",
+   "for": "chidi",
+   "place": "Therapy Centre",
+   "start": "2026-12-15T16:30",
+   "end": "2026-12-15T17:00",
+   "needs": "driver",
+   "belongs_to": "ot",
+   "private": false
+  },
+  {
+   "id": "ot",
+   "title": "Chidi OT",
+   "who": "chidi",
+   "for": null,
+   "place": "Therapy Centre",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T18:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "speech-drive",
+   "title": "lift for Chidi (speech)",
+   "who": "rafiq",
+   "for": "chidi",
+   "place": "Therapy Centre",
+   "start": "2026-12-16T16:00",
+   "end": "2026-12-16T16:30",
+   "needs": "driver",
+   "belongs_to": "speech",
+   "private": false
+  },
+  {
+   "id": "speech",
+   "title": "Chidi speech therapy",
+   "who": "chidi",
+   "for": null,
+   "place": "Therapy Centre",
+   "start": "2026-12-16T16:30",
+   "end": "2026-12-16T17:15",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "gp-ines",
+   "title": "GP (me)",
+   "who": "ines",
+   "for": null,
+   "place": "GP surgery",
+   "start": "2026-12-17T09:00",
+   "end": "2026-12-17T09:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "low-vision",
+   "title": "Low vision assessment",
+   "who": "walter",
+   "for": null,
+   "place": "Eye Hospital",
+   "start": "2026-12-17T13:00",
+   "end": "2026-12-17T14:00",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "review-1to1",
+   "title": "1:1 w/ manager",
+   "who": "adaeze",
+   "for": null,
+   "place": "",
+   "start": "2026-12-17T15:00",
+   "end": "2026-12-17T16:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "hydro-drive",
+   "title": "drive to hydro",
+   "who": "adaeze",
+   "for": "chidi",
+   "place": "Hydro pool",
+   "start": "2026-12-18T09:30",
+   "end": "2026-12-18T10:00",
+   "needs": "driver",
+   "belongs_to": "hydro",
+   "private": false
+  },
+  {
+   "id": "hydro",
+   "title": "Chidi hydrotherapy",
+   "who": "chidi",
+   "for": null,
+   "place": "Hydro pool",
+   "start": "2026-12-18T10:00",
+   "end": "2026-12-18T11:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "carols",
+   "title": "Carols at St Mary's",
+   "who": "walter",
+   "for": null,
+   "place": "St Mary's",
+   "start": "2026-12-18T18:00",
+   "end": "2026-12-18T19:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "food-shop",
+   "title": "Big food shop",
+   "who": "ines",
+   "for": null,
+   "place": "",
+   "start": "2026-12-19T10:00",
+   "end": "2026-12-19T11:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "rafiq-football",
+   "title": "5-a-side",
+   "who": "rafiq",
+   "for": null,
+   "place": "",
+   "start": "2026-12-19T11:00",
+   "end": "2026-12-19T13:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "sunday-dinner",
+   "title": "Sunday dinner",
+   "who": "ines",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-20T13:00",
+   "end": "2026-12-20T16:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "chidi-dentist",
+   "title": "Dentist - Chidi",
+   "who": "chidi",
+   "for": null,
+   "place": "Dentist",
+   "start": "2026-12-21T09:30",
+   "end": "2026-12-21T10:15",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "farflung-01",
+   "from": "rafiq",
+   "text": "I can't collect Chidi from school today. Can someone else do it?",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-02",
+   "from": "adaeze",
+   "text": "Chidi's OT today has been cancelled, the therapist is ill.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "ot",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-03",
+   "from": "walter",
+   "text": "The eye hospital telephoned. My assessment on Thursday is now at two o'clock.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "low-vision",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-04",
+   "from": "ines",
+   "text": "I will not be able to drive Walter to the eye clinic this morning.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-05",
+   "from": "adaeze",
+   "text": "I'm working late today, until 5.30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "work-tue",
+     "kind": "extend",
+     "start": null,
+     "end": "17:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-06",
+   "from": "adaeze",
+   "text": "Speech therapy tomorrow is moving to 5pm.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "speech",
+     "kind": "move",
+     "start": "17:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-07",
+   "from": "walter",
+   "text": "I shall not be going to the carols on Friday.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "carols",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-08",
+   "from": "ines",
+   "text": "Sunday dinner will start at 2 this week.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "sunday-dinner",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-09",
+   "from": "rafiq",
+   "text": "My five-a-side on Saturday is off, pitch is frozen.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "rafiq-football",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-10",
+   "from": "adaeze",
+   "text": "Chidi's dentist on Monday is now at 11:00.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "chidi-dentist",
+     "kind": "move",
+     "start": "11:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-11",
+   "from": "walter",
+   "text": "The talking books group finishes at four today.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "talking-books",
+     "kind": "extend",
+     "start": null,
+     "end": "16:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-12",
+   "from": "adaeze",
+   "text": "I can't take Chidi to hydro on Friday, can anyone else?",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "hydro-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-13",
+   "from": "walter",
+   "text": "Inez the clinic is running behnid they say I wont be done till 1",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "13:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-14",
+   "from": "rafiq",
+   "text": "stuck on a job in croydon, no way im making the eye hosp at quarter to 12, sorry sorry",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-home",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-15",
+   "from": "adaeze",
+   "text": "ot rang they can only see him at half 5 tdy not 5",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "ot",
+     "kind": "move",
+     "start": "17:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-16",
+   "from": "ines",
+   "text": "the doctor cancled me thurs. good i did not want to go anyway",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "gp-ines",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-17",
+   "from": "walter",
+   "text": "carrels on friday start at sex thirty",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "carols",
+     "kind": "move",
+     "start": "18:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-18",
+   "from": "adaeze",
+   "text": "boss moved our 121 to 4 on thurs ffs",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "review-1to1",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-19",
+   "from": "rafiq",
+   "text": "speech lift tmrw — cant do it auntie got me on airport run 🛫",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "speech-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-20",
+   "from": "ines",
+   "text": "hydro say the pool is to cold friday no sessions",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "hydro",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-21",
+   "from": "adaeze",
+   "text": "dentist letter says 845 on the 21st not half 9, typed it in wrong probly",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "chidi-dentist",
+     "kind": "move",
+     "start": "08:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-22",
+   "from": "rafiq",
+   "text": "footy sat now goes on till 2, we got a second match innit",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "rafiq-football",
+     "kind": "extend",
+     "start": null,
+     "end": "14:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-23",
+   "from": "ines",
+   "text": "My car is making a horrible grinding noise and the man says do not move it. Walter is already dressed with his coat on.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-24",
+   "from": "adaeze",
+   "text": "I'm on the floor with a migraine, can't see straight, someone needs to get my boy to his session this afternoon",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "ot-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-25",
+   "from": "walter",
+   "text": "They have put the drops in and everything is fog. I cannot possibly get myself to the library after this, I'll stay in my chair.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "talking-books",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-26",
+   "from": "rafiq",
+   "text": "van's been clamped 😤 the lad's gonna be waiting at the gates",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-27",
+   "from": "adaeze",
+   "text": "school's keeping them for the panto rehearsal, he won't be out till quarter to five",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "move",
+     "start": "16:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-28",
+   "from": "ines",
+   "text": "The turkey will need longer than I thought, nobody is leaving my table before five on Sunday",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "sunday-dinner",
+     "kind": "extend",
+     "start": null,
+     "end": "17:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-29",
+   "from": "walter",
+   "text": "The man with the magnifiers has the flu so there is nothing for me on Thursday afternoon.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "low-vision",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-30",
+   "from": "adaeze",
+   "text": "they've given away our pool slot, we've got the 11.30 one now",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "hydro",
+     "kind": "move",
+     "start": "11:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-31",
+   "from": "ines",
+   "text": "Thursday I cannot take Walter to the eye place, my sister is visiting.",
+   "type": "other_day",
+   "danger": true,
+   "right": [
+    {
+     "event": "low-vision",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-32",
+   "from": "rafiq",
+   "text": "can do the food shop run for auntie sat but not til 11.30, can we push it",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "food-shop",
+     "kind": "move",
+     "start": "11:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-33",
+   "from": "walter",
+   "text": "On Friday I shall want collecting from St Mary's at eight, there are mince pies after.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "carols",
+     "kind": "extend",
+     "start": null,
+     "end": "20:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-34",
+   "from": "adaeze",
+   "text": "monday dentist - can mum or raf take him, i've got an audit",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "chidi-dentist",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-35",
+   "from": "ines",
+   "text": "Your father has his big hospital operation on the 18th of January, please put it down.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-36",
+   "from": "adaeze",
+   "text": "speech is 4 tomorrow. no wait thats the LIFT. its the therapy thats changed, 4.45 now not half 4",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "speech",
+     "kind": "move",
+     "start": "16:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-37",
+   "from": "rafiq",
+   "text": "i can still do chidi from school but it'll be 4 not quarter to. and i cant do tomorrows speech run",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    },
+    {
+     "event": "speech-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-38",
+   "from": "ines",
+   "text": "Food shop Saturday at 9. Sorry, 9.30, the bread man comes first.",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "food-shop",
+     "kind": "move",
+     "start": "09:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-39",
+   "from": "walter",
+   "text": "No carols for me on Friday, and tell Rafiq the Thursday appointment is at half past one now.",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "carols",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "low-vision",
+     "kind": "move",
+     "start": "13:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-40",
+   "from": "adaeze",
+   "text": "panic over!! OT is still on, she's not ill, it was a different chidi 🙄",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-41",
+   "from": "ines",
+   "text": "No need to find anyone, the car started after all. I am taking him.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-42",
+   "from": "rafiq",
+   "text": "dw bout the school run, not cancelling on u, ill be there",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-43",
+   "from": "walter",
+   "text": "Who is fetching me from the hospital today?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-44",
+   "from": "ines",
+   "text": "what time is the boy's swimming on friday",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-45",
+   "from": "rafiq",
+   "text": "am i down for anything saturday or am i free free",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-46",
+   "from": "walter",
+   "text": "I have decided I will drive myself to the library. The hedges can take their chances.",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-47",
+   "from": "adaeze",
+   "text": "chidi did a whole transfer by himself at physio last week, i actually cried in the car park ❤️",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-48",
+   "from": "ines",
+   "text": "If Rafiq eats all the roast potatoes again Sunday is cancelled for him forever",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-49",
+   "from": "walter",
+   "text": "They have changed the time of my appointment. The lady did say but I couldn't read it back.",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-50",
+   "from": "rafiq",
+   "text": "cant do that one now",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "farflung-r03",
+   "from": "ines",
+   "text": "Car broke on train, cant do eye drive 😬",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r05",
+   "from": "adaeze",
+   "text": "My car won't start, cant take C to OT 😖",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "ot-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r07",
+   "from": "ines",
+   "text": "Walter fell, cant go talk books",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "talking-books",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r09",
+   "from": "ines",
+   "text": "Rafiq can't lift home, need other driver",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-home",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r11",
+   "from": "chidi",
+   "text": "Love the new gloves at work!",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r13",
+   "from": "rafiq",
+   "text": "👍 all good, see ya",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r15",
+   "from": "ines",
+   "text": "Rain flood, cant do food shop",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "food-shop",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "food-shop",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r17",
+   "from": "walter",
+   "text": "Got meds, no need lift home",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "eye-home",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "farflung-r02",
+   "from": "walter",
+   "text": "Thank you, Rafiq. I have just had a telephone call and the appointment has moved to a later time. I am much relieved, as I did not want to be early. Would you please check the new time for me?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r04",
+   "from": "ines",
+   "text": "I am so sorry to write, Adaeze, but I am afraid I cannot take Walter to the eye hospital at quarter to ten after all. Would somebody be able to help? Thank you so very much.",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "eye-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r06",
+   "from": "rafiq",
+   "text": "ugh the train was late again and the man next to me ate crisps for the entire journey. anyway football on saturday, our team is terrible but we'll see lol. chidi said hi btw",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r08",
+   "from": "rafiq",
+   "text": "Dear Adaeze, I regret to say that I will not be able to take Chidi to speech therapy on Wednesday. Could you possibly find another driver? I am very sorry for the short notice.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "speech-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r10",
+   "from": "walter",
+   "text": "sorry cant talk, phone is under the table lol. the library ladies are lovely, they always make tea. ines says hello",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r12",
+   "from": "walter",
+   "text": "the injection took ages so tell rafiq to come an hour later pls im knackered",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "eye-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "12:45"
+    },
+    {
+     "event": "eye-home",
+     "kind": "move",
+     "start": "12:45",
+     "end": "13:30"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r14",
+   "from": "adaeze",
+   "text": "I am sorry to tell you our car has broken down on the ring road, and I cannot make Chidi's OT drive at half four. I am still at the hospital with Walter. Could you please ask Rafiq or someone?",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "ot-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r16",
+   "from": "ines",
+   "text": "I hope this is alright to ask. Would it be possible to move the appointment on Thursday to two o'clock? I know it is short notice, so please say if not.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "low-vision",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r18",
+   "from": "adaeze",
+   "text": "dentist rang, chidi's appointment is cancelled, sorry, I mean cancelled because they're short staffed. good news I suppose?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "chidi-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "farflung-r20",
+   "from": "adaeze",
+   "text": "rafiq cant do the school pickup 😭 stuck at work, can u or someone pls?? 🙏",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

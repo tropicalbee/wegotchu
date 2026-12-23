@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class CommitmentChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["extend", "move", "cancel"]
+    # cover: the event stays, but the person doing it cannot; someone else has to.
+    kind: Literal["extend", "move", "cancel", "cover"]
     new_start: datetime | None = None
     new_end: datetime | None = None
 
@@ -27,12 +28,16 @@ class DisruptionMatch(BaseModel):
     owner_id: str
     score: float
     change: CommitmentChange
+    # The event's own day, when it was read from the message.
+    day: date | None = None
+    # For a cover: who cannot do it.
+    dropped_person: str | None = None
 
 
 class PlanChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["extend", "move", "reassign", "drop"]
+    kind: Literal["extend", "move", "reassign", "drop", "cover"]
     commitment_id: str = Field(min_length=1)
     new_start: datetime | None = None
     new_end: datetime | None = None
@@ -93,6 +98,8 @@ class RankedPlan(BaseModel):
     sandbox: SandboxResult
     score: ScoreBreakdown
     rejected_for: Literal["fairness", "invalid", "declined"] | None = None
+    # Unfair on purpose: nobody else can, and someone would be left without help (ADR-035).
+    last_resort: bool = False
 
 
 class RunResult(BaseModel):

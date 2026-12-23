@@ -34,6 +34,11 @@ const baseline: RunDetail = {
 };
 
 describe("compareModel", () => {
+  it("marks a baseline that answered with no changes", () => {
+    const side = compareModel(graph, { ...baseline, plans: [] }, household).sides[0];
+    expect(side).toMatchObject({ mode: "baseline", nothing: true, changes: [], rules: [] });
+  });
+
   it("maps all five checks and messages from the first plan, without assuming the graph wins", () => {
     const sides = compareModel(graph, baseline, household).sides;
     const flat = sides.find((side) => side.mode === "baseline");

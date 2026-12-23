@@ -35,6 +35,15 @@ class CallBudgetExceeded(RuntimeError):
     """The run has used its LLM call budget."""
 
 
+class AILimitReached(RuntimeError):
+    """The provider asks for a longer wait than a person will sit through."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The AI\u2019s limit for now is used up. Try again later, or switch the AI provider."
+        )
+
+
 class LLMOutputError(RuntimeError):
     """A response did not match the requested schema."""
 
@@ -110,20 +119,30 @@ LLM_RETRIES = 4
 LLM_MAX_WAIT_S = 30.0
 
 
-def _retry_wait(exc: Exception, attempt: int) -> float:
-    """The provider's own wait ("try again in 6.9s" or Retry-After), else 2, 4, 8... seconds."""
+def _retry_wait(exc: Exception, attempt: int) -> float | None:
+    """The provider's own wait ("try again in 14m24s" or Retry-After), else 2, 4, 8... seconds.
+
+    None when it asks for more than ``LLM_MAX_WAIT_S``: waiting is no use then.
+    """
     response = getattr(exc, "response", None)
     header = response.headers.get("retry-after") if response is not None else None
+    asked = None
     if header:
         try:
-            return min(float(header), LLM_MAX_WAIT_S)
+            asked = float(header)
         except ValueError:
             pass
-    asked = re.search(r"try again in ([0-9.]+)\s*(ms|s)", str(exc))
-    if asked:
-        seconds = float(asked[1]) / (1000 if asked[2] == "ms" else 1)
-        return min(seconds + 0.5, LLM_MAX_WAIT_S)
-    return min(2.0 ** (attempt + 1), LLM_MAX_WAIT_S)
+    if asked is None:
+        said = re.search(r"try again in ((?:[0-9.]+(?:ms|h|m|s))+|[0-9.]+ (?:ms|s))", str(exc))
+        if said:
+            units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+            parts = re.findall(r"([0-9.]+) ?(ms|h|m|s)", said[1])
+            asked = sum(float(number) * units[unit] for number, unit in parts)
+    if asked is None:
+        return min(2.0 ** (attempt + 1), LLM_MAX_WAIT_S)
+    if asked > LLM_MAX_WAIT_S:
+        return None
+    return min(asked + 0.5, LLM_MAX_WAIT_S)
 
 
 class MissingApiKey(RuntimeError):
@@ -201,9 +220,14 @@ class OpenAICompatLLM:
                 transient = isinstance(exc, (RateLimitError, APIConnectionError)) or (
                     status is not None and status >= 500
                 )
-                if not transient or attempt == LLM_RETRIES:
+                if not transient:
                     raise
-                await asyncio.sleep(_retry_wait(exc, attempt))
+                wait = _retry_wait(exc, attempt)
+                if wait is None:
+                    raise AILimitReached from exc
+                if attempt == LLM_RETRIES:
+                    raise
+                await asyncio.sleep(wait)
         raise AssertionError("unreachable")
 
     async def complete_json(

@@ -101,7 +101,7 @@ Signed-in devices stay signed in for 90 days after their last use, and never lon
 
 One computer runs wegotchu and everyone opens the same address. The address the server prints works only on the home Wi-Fi, so relatives in other places need one of the ways below. The computer has to stay on: while it is off, nobody can open the app. All three ways give an https address, which phones also need for alerts.
 
-These steps follow the providers' own docs (read in December 2026). We have not run them against wegotchu yet.
+These steps follow the providers' own docs (read in December 2026). We have not run them against wegotchu yet. For a short test, forwarding port 8000 in VS Code's Ports tab also gives an https address. It stops when VS Code closes, so it does not suit a family.
 
 **Tailscale, a private network for the family.** Nothing is open to the internet. Everyone installs the Tailscale app and signs in with their own account.
 

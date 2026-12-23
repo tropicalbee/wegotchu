@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 LEDGER_QUERY = (Path(__file__).resolve().parents[3] / "queries" / "ledger.cypher").read_text(
     encoding="utf-8"
 )
+BREAK_QUERY = (Path(__file__).resolve().parents[3] / "queries" / "owes_break.cypher").read_text(
+    encoding="utf-8"
+)
 COUNT_QUERY = """
 MATCH (p:Person)-[c:COVERED_FOR]->()
 WHERE c.date >= date($start) AND c.date <= date($today)
@@ -52,6 +55,17 @@ async def cover_counts(household: StoreActor, person_id: str, today: date) -> tu
     return int(rows[0]["personal"] or 0), int(rows[0]["total"] or 0)
 
 
+async def owes_break(household: StoreActor, person_id: str) -> bool:
+    """Whether the person last helped as a last resort and nobody else has covered since."""
+    rows = await household.read(BREAK_QUERY, {"pid": person_id})
+    return bool(rows and rows[0]["owed"])
+
+
+def overloaded(covered: int, resting: bool) -> bool:
+    """The one rule for "has stepped in too often"; the scorer and the ledger view share it."""
+    return resting or covered >= OVERLOAD_MIN_COVERS
+
+
 def score_plan(
     changes: list[PlanChange],
     flexibility: dict[str, str],
@@ -61,6 +75,7 @@ def score_plan(
     absorbers: list[str],
     cover_info: dict[str, tuple[int, int]],
     names: dict[str, str],
+    resting: frozenset[str] | set[str] = frozenset(),
 ) -> ScoreBreakdown:
     if extra_travel_min < 0 or extra_people < 0:
         raise ValueError("extra travel and extra people must be nonnegative")
@@ -87,8 +102,10 @@ def score_plan(
     label = None
     for absorber in sorted(absorbers):
         count, total = cover_info.get(absorber, (0, 0))
-        if count >= OVERLOAD_MIN_COVERS:
+        if overloaded(count, absorber in resting):
             label = f"overloaded: {names[absorber]} covered {count} of last {total}"
+            if count < OVERLOAD_MIN_COVERS:
+                label = f"overloaded: {names[absorber]} is due a break after a last resort"
             break
     return ScoreBreakdown(
         total=round(sum(terms.values()), 4),

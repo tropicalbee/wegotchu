@@ -196,6 +196,18 @@ describe("faults a family hit", () => {
     expect(screen.queryByRole("button", { name: "Sophie school pickup" })).toBeNull();
   });
 
+  it("sends back what the sender says happened, and says once that there was a second thing", async () => {
+    const client = fake();
+    client.post.mockResolvedValue({ kind: "change", run_id: "r2", more: true }).mockResolvedValueOnce({ kind: "answer", text: "Is Gym cancelled, or does someone else need to do it?", choices: [{ id: "c1", title: "It’s cancelled", change: "cancel" }, { id: "c1", title: "Someone else needs to do it", change: "cover" }] });
+    render(<Thread client={as(client)} />);
+    fireEvent.change(screen.getByLabelText("Message the family"), { target: { value: "gym is a no" } });
+    await waitFor(() => expect(screen.queryByLabelText("Loading family thread")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Someone else needs to do it" }));
+    await waitFor(() => expect(client.post).toHaveBeenLastCalledWith("/chat", expect.objectContaining({ text: "gym is a no", about: "c1", change: "cover" })));
+    expect(await screen.findAllByText("You mentioned something else too. Send it as its own message, so nothing gets lost.")).toHaveLength(1);
+  });
+
   it("8: an outdated plan asks nothing and waits on no one; a practice run says nothing extra", async () => {
     const card = { plan_id: "p", run_id: "r1", title: "T", summary: "S", mine: null, others: [], approvals: [], decide_for: [], can_approve: true, my_decision: null, outdated: true, state: "open" } as unknown as Card;
     const face = cardFace(card, "priya");

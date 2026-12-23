@@ -1,0 +1,1422 @@
+{
+ "family": "joint",
+ "about": "A Sharma joint family in one house: grandparents, two brothers, their wives and three children",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "harish",
+   "name": "Harish",
+   "role": "dadaji, Papaji",
+   "dependent": false,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "kamla",
+   "name": "Kamla",
+   "role": "dadi, Mummyji",
+   "dependent": false,
+   "drives": false,
+   "cares_for": [
+    "myra"
+   ]
+  },
+  {
+   "id": "rajiv",
+   "name": "Rajiv",
+   "role": "elder brother, Anaya and Kabir's papa, Myra's tauji",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "anaya",
+    "kabir",
+    "harish"
+   ]
+  },
+  {
+   "id": "sunita",
+   "name": "Sunita",
+   "role": "Rajiv's wife, Anaya and Kabir's mumma, Myra's taiji",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "anaya",
+    "kabir"
+   ]
+  },
+  {
+   "id": "vikram",
+   "name": "Vikram",
+   "role": "younger brother, Myra's papa, chachu",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "myra"
+   ]
+  },
+  {
+   "id": "neha",
+   "name": "Neha",
+   "role": "Vikram's wife, Myra's mumma, chachi",
+   "dependent": false,
+   "drives": false,
+   "cares_for": [
+    "myra"
+   ]
+  },
+  {
+   "id": "anaya",
+   "name": "Anaya",
+   "role": "daughter of Rajiv and Sunita, 12",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "kabir",
+   "name": "Kabir",
+   "role": "son of Rajiv and Sunita, 8",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "myra",
+   "name": "Myra",
+   "role": "daughter of Vikram and Neha, 4",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  }
+ ],
+ "places": [
+  "Home",
+  "School",
+  "Little Stars playschool",
+  "Verma Sir's flat",
+  "Community centre",
+  "Physio clinic",
+  "Office",
+  "Shop",
+  "Eye hospital",
+  "Banquet hall",
+  "Dr. Kapoor's clinic",
+  "Nani's house"
+ ],
+ "events": [
+  {
+   "id": "school-pickup",
+   "title": "Pick up Anaya & Kabir",
+   "who": "sunita",
+   "for": "kabir",
+   "place": "School",
+   "start": "2026-12-15T15:00",
+   "end": "2026-12-15T15:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "myra-pickup",
+   "title": "Myra pickup - playschool",
+   "who": "vikram",
+   "for": "myra",
+   "place": "Little Stars playschool",
+   "start": "2026-12-15T12:30",
+   "end": "2026-12-15T12:50",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "anaya-tuition",
+   "title": "Anaya maths tuition",
+   "who": "anaya",
+   "for": null,
+   "place": "Verma Sir's flat",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T18:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "tuition-drive",
+   "title": "Anaya tuition drop + pick",
+   "who": "rajiv",
+   "for": "anaya",
+   "place": "Verma Sir's flat",
+   "start": "2026-12-15T16:40",
+   "end": "2026-12-15T18:15",
+   "needs": "driver",
+   "belongs_to": "anaya-tuition",
+   "private": false
+  },
+  {
+   "id": "kabir-karate",
+   "title": "Kabir karate",
+   "who": "kabir",
+   "for": null,
+   "place": "Community centre",
+   "start": "2026-12-15T17:30",
+   "end": "2026-12-15T18:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "karate-pickup",
+   "title": "karate pickup",
+   "who": "vikram",
+   "for": "kabir",
+   "place": "Community centre",
+   "start": "2026-12-15T18:25",
+   "end": "2026-12-15T18:50",
+   "needs": "driver",
+   "belongs_to": "kabir-karate",
+   "private": false
+  },
+  {
+   "id": "papaji-physio",
+   "title": "Papaji physio (knee)",
+   "who": "harish",
+   "for": null,
+   "place": "Physio clinic",
+   "start": "2026-12-15T11:00",
+   "end": "2026-12-15T12:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "physio-drive",
+   "title": "Take Papaji to physio",
+   "who": "rajiv",
+   "for": "harish",
+   "place": "Physio clinic",
+   "start": "2026-12-15T10:30",
+   "end": "2026-12-15T12:30",
+   "needs": "driver",
+   "belongs_to": "papaji-physio",
+   "private": false
+  },
+  {
+   "id": "rajiv-call",
+   "title": "Client call - Singapore",
+   "who": "rajiv",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T14:00",
+   "end": "2026-12-15T15:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "vendor-meet",
+   "title": "Vendor meeting",
+   "who": "vikram",
+   "for": null,
+   "place": "Shop",
+   "start": "2026-12-15T16:00",
+   "end": "2026-12-15T17:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "neha-class",
+   "title": "Online class (B.Ed)",
+   "who": "neha",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-15T16:00",
+   "end": "2026-12-15T17:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "watch-myra",
+   "title": "Watch Myra",
+   "who": "kamla",
+   "for": "myra",
+   "place": "Home",
+   "start": "2026-12-15T15:30",
+   "end": "2026-12-15T17:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "kabir-ptm",
+   "title": "PTM - Kabir",
+   "who": "sunita",
+   "for": "kabir",
+   "place": "School",
+   "start": "2026-12-16T09:00",
+   "end": "2026-12-16T10:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "dadi-eye",
+   "title": "Mummyji eye check up",
+   "who": "kamla",
+   "for": null,
+   "place": "Eye hospital",
+   "start": "2026-12-16T17:00",
+   "end": "2026-12-16T18:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "eye-drive",
+   "title": "Drive Mummyji - eye hospital",
+   "who": "vikram",
+   "for": "kamla",
+   "place": "Eye hospital",
+   "start": "2026-12-16T16:30",
+   "end": "2026-12-16T18:30",
+   "needs": "driver",
+   "belongs_to": "dadi-eye",
+   "private": false
+  },
+  {
+   "id": "thu-tuition",
+   "title": "Tuition - Anaya",
+   "who": "anaya",
+   "for": null,
+   "place": "Verma Sir's flat",
+   "start": "2026-12-17T17:00",
+   "end": "2026-12-17T18:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "annual-day",
+   "title": "School Annual Day",
+   "who": "kabir",
+   "for": null,
+   "place": "School",
+   "start": "2026-12-18T16:00",
+   "end": "2026-12-18T19:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "gynae",
+   "title": "Dr. Kapoor",
+   "who": "neha",
+   "for": null,
+   "place": "Dr. Kapoor's clinic",
+   "start": "2026-12-19T10:00",
+   "end": "2026-12-19T11:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "mehta-wedding",
+   "title": "Mehta ji's son wedding",
+   "who": "rajiv",
+   "for": null,
+   "place": "Banquet hall",
+   "start": "2026-12-19T19:00",
+   "end": "2026-12-19T23:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "nani-lunch",
+   "title": "Lunch at Nani's",
+   "who": "sunita",
+   "for": "anaya",
+   "place": "Nani's house",
+   "start": "2026-12-20T12:00",
+   "end": "2026-12-20T16:00",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "joint-01",
+   "from": "rajiv",
+   "text": "Singapore call will go on till 3:45 today.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "rajiv-call",
+     "kind": "extend",
+     "start": null,
+     "end": "15:45"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-02",
+   "from": "sunita",
+   "text": "I can't do the school pickup today, I have a fever. Someone else please go.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-03",
+   "from": "vikram",
+   "text": "The vendor meeting is cancelled.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "vendor-meet",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-04",
+   "from": "anaya",
+   "text": "Verma sir says tuition is at 5:30 today instead of 5.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "anaya-tuition",
+     "kind": "move",
+     "start": "17:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-05",
+   "from": "neha",
+   "text": "My class will finish early today, at 5.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "neha-class",
+     "kind": "extend",
+     "start": null,
+     "end": "17:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-06",
+   "from": "sunita",
+   "text": "Kabir's PTM tomorrow has been moved to 11 o'clock.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "kabir-ptm",
+     "kind": "move",
+     "start": "11:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-07",
+   "from": "vikram",
+   "text": "I will not be able to pick up Myra at 12:30. Stuck at the bank.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "myra-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-08",
+   "from": "harish",
+   "text": "The physiotherapist has cancelled my session today.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "papaji-physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "physio-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-09",
+   "from": "kamla",
+   "text": "I am going to lie down. I cannot look after Myra this afternoon.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-myra",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-10",
+   "from": "rajiv",
+   "text": "Please note the Mehta wedding starts at 8 pm, not 7.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "mehta-wedding",
+     "kind": "move",
+     "start": "20:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-11",
+   "from": "sunita",
+   "text": "Karate class is extended till 7 today for belt test.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "kabir-karate",
+     "kind": "extend",
+     "start": null,
+     "end": "19:00"
+    },
+    {
+     "event": "karate-pickup",
+     "kind": "move",
+     "start": "18:55",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-12",
+   "from": "kamla",
+   "text": "Eye doctor tomorrow is now at 6 in the evening.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "dadi-eye",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-13",
+   "from": "vikram",
+   "text": "gona be late frm shop meeting, prob 6 only 🙏",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "vendor-meet",
+     "kind": "extend",
+     "start": null,
+     "end": "18:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-14",
+   "from": "rajiv",
+   "text": "cant take anya to tution 2day boss called an urgnt thing at 430",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "tuition-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-15",
+   "from": "neha",
+   "text": "bhabhi tuition wale sir ka msg.. aj class nhi hai. cancel kardo",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "anaya-tuition",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-16",
+   "from": "sunita",
+   "text": "stuk in bank que till 4 who is getng kids from scool??",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-18",
+   "from": "harish",
+   "text": "Physio at tweleve today not eleven ok beta",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "papaji-physio",
+     "kind": "move",
+     "start": "12:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-19",
+   "from": "vikram",
+   "text": "myra pikup 1:15 aaj fnction h unke yahan",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "myra-pickup",
+     "kind": "move",
+     "start": "13:15",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-20",
+   "from": "rajiv",
+   "text": "sat wedding we r skiping. not going. tell mehtaji sry",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "mehta-wedding",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-21",
+   "from": "neha",
+   "text": "cls got shiftd to 5-630 todayy ughh",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "neha-class",
+     "kind": "move",
+     "start": "17:00",
+     "end": "18:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-22",
+   "from": "sunita",
+   "text": "annual day resheduled.. now frm 5 to 8 pm on fri",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "annual-day",
+     "kind": "move",
+     "start": "17:00",
+     "end": "20:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-23",
+   "from": "rajiv",
+   "text": "Gaadi ka battery dead. Papaji is already dressed and waiting.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "physio-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-24",
+   "from": "sunita",
+   "text": "My migraine is back, I can't even look at the road today. The children will be standing at the gate at 3.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-25",
+   "from": "kamla",
+   "text": "Beta my BP feels high, somebody else keep an eye on the little one till evening",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-myra",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-26",
+   "from": "vikram",
+   "text": "supplier just walked in, no way I'm leaving the counter before 8. sorry kabir champ",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "karate-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-27",
+   "from": "anaya",
+   "text": "sir has dengue 🤒 no maths this evening yayy",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "anaya-tuition",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-28",
+   "from": "neha",
+   "text": "the doctor on saturday asked me to come after lunch, 2pm. please dont mention to everyone",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "gynae",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-29",
+   "from": "rajiv",
+   "text": "Singapore wale postponed to 4. Same length.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "rajiv-call",
+     "kind": "move",
+     "start": "16:00",
+     "end": "17:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-30",
+   "from": "harish",
+   "text": "My knee is much better, I am not going to that fellow today.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "papaji-physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "physio-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-31",
+   "from": "sunita",
+   "text": "nani has a wedding to attend so we'll go to her place at 1 on sunday, not 12",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "nani-lunch",
+     "kind": "move",
+     "start": "13:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-32",
+   "from": "vikram",
+   "text": "mumma ka eye wala kal I can't take her, GST audit. Bhaiya can you?",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "eye-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-33",
+   "from": "rajiv",
+   "text": "call over by 2:30, no wait they added one more agenda, make it 3:30",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "rajiv-call",
+     "kind": "extend",
+     "start": null,
+     "end": "15:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-34",
+   "from": "sunita",
+   "text": "Pickup at 3:30 today. Sorry, 4. They have rehearsal and I saw the old circular.",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-35",
+   "from": "anaya",
+   "text": "mumma I lost my water bottle again, also sir moved thursday tuition to 6",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "thu-tuition",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-36",
+   "from": "kamla",
+   "text": "Sabzi is finished, bring paneer. And I will stay with Myra only till 4:30, then my bhajan ladies are coming",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-myra",
+     "kind": "extend",
+     "start": null,
+     "end": "16:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-37",
+   "from": "rajiv",
+   "text": "Ignore what I said, I CAN do the tuition drop. Meeting got over.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-38",
+   "from": "sunita",
+   "text": "false alarm, annual day is NOT cancelled. same time friday",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-39",
+   "from": "neha",
+   "text": "no need to worry about Myra's pickup, papa ji of hers is going as usual, not me",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-40",
+   "from": "neha",
+   "text": "Who is bringing Kabir back from karate today?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-41",
+   "from": "harish",
+   "text": "what time I have to be ready for the knee doctor",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-42",
+   "from": "vikram",
+   "text": "anything on saturday night or can we book the movie?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-43",
+   "from": "vikram",
+   "text": "cancel my diet, chachi has made gulab jamun 😂",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-44",
+   "from": "anaya",
+   "text": "i am moving to nani's house forever if kabir touches my stuff one more time",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-45",
+   "from": "harish",
+   "text": "India match got extended to super over, nobody disturb me",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-46",
+   "from": "rajiv",
+   "text": "it got pushed by an hour",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-47",
+   "from": "sunita",
+   "text": "not that one, the other timing",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-48",
+   "from": "neha",
+   "text": "Tuition sir wants extra 30 min today, till 6:30",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "anaya-tuition",
+     "kind": "extend",
+     "start": null,
+     "end": "18:30"
+    },
+    {
+     "event": "tuition-drive",
+     "kind": "extend",
+     "start": null,
+     "end": "18:45"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-49",
+   "from": "rajiv",
+   "text": "omg traffic jam on ring road, not moving at all, ill reach home only by 5:30 so the 4:40 thing is not happening from my side",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "tuition-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-50",
+   "from": "kamla",
+   "text": "23rd ko Guruji aa rahe hain, everyone be home by 6",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "joint-r01",
+   "from": "kabir",
+   "text": "Mom, I just found out the reason the coach’s bike broke down, so the pickup will be later.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "karate-pickup",
+     "kind": "move",
+     "start": "18:40",
+     "end": "19:10"
+    },
+    {
+     "event": "vendor-meet",
+     "kind": "move",
+     "start": "17:00",
+     "end": "18:00"
+    },
+    {
+     "event": "karate-pickup",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r03",
+   "from": "rajiv",
+   "text": "I can drive Papaji to his physio appointment today if that helps.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r05",
+   "from": "rajiv",
+   "text": "I'll tak e ove r the karat e pick up for Kabir.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "karate-pickup",
+     "kind": "cover",
+     "start": "18:25",
+     "end": "18:50"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r07",
+   "from": "vikram",
+   "text": "train 🚂 delayed, gonna be late for vendor meet 😠",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "vendor-meet",
+     "kind": "move",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r09",
+   "from": "kabir",
+   "text": "Sorry, I messed up earlier – the karate pickup is actually cancelled.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "karate-pickup",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r13",
+   "from": "neha",
+   "text": "my class 🕒 shifted to 5pm instead of 4pm 😊",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "neha-class",
+     "kind": "move",
+     "start": "17:00",
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r15",
+   "from": "kamla",
+   "text": "my eye check up moved to 6pm",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "dadi-eye",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "joint-r02",
+   "from": "rajiv",
+   "text": "kabir fell in the playground and hurt his arm hes crying so im taking him to the walk in clinic now cant do the pickup sorry sunita",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r04",
+   "from": "vikram",
+   "text": "Neha, would it be terribly inconvenient to push Mummyji's eye check on Wednesday to half six? I mean the one at five, sorry.",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "dadi-eye",
+     "kind": "move",
+     "start": "18:30",
+     "end": "19:30"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r08",
+   "from": "rajiv",
+   "text": "sunita i can do the cara ate pickup for kabir if vikram is stuck at the vendor meeting dont worry about it",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r12",
+   "from": "kamla",
+   "text": "neha is home already so i dont need to watch myra after all tell vikram",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "watch-myra",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r14",
+   "from": "myra",
+   "text": "i dont want the new time change it back no",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r16",
+   "from": "kamla",
+   "text": "vikram cant do the playschool pickup today can someone else go",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "myra-pickup",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r18",
+   "from": "kamla",
+   "text": "bring the dal no wait vikram is bringing the dal, i'll bring the sweets for tea",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "joint-r20",
+   "from": "sunita",
+   "text": "no the uniform is sorted. i can take anaya to her tuition thing on tuesday if rajiv is still stuck at work",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

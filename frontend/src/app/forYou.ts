@@ -2,7 +2,7 @@ import type { Card } from "./threadModel";
 
 type Common = { run_id: string; plan_id: string; reporter_id: string | null; reporter_name: string | null; title: string; summary: string; mine: string | null };
 export type InboxItem =
-  | (Common & { kind: "approval_requested"; created_at: string; closes_at?: string | null; closes_text?: string | null })
+  | (Common & { kind: "approval_requested"; created_at: string; closes_at?: string | null; closes_text?: string | null; last_resort?: boolean; last_resort_person?: { person_id: string; name: string } | null })
   | (Common & { kind: "plan_applied"; applied_at: string; taker_id: string | null; taker_name: string | null })
   | (Common & { kind: "plan_declined"; person_id: string; declined_at: string | null })
   | (Common & { kind: "plan_cancelled"; person_id: string | null; event: string | null; cancelled_at: string | null });
@@ -60,13 +60,14 @@ export function dayLabel(iso: string, now: Date): string {
 
 function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, viewerId: string): ForYouNote {
   const asker = item.reporter_id && item.reporter_id !== viewerId ? item.reporter_name : null;
+  // The backend joins several changes with ". ", which cannot follow "Can you".
+  const question = !item.mine ? sentence(item.summary) : item.mine.includes(". ") ? `Could you help? ${item.mine}.` : `Can you ${lowerFirst(item.mine)}?`;
   return {
     key: `${item.kind}:${item.plan_id}`,
     plan_id: item.plan_id,
     who: item.reporter_name,
     title: asker ? `${firstName(asker)} could use a hand` : item.title,
-    // The backend joins several changes with ". ", which cannot follow "Can you".
-    body: !item.mine ? sentence(item.summary) : item.mine.includes(". ") ? `Could you help? ${item.mine}.` : `Can you ${lowerFirst(item.mine)}?`,
+    body: item.last_resort && item.last_resort_person?.person_id === viewerId ? `We tried everyone else first. ${question}` : question,
     when: item.closes_text ? { by: true, text: item.closes_text } : null,
     covered: false,
     thanks: null,

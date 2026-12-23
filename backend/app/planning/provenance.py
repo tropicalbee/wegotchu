@@ -162,7 +162,7 @@ async def write_run(
     for plan in plans:
         statements.append(
             (
-                "MATCH (r:Run {id: $run_id}) CREATE (p:Plan {id: $id, score: $score, score_breakdown_json: $breakdown, valid: $valid, rejected_for: $rejected_for}) CREATE (r)-[:PROPOSED]->(p)",
+                "MATCH (r:Run {id: $run_id}) CREATE (p:Plan {id: $id, score: $score, score_breakdown_json: $breakdown, valid: $valid, rejected_for: $rejected_for, last_resort: $last_resort}) CREATE (r)-[:PROPOSED]->(p)",
                 {
                     "run_id": result.run_id,
                     "id": plan.plan_id,
@@ -170,6 +170,7 @@ async def write_run(
                     "breakdown": plan.score.model_dump_json(),
                     "valid": plan.sandbox.valid and plan.score.valid,
                     "rejected_for": plan.rejected_for,
+                    "last_resort": plan.last_resort,
                 },
             )
         )
@@ -334,10 +335,27 @@ async def _why_not(household, run_id: str, person_id: str) -> WhyAnswer:
         if title:
             shown = title if title in public else "something private"
             return WhyAnswer(path_text=f"{name} did take {shown}.", rows=[{"plan_id": plan["id"]}])
+    # Asked after all, as a last resort: say that, not why the plain cover failed.
+    asked = await household.read(
+        "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan {last_resort: true})-[:HAS_CHANGE]->(ch:Change) "
+        "WHERE p.rejected_for IS NULL RETURN p.id AS plan_id, ch.to_value AS to_value",
+        {"run": run_id},
+    )
+    for row in asked:
+        if json.loads(row["to_value"]).get("to_person_id") == person_id:
+            return WhyAnswer(
+                path_text=f"{name} has stepped in a lot lately, but nobody else can this time, "
+                f"so we asked {name}.",
+                rows=[{"plan_id": row["plan_id"]}],
+            )
     rejected = await household.read(
         WHY_REJECTED_QUERY,
         {"run": run_id, "person": person_id},
     )
+    # A cover that passed the rules and lost on fairness is the answer; the same person's
+    # plain cover, tried beside it, only says why it needed that change.
+    if any(plan["reason"] == "fairness" for plan in rejected):
+        rejected = [plan for plan in rejected if plan["reason"] != "invalid"]
     rows = []
     reasons = []
     for plan in rejected:

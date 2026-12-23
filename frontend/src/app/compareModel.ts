@@ -4,6 +4,8 @@ export type ComparisonRun = RunDetail & { baseline_run_id?: string | null };
 export type Rule = { id: string; label: string; ok: boolean; note?: string };
 export type Side = {
   mode: "graph" | "baseline"; provider: string; model: string; changes: string[]; rules: Rule[];
+  /** A baseline that answered with no changes at all. */
+  nothing?: boolean;
 } | { mode: "baseline"; missing: true };
 
 const RULES = [
@@ -20,6 +22,7 @@ export function compareModel(graph: RunDetail, baseline: RunDetail | null, house
     const plan = run.plans?.[0];
     return {
       mode, provider: run.provider ?? "Unknown provider", model: run.model ?? "Unknown model",
+      ...(mode === "baseline" && !plan ? { nothing: true } : {}),
       changes: plan ? plan.changes.map((change) => planTitle({ ...plan, changes: [change] }, household)) : [],
       rules: plan ? RULES.map(([id, label]) => {
         const violations = plan.violations.filter((violation) => violation.rule === id);

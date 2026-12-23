@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import COORDINATOR_MAX_STEPS
 from ..llm.client import CallBudgetExceeded, load_prompt
-from ..planning.models import RunResult
+from ..planning.cascade import new_violations
+from ..planning.models import Break, DisruptionMatch, RunResult
 from ..planning.provenance import write_run
 from .advocate import DependentAdvocate
 from .coordinator_policy import guided_step
@@ -79,6 +80,8 @@ class RunContext:
     excluded: dict[str, set[str]] = field(default_factory=dict)
     # The plan the sender picked, instead of matching the text.
     about: str | None = None
+    # The match the request already made, so the message is read once.
+    understood: DisruptionMatch | None = None
     agents: dict = field(init=False)
 
     def __post_init__(self, private):
@@ -149,6 +152,7 @@ async def run_graph(
         ctx.household, ctx.agents, advocates, ctx.embedder, ctx.llm, day, run_id, ctx.excluded
     )
     tools.about = ctx.about
+    tools.understood = ctx.understood
     history = []
     schemas = {name: cls.model_json_schema() for name, cls in SCHEMAS.items()}
     for step_no in range(1, COORDINATOR_MAX_STEPS + 1):
@@ -216,6 +220,17 @@ async def run_graph(
             break
     if tools.match is None:
         raise RuntimeError("coordinator stopped before matching the disruption")
+    # "Nothing else breaks" also has to hold for the rules, not only for the cascade.
+    day = tools.day  # the event's own day, when the message named another
+    if not tools.breaks and await new_violations(ctx.household, day, tools.trigger):
+        tools.breaks = [
+            Break(
+                commitment_id=tools.match.commitment_id,
+                person_id=tools.match.owner_id,
+                hop=1,
+                reason="rule_broken",
+            )
+        ]
     ranked = sorted(
         tools.plans,
         key=lambda p: (p.rejected_for is not None, not p.sandbox.valid, p.score.total, p.plan_id),

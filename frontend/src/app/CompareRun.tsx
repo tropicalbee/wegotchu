@@ -49,12 +49,12 @@ function Side({ side, disruption }: { side: ComparisonSide; disruption: string }
         </div>
         <div className="mt-6">
           <Label>Its answer</Label>
-          {side.changes.length ? <ul className="mt-1.5 space-y-2 text-title leading-snug font-medium text-ink">{side.changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p className="mt-1.5 text-ink-2">No plan returned</p>}
+          {side.changes.length ? <ul className="mt-1.5 space-y-2 text-title leading-snug font-medium text-ink">{side.changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p className="mt-1.5 text-ink-2">{side.nothing ? "It said nothing has to change." : "No plan returned"}</p>}
         </div>
-        <div className="mt-6 mb-5">
+        {!side.nothing && <div className="mt-6 mb-5">
           <Label>Checked in a copy of the household, same five rules</Label>
           <div className="mt-1"><Rules rules={side.rules} /></div>
-        </div>
+        </div>}
         {side.rules.length > 0 && <p className={cn("mt-auto flex items-center gap-2 rounded-xl px-4 py-3.5 text-body font-medium", side.rules.every((rule) => rule.ok) ? "bg-fix-soft text-fix-ink" : "border border-dashed border-ink-2 text-ink")}>
           {side.rules.every((rule) => rule.ok) ? <Check className="size-4 shrink-0" strokeWidth={2.5} /> : <X className="size-4 shrink-0" strokeWidth={2.5} />}
           {side.rules.every((rule) => rule.ok) ? "Passes all five checks" : `Breaks ${side.rules.filter((rule) => !rule.ok).length} of five checks`}

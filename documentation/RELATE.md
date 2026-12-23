@@ -24,6 +24,8 @@ Relate fits the shape of the project in specific ways. It is embedded, so there 
 Constraints make `Person`, `Commitment`, `Location`, `Run`, `Plan`, `Household` and `ChatMessage` ids unique. The household store holds:
 
 - Nodes: `Person` (role, `can_drive`, `is_dependent`, `has_agent`), `Commitment` (start, end, owner, kind, visibility, source, `version`, embedding), `Location`, `Disruption`, `Run`, `Message`, `Plan`, `Change`, `Violation`, `Approval`.
+- Nodes that keep history or state: `RemovedCommitment` and `FormerPerson` (relabelled, so live queries skip them and old decisions still resolve), `PendingRun` (a message whose run is not written yet) and `Meta` (the version of the stored data).
+- An imported `Commitment` also has `calendar_owner`, `src_start` and `src_end`, which let a calendar sync keep what an approved plan changed.
 - Plan structure: `(Person)-[:ATTENDS]->(Commitment)`, `(Commitment)-[:FOR]->(Person)` for a dependent, `(Commitment)-[:REQUIRES {capability}]->(Person)` for the driver, supervisor or companion, `(Commitment)-[:AT]->(Location)`, `(Location)-[:TRAVEL {minutes}]->(Location)` in both directions, `(Commitment)-[:DEPENDS_ON]->(Commitment)`, `(Person)-[:CARES_FOR]->(Person)`.
 - Fairness: `(Person)-[:COVERED_FOR {date, cost, run_id}]->(Person)`.
 - Provenance: `(Run)-[:TRIGGERED_BY]->(Disruption)`, `(Disruption)-[:AFFECTS]->(Commitment)`, `(Run)-[:BROKE {hop, reason}]->(Commitment)`, `(Run)-[:HAS_MESSAGE]->(Message)`, `(Message)-[:ABOUT]->(Commitment)`, `(Run)-[:PROPOSED]->(Plan)`, `(Plan)-[:HAS_CHANGE]->(Change)`, `(Plan)-[:VIOLATES]->(Violation)`, `(Plan)-[:REJECTED_FOR {reason}]->(Person)`, `(Plan)-[:CHOSEN_OVER]->(Plan)`, `(Plan)-[:APPROVED_BY]->(Approval)`.

@@ -93,10 +93,11 @@ def test_overrule_rejects_without_private_read_or_clinic_move(tmp_path):
                 if p["valid"]
                 for c in p["changes"]
             )
-            assert not any(p["valid"] and not p["rejected_for"] for p in new_run["plans"])
-            # Emma remains a sandbox-valid option rejected by the existing fairness rule.
-            fair = next(p for p in new_run["plans"] if p["rejected_for"] == "fairness")
-            assert fair["score_breakdown"]["fairness_label"]
+            # Sophie would be left with nobody, so Emma's unfair plan is the one offer, marked
+            # as a last resort (ADR-035); nothing fair is offered.
+            (offered,) = [p for p in new_run["plans"] if p["valid"] and not p["rejected_for"]]
+            assert offered["last_resort"] is True
+            assert offered["score_breakdown"]["fairness_label"]
             why = await client.get(f"/runs/{new_id}/why/ellie")
             assert why.status_code == 200
 

@@ -3,19 +3,20 @@
 import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..agents.disruption import match_disruption
+from ..agents.understand import match_for_run
 from ..config import QUERY_MAX_LIMIT
 from ..graph.redact import strip_vectors
 from ..planning.candidates import find_candidates
-from ..planning.cascade import find_cascade
+from ..planning.cascade import find_cascade, followed_flexibility
 from ..planning.models import PlanChange, RankedPlan
 from ..planning.sandbox import apply_trigger, snapshot_subgraph, validate_plan_async
-from ..planning.score import cover_counts, ledger_load, score_plan
+from ..planning.score import cover_counts, ledger_load, owes_break, score_plan
 from .person import AgentRequest
 
 
@@ -56,6 +57,10 @@ class ProposeArgs(Arguments):
     rationale: str
 
 
+class LastResortArgs(Arguments):
+    pass
+
+
 class FinishArgs(Arguments):
     plan_ids: list[str]
     explanation: str
@@ -69,8 +74,14 @@ SCHEMAS = {
     "read_graph": ReadArgs,
     "ask": AskArgs,
     "propose_plan": ProposeArgs,
+    "last_resort": LastResortArgs,
     "finish": FinishArgs,
 }
+
+
+STRANDED_QUERY = (Path(__file__).resolve().parents[3] / "queries" / "stranded.cypher").read_text(
+    encoding="utf-8"
+)
 
 
 def jsonable(value):
@@ -98,6 +109,7 @@ class CoordinatorTools:
         self.household = household
         self.excluded = excluded or {}
         self.about = None
+        self.understood = None
         self.agents = agents
         self.advocates = advocates
         self.embedder = embedder
@@ -112,7 +124,11 @@ class CoordinatorTools:
         self._last_ts = None
         self.flexibility = {}
         self.originals = {}
+        # Per plan, the changes to what the changed event depends on.
+        self.follows = {}
         self.trigger_version = None
+        # Who cannot do the changed event, when someone else has to take it.
+        self.dropped = None
         self.answered = {}
         self.affected = {}
         self.finished = False
@@ -134,39 +150,60 @@ class CoordinatorTools:
             result = await getattr(self, name)(**values.model_dump())
             return {"ok": True, "result": jsonable(result)}
         except Exception as exc:
-            from ..llm.client import CallBudgetExceeded
+            from ..llm.client import AILimitReached, CallBudgetExceeded
 
-            if isinstance(exc, CallBudgetExceeded):
+            if isinstance(exc, CallBudgetExceeded | AILimitReached):
                 raise
             return {"ok": False, "error": str(exc)}
 
     async def match_disruption(self, text):
-        self.match = await match_disruption(
-            self.household, self.embedder, self.llm, text, day=self.day, about=self.about
+        match = await match_for_run(
+            self.household,
+            self.embedder,
+            self.llm,
+            text,
+            day=self.day,
+            about=self.about,
+            understood=self.understood,
         )
-        change = self.match.change
+        self.day = match.day or self.day
+        change = match.change
         rows = await self.household.read(
             "MATCH (c:Commitment {id: $id}) RETURN c.version AS version",
-            {"id": self.match.commitment_id},
+            {"id": match.commitment_id},
         )
         self.trigger_version = rows[0]["version"] if rows else None
         self.trigger = PlanChange(
             kind="drop" if change.kind == "cancel" else change.kind,
-            commitment_id=self.match.commitment_id,
+            commitment_id=match.commitment_id,
             new_start=change.new_start,
             new_end=change.new_end,
         )
-        return self.match
+        self.dropped = match.dropped_person
+        # Set last: a run has a match only once its trigger could be built.
+        self.match = match
+        return match
 
     async def find_cascade(self, changes):
         changes = [PlanChange.model_validate(c) for c in changes]
         self.breaks = await find_cascade(self.household, changes, self.day)
+        for found in self.breaks:
+            if found.reason == "needs_cover":
+                self.dropped = self.dropped or found.person_id
         return self.breaks[:50]
 
     async def find_candidates(self, commitment_id, capability):
         found = await find_candidates(self.household, commitment_id, capability)
         # Someone who said no to this commitment and has no agent to say it again is not offered.
-        return [c for c in found if commitment_id not in self.excluded.get(c.person_id, ())]
+        return [
+            c
+            for c in found
+            if commitment_id not in self.excluded.get(c.person_id, ())
+            and not (self._is_trigger(commitment_id) and c.person_id == self.dropped)
+        ]
+
+    def _is_trigger(self, commitment_id) -> bool:
+        return self.trigger is not None and commitment_id == self.trigger.commitment_id
 
     async def ledger(self, person_id):
         load, counts = await asyncio.gather(
@@ -211,6 +248,25 @@ class CoordinatorTools:
         # Flexibility labels come from the private store; they stay in memory for the scorer.
         public_reply = reply.model_dump(mode="json", exclude={"flexibility"})
         result = {"reply": public_reply, "affected_agents": affected}
+        held = {
+            cid
+            for cid in self.follows.get(plan_id, ())
+            if self.originals[plan_id].get(cid, {}).get("owner_id") == person_id
+        }
+        refused_as_helper = reply.decision != "ACCEPT" and any(
+            p.plan_id == plan_id
+            and p.last_resort
+            and any(c.to_person_id == person_id for c in p.changes)
+            for p in self.plans
+        )
+        if refused_as_helper or (
+            held
+            and (
+                reply.decision != "ACCEPT" or any(reply.flexibility.get(c) == "fixed" for c in held)
+            )
+        ):
+            next(p for p in self.plans if p.plan_id == plan_id).rejected_for = "declined"
+            result["declined"] = True
         if reply.decision == "REJECT" and plan_id is None:
             cover = PlanChange(
                 kind="reassign", commitment_id=request.commitment_id, to_person_id=person_id
@@ -221,6 +277,26 @@ class CoordinatorTools:
             result["declined_plan_id"] = declined["plan"]["plan_id"]
             result["declined_breaks"] = declined["breaks"]
         return result
+
+    async def last_resort(self):
+        """Offer the best unfair plan, only when nothing fair exists and someone would be
+        stranded. It loses its fairness rejection and still has to be agreed to."""
+        sound = [p for p in self.plans if p.sandbox.valid and p.score.valid]
+        unfair = []
+        for plan in sound:
+            if plan.rejected_for != "fairness":
+                continue
+            for change in plan.changes:
+                if change.kind == "reassign" and await self.household.read(
+                    STRANDED_QUERY, {"id": change.commitment_id}
+                ):
+                    unfair.append(plan)
+                    break
+        if not unfair or any(p.rejected_for is None for p in sound):
+            return {"plan_id": None}
+        plan = min(unfair, key=lambda p: (p.score.total, p.plan_id))
+        plan.rejected_for, plan.last_resort = None, True
+        return {"plan_id": plan.plan_id}
 
     async def _with_plan_changes(self, request, person_id, plan_id):
         """Attach the plan's changes that concern this person, built from stored plans."""
@@ -261,6 +337,15 @@ class CoordinatorTools:
         if self.trigger is None:
             raise ValueError("match_disruption must run first")
         changes = [PlanChange.model_validate(c) for c in changes]
+        takers = {
+            c.to_person_id
+            for c in changes
+            if c.kind == "reassign" and self._is_trigger(c.commitment_id)
+        }
+        if self.dropped in takers:
+            raise ValueError("the person who cannot do it cannot be given it")
+        if self.trigger.kind == "cover" and not takers:
+            raise ValueError("the event stays, so someone else has to be given it")
         targets = sorted({change.to_person_id for change in changes if change.kind == "reassign"})
         if targets:
             guests = await self.household.read(
@@ -280,11 +365,19 @@ class CoordinatorTools:
             new_end=self.trigger.new_end,
         )
         breaks = await find_cascade(self.household, [self.trigger, *changes], self.day)
-        sandbox = await validate_plan_async(baseline, changes, self.flexibility)
+        supports = {
+            b.commitment_id
+            for b in await find_cascade(self.household, [self.trigger], self.day)
+            if b.reason == "support"
+        }
+        flexibility = followed_flexibility(self.flexibility, changes, supports)
+        self.follows[plan_id] = supports & {c.commitment_id for c in changes}
+        sandbox = await validate_plan_async(baseline, changes, flexibility)
         absorbers = sorted({c.to_person_id for c in changes if c.kind == "reassign"})
         names = {p["id"]: p["name"] for p in people}
         loads = {p: await ledger_load(self.household, p, self.day) for p in absorbers}
         counts = {p: await cover_counts(self.household, p, self.day) for p in absorbers}
+        resting = {p for p in absorbers if await owes_break(self.household, p)}
         original = {c["id"]: c for c in subgraph.commitments}
         self.originals[plan_id] = {
             change.commitment_id: {
@@ -340,13 +433,14 @@ class CoordinatorTools:
                 )
         score = score_plan(
             changes,
-            self.flexibility,
+            flexibility,
             extra_travel,
             len(other_owners),
             loads,
             absorbers,
             counts,
             names,
+            resting,
         )
         rejected = (
             "invalid"

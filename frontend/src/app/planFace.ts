@@ -9,6 +9,8 @@ export type FaceAction =
   | { kind: "none" };
 export type CardFace = {
   face: FaceName; title: string; summary: string | null;
+  /** Why a last resort asks this of someone; null on any other card. */
+  note: string | null;
   status: string; busy: boolean; alert: boolean; spinner: boolean;
   tone: "normal" | "quiet" | "done"; ended: boolean;
   details: boolean;
@@ -63,8 +65,12 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
   if (failed) status = "Couldn’t save your answer. Check your connection and try again.";
   const noPart = !card.mine && !card.can_approve && !card.my_decision && !card.decide_for.length && !card.approvals.some((approval) => approval.person_id === viewerId);
   const off = noPart && (face === "cancelled" || face === "outdated" || face === "superseded");
+  const helper = card.last_resort_person;
+  const note = !card.last_resort || !helper || ended || face === "applied" ? null
+    : helper.person_id === viewerId ? "You’ve helped a lot lately, and we tried everyone else first. Could you, just this once? It’s okay to say no."
+    : `${helper.name} has helped a lot lately, but nobody else can today.`;
   return {
-    face, title: off ? "This plan is off" : card.title, status, action, ended,
+    note, face, title: off ? "This plan is off" : card.title, status, action, ended,
     summary: ended ? null : lines.length ? `${lines.join(". ")}.` : card.summary,
     busy: Boolean(ctx.pending), alert: failed,
     // Only while another way is still being looked for.

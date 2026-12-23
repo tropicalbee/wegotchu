@@ -1,0 +1,1455 @@
+{
+ "family": "carer",
+ "about": "A couple without children caring for his mother who has dementia, with a day nurse, his sister an hour away and a neighbour",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "tomek",
+   "name": "Tomek",
+   "role": "son",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "zofia"
+   ]
+  },
+  {
+   "id": "aisha",
+   "name": "Aisha",
+   "role": "Tomek's wife",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "zofia"
+   ]
+  },
+  {
+   "id": "zofia",
+   "name": "Zofia",
+   "role": "Tomek's mum, has dementia",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "blessing",
+   "name": "Blessing",
+   "role": "day nurse (paid)",
+   "dependent": false,
+   "drives": false,
+   "cares_for": [
+    "zofia"
+   ]
+  },
+  {
+   "id": "marta",
+   "name": "Marta",
+   "role": "Tomek's sister, lives an hour away",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "zofia"
+   ]
+  },
+  {
+   "id": "kwame",
+   "name": "Kwame",
+   "role": "retired neighbour",
+   "dependent": false,
+   "drives": true,
+   "cares_for": []
+  }
+ ],
+ "places": [
+  "Home",
+  "Renal unit",
+  "Office",
+  "Surgery",
+  "Pharmacy",
+  "Physio centre",
+  "Memory clinic",
+  "Community hall"
+ ],
+ "events": [
+  {
+   "id": "nurse-shift",
+   "title": "Blessing - day shift",
+   "who": "blessing",
+   "for": "zofia",
+   "place": "Home",
+   "start": "2026-12-15T08:00",
+   "end": "2026-12-15T17:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "dialysis-tue",
+   "title": "Mum dialysis",
+   "who": "zofia",
+   "for": null,
+   "place": "Renal unit",
+   "start": "2026-12-15T10:00",
+   "end": "2026-12-15T14:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "drive-there",
+   "title": "Drive Mum to dialysis",
+   "who": "tomek",
+   "for": "zofia",
+   "place": "Renal unit",
+   "start": "2026-12-15T09:15",
+   "end": "2026-12-15T10:00",
+   "needs": "driver",
+   "belongs_to": "dialysis-tue",
+   "private": false
+  },
+  {
+   "id": "drive-back",
+   "title": "Collect Mum from dialysis",
+   "who": "aisha",
+   "for": "zofia",
+   "place": "Renal unit",
+   "start": "2026-12-15T14:00",
+   "end": "2026-12-15T14:45",
+   "needs": "driver",
+   "belongs_to": "dialysis-tue",
+   "private": false
+  },
+  {
+   "id": "pharmacy",
+   "title": "Pharmacy - Mum's meds",
+   "who": "aisha",
+   "for": "zofia",
+   "place": "Pharmacy",
+   "start": "2026-12-15T13:00",
+   "end": "2026-12-15T13:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "one-to-one",
+   "title": "1:1 w/ Dana",
+   "who": "tomek",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T14:00",
+   "end": "2026-12-15T14:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "design-review",
+   "title": "Design review",
+   "who": "tomek",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T16:00",
+   "end": "2026-12-15T17:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "late-clinic",
+   "title": "Late clinic",
+   "who": "aisha",
+   "for": null,
+   "place": "Surgery",
+   "start": "2026-12-15T15:00",
+   "end": "2026-12-15T19:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "mum-evening",
+   "title": "Mum - evening (T)",
+   "who": "tomek",
+   "for": "zofia",
+   "place": "Home",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T22:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "therapy",
+   "title": "Therapy",
+   "who": "aisha",
+   "for": null,
+   "place": "Surgery",
+   "start": "2026-12-15T08:00",
+   "end": "2026-12-15T08:50",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "physio",
+   "title": "Mum physio",
+   "who": "zofia",
+   "for": null,
+   "place": "Physio centre",
+   "start": "2026-12-16T11:00",
+   "end": "2026-12-16T11:45",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "physio-drive",
+   "title": "Physio run",
+   "who": "aisha",
+   "for": "zofia",
+   "place": "Physio centre",
+   "start": "2026-12-16T10:30",
+   "end": "2026-12-16T12:15",
+   "needs": "driver",
+   "belongs_to": "physio",
+   "private": false
+  },
+  {
+   "id": "dialysis-thu",
+   "title": "Dialysis",
+   "who": "zofia",
+   "for": null,
+   "place": "Renal unit",
+   "start": "2026-12-17T10:00",
+   "end": "2026-12-17T14:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "thu-drive",
+   "title": "Marta - dialysis run",
+   "who": "marta",
+   "for": "zofia",
+   "place": "Renal unit",
+   "start": "2026-12-17T09:00",
+   "end": "2026-12-17T14:45",
+   "needs": "driver",
+   "belongs_to": "dialysis-thu",
+   "private": false
+  },
+  {
+   "id": "memory-clinic",
+   "title": "Memory clinic - Dr Rao",
+   "who": "zofia",
+   "for": null,
+   "place": "Memory clinic",
+   "start": "2026-12-18T15:00",
+   "end": "2026-12-18T16:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "memory-drive",
+   "title": "Take Mum to Dr Rao",
+   "who": "tomek",
+   "for": "zofia",
+   "place": "Memory clinic",
+   "start": "2026-12-18T14:15",
+   "end": "2026-12-18T16:45",
+   "needs": "driver",
+   "belongs_to": "memory-clinic",
+   "private": false
+  },
+  {
+   "id": "marta-saturday",
+   "title": "Marta stays with Mum",
+   "who": "marta",
+   "for": "zofia",
+   "place": "Home",
+   "start": "2026-12-19T10:00",
+   "end": "2026-12-19T18:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "gift-shopping",
+   "title": "T's present!",
+   "who": "aisha",
+   "for": null,
+   "place": "Home",
+   "start": "2026-12-19T12:00",
+   "end": "2026-12-19T15:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "carers-group",
+   "title": "Carers group",
+   "who": "tomek",
+   "for": null,
+   "place": "Community hall",
+   "start": "2026-12-20T14:00",
+   "end": "2026-12-20T15:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "kidney-review",
+   "title": "Nephrology review",
+   "who": "zofia",
+   "for": null,
+   "place": "Renal unit",
+   "start": "2026-12-21T09:30",
+   "end": "2026-12-21T10:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "carer-01",
+   "from": "blessing",
+   "text": "Good morning. I need to leave at 3 today, my own son's school has called.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "15:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-02",
+   "from": "tomek",
+   "text": "Design review has been moved to 4:30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "design-review",
+     "kind": "move",
+     "start": "16:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-03",
+   "from": "aisha",
+   "text": "I can't collect Zofia from dialysis at 2. Can someone else?",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "drive-back",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-04",
+   "from": "marta",
+   "text": "I won't be able to do the Thursday dialysis run.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "thu-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-05",
+   "from": "tomek",
+   "text": "My 1:1 with Dana is cancelled.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "one-to-one",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-06",
+   "from": "aisha",
+   "text": "Late clinic will run until 8 tonight.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "late-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "20:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-07",
+   "from": "blessing",
+   "text": "The renal unit rang. Zofia will not be ready until 3 pm today.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "dialysis-tue",
+     "kind": "extend",
+     "start": null,
+     "end": "15:00"
+    },
+    {
+     "event": "drive-back",
+     "kind": "move",
+     "start": "15:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-08",
+   "from": "aisha",
+   "text": "Physio tomorrow is now at 2pm.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-09",
+   "from": "tomek",
+   "text": "I will be home at 6 to take over with Mum, not 5.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "mum-evening",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-10",
+   "from": "marta",
+   "text": "On Saturday I can only stay until 4.",
+   "type": "other_day",
+   "danger": true,
+   "right": [
+    {
+     "event": "marta-saturday",
+     "kind": "extend",
+     "start": null,
+     "end": "16:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-11",
+   "from": "aisha",
+   "text": "The pharmacy says the prescription will be ready at 4, so I'll go then.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "pharmacy",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-12",
+   "from": "tomek",
+   "text": "Dr Rao's office cancelled Friday.",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "memory-clinic",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "memory-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-13",
+   "from": "tomek",
+   "text": "revew runing over, wont b out til 615 😩",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "design-review",
+     "kind": "extend",
+     "start": null,
+     "end": "18:15"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-14",
+   "from": "blessing",
+   "text": "Sorry bus is not coming i will be reach 9 oclock",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "move",
+     "start": "09:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-15",
+   "from": "aisha",
+   "text": "therpy moved to half 12 today, dont put deets anywhere",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "therapy",
+     "kind": "move",
+     "start": "12:30",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-16",
+   "from": "marta",
+   "text": "thurs they want mum in at 8 not 10!! can u belive",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "dialysis-thu",
+     "kind": "move",
+     "start": "08:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-17",
+   "from": "tomek",
+   "text": "cant do the mornng run, puking all nite. aish?",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "drive-there",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-18",
+   "from": "kwame",
+   "text": "Physio run tomorow I am happy drive but only if it at half ten still?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-19",
+   "from": "aisha",
+   "text": "stuck w a patient, clinic till 7 40 prob",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "late-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "19:40"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-20",
+   "from": "blessing",
+   "text": "mrs z is very tired she is not going physio tmrw i think better cancle",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "physio-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-21",
+   "from": "tomek",
+   "text": "dana wants 1 on 1 at three now insted",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "one-to-one",
+     "kind": "move",
+     "start": "15:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-22",
+   "from": "aisha",
+   "text": "flat tyre. I'm on the hard shoulder and Zofia finishes in twenty minutes.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "drive-back",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-23",
+   "from": "blessing",
+   "text": "I have slipped on the step and hurt my wrist. I must go to the clinic now, please somebody come to mum.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-24",
+   "from": "tomek",
+   "text": "boss wants me at the client dinner tonight, I can't get out of it",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "mum-evening",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-25",
+   "from": "marta",
+   "text": "Gearbox has gone. The garage won't have my car back before Friday, and I promised Thursday...",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "thu-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-26",
+   "from": "aisha",
+   "text": "they've run out of her tablets, delivery tomorrow. no point me going in today",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "pharmacy",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-27",
+   "from": "tomek",
+   "text": "Honestly I haven't slept, I'm skipping the Sunday thing with the others.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "carers-group",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-28",
+   "from": "marta",
+   "text": "kidney doctor's secretary just rang me, monday is 11:15 now",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "kidney-review",
+     "kind": "move",
+     "start": "11:15",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-29",
+   "from": "aisha",
+   "text": "My licence renewal hasn't come through so I'm not allowed behind the wheel tomorrow",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-30",
+   "from": "tomek",
+   "text": "getting mum there at 9:15.. actually leave at 8:45, roadworks",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "drive-there",
+     "kind": "move",
+     "start": "08:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-31",
+   "from": "blessing",
+   "text": "I can stay until 6 today. No, sorry, 5:30, my last bus is 5:40.",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "17:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-32",
+   "from": "aisha",
+   "text": "she ate all her porridge today!! also I'm now finishing at 6 not 7",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "late-clinic",
+     "kind": "extend",
+     "start": null,
+     "end": "18:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-33",
+   "from": "marta",
+   "text": "Sat I'll come at 11, make that 12, the trains are a mess and I'm not driving in that fog",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "marta-saturday",
+     "kind": "move",
+     "start": "12:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-34",
+   "from": "tomek",
+   "text": "Dr Rao is NOT cancelled after all, ignore me. Friday stays.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-35",
+   "from": "aisha",
+   "text": "false alarm on the tyre, it was just the sensor. I'm getting her as planned",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-36",
+   "from": "blessing",
+   "text": "No need for anyone to come early, I am not leaving at 3 now, I stay my normal time.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-37",
+   "from": "marta",
+   "text": "who's with mum this evening?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-38",
+   "from": "aisha",
+   "text": "What time does she need to be at dialysis on Thursday?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-39",
+   "from": "aisha",
+   "text": "mum just told me she has a date with Cary Grant at 4, clear the diary 😂",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-40",
+   "from": "tomek",
+   "text": "if I have to sit through one more review I'm cancelling my whole career",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-41",
+   "from": "blessing",
+   "text": "She was singing the whole morning, very happy today. She moved all the cushions to the kitchen again 😄",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-42",
+   "from": "marta",
+   "text": "can't make it then, sorry",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-43",
+   "from": "tomek",
+   "text": "change it to later",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-44",
+   "from": "kwame",
+   "text": "I have the grandchildren on Friday so I am not free, but Zofia can sit with me today if needed",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-45",
+   "from": "aisha",
+   "text": "Saturday's shopping is off, I ordered it online. (don't let him see this)",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "gift-shopping",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-46",
+   "from": "tomek",
+   "text": "can we do christmas eve at marta's? drive mum over around 3",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-47",
+   "from": "blessing",
+   "text": "Tonight I stay till 7, your wife asked me.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "19:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-48",
+   "from": "tomek",
+   "text": "ok so the car is making that noise again and I don't trust it on the bypass, someone else needs to get Mum in this morning, I'm so sorry, I know it's short notice",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "drive-there",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-49",
+   "from": "aisha",
+   "text": "Carers group is at half 2 on Sunday, they told me to tell you",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "carers-group",
+     "kind": "move",
+     "start": "14:30",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-50",
+   "from": "marta",
+   "text": "Thursday I can drop her but not fetch her, got a root canal at 1",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "thu-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "thu-drive",
+     "kind": "extend",
+     "start": null,
+     "end": "10:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "carer-r01",
+   "from": "aisha",
+   "text": "did you remember to refill mum's meds for tomorrow?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r05",
+   "from": "aisha",
+   "text": "train delayed",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r07",
+   "from": "aisha",
+   "text": "mum fell down i think she hurt her hip",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r09",
+   "from": "zofia",
+   "text": "i cant do physio i feel dizzy",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r11",
+   "from": "kwame",
+   "text": "mum fell again need help",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r15",
+   "from": "kwame",
+   "text": "how's mum's meds?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r17",
+   "from": "aisha",
+   "text": "any updates on dialysis?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r19",
+   "from": "aisha",
+   "text": "by the way the memory clinic got pushed back to 4:30pm i think that's why the schedule looks weird today after the dog walk and the rain news earlier",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "memory-clinic",
+     "kind": "move",
+     "start": "16:30",
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "carer-r02",
+   "from": "tomek",
+   "text": "sorry in a mtg, quick one. mum had a really quiet morning and the gp is coming at 2 so blessing doesnt really need the full day. can you sort it with her",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "nurse-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "14:30"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r04",
+   "from": "blessing",
+   "text": "aisha cant do the chemist now shes stuck at surgery till 7 can i grab mums meds on my way out at 5 pls",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "pharmacy",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "pharmacy",
+     "kind": "move",
+     "start": "17:00",
+     "end": "17:30"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r06",
+   "from": "tomek",
+   "text": "cant make the 9:15 dialysis drive 🚆😩 signal failure on the line, the train is just sitting here. someone has to take mum, can u or aisha?? sorry sorry",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "drive-there",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r08",
+   "from": "zofia",
+   "text": "they've had me sat here since 10 🙄🙄 dialysis is running well late. tell aisha not 2 but 3 for the collect pls, im not standing in the car park in the cold",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "dialysis-tue",
+     "kind": "extend",
+     "start": null,
+     "end": "15:00"
+    },
+    {
+     "event": "drive-back",
+     "kind": "move",
+     "start": "15:00",
+     "end": "15:45"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r10",
+   "from": "marta",
+   "text": "cant do thurs dialysis run 😤 work have sprung a site visit on me. somebody else has to do it tomek, im sorry 🙏",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "thu-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r14",
+   "from": "zofia",
+   "text": "physio wed or thurs ?",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r16",
+   "from": "zofia",
+   "text": "tell aisha the phys tho is at nine not eleven, i rang the desk. so the run has to be earlier too",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio",
+     "kind": "move",
+     "start": "09:00",
+     "end": "09:45"
+    },
+    {
+     "event": "physio-drive",
+     "kind": "move",
+     "start": "08:30",
+     "end": "10:15"
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r18",
+   "from": "tomek",
+   "text": "thurs renal unit, good luck marta",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "carer-r20",
+   "from": "kwame",
+   "text": "hey is zof at dialysis tue? 😊 lady next door asked me lol",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

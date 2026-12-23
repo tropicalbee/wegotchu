@@ -30,7 +30,8 @@ APPLIED_GUARD = (
 )
 COVERED_FOR_CYPHER = (
     "MATCH (a:Person {id: $absorber}), (b:Person {id: $original}) "
-    "CREATE (a)-[:COVERED_FOR {date: date($day), cost: $cost, run_id: $run_id}]->(b)"
+    "CREATE (a)-[:COVERED_FOR {date: date($day), cost: $cost, run_id: $run_id, "
+    "at: datetime($at), last_resort: $last_resort}]->(b)"
 )
 
 
@@ -78,6 +79,7 @@ class _Plan(BaseModel):
     started_at: datetime
     valid: bool
     rejected_for: str | None
+    last_resort: bool
     declined: bool
     changes: list[dict]
     disruption: dict | None
@@ -93,6 +95,7 @@ async def _load_plan(household, plan_id: str) -> _Plan:
     plans = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) RETURN r.id AS run_id, p.applied AS applied, "
         "p.cancelled_at IS NOT NULL AS cancelled, p.valid AS valid, p.rejected_for AS rejected_for, "
+        "coalesce(p.last_resort, false) AS last_resort, "
         "p.superseded_by AS superseded_by, r.started_at AS started_at",
         {"id": plan_id},
     )
@@ -139,6 +142,7 @@ async def _load_plan(household, plan_id: str) -> _Plan:
         started_at=_aware(plans[0]["started_at"]),
         valid=plans[0]["valid"] is not False,
         rejected_for=rejected_for,
+        last_resort=bool(plans[0]["last_resort"]),
         declined=declines[0]["n"] > 0,
         changes=changes,
         disruption=disruption[0] if disruption else None,
@@ -551,6 +555,16 @@ def _change_statements(
         target = item["to_person_id"]
         statements = [
             remember,
+            (
+                # What hangs on a handed-over drive is now the new driver's to fulfil.
+                (
+                    "MATCH (x:Commitment)-[:DEPENDS_ON]->(:Commitment {id: $id}) "
+                    "MATCH (x)-[r:REQUIRES]->(:Person {id: $old}) "
+                    "MATCH (p:Person {id: $person}) "
+                    "CREATE (x)-[:REQUIRES {capability: r.capability}]->(p) DELETE r"
+                ),
+                {"id": cid, "old": item.get("original", {}).get("owner_id"), "person": target},
+            ),
             ("MATCH (:Person)-[r:ATTENDS]->(c:Commitment {id: $id}) DELETE r", {"id": cid}),
             ("MATCH (c:Commitment {id: $id})-[r:REQUIRES]->(:Person) DELETE r", {"id": cid}),
             (
@@ -738,6 +752,8 @@ async def apply_plan(
                     "day": day.isoformat(),
                     "cost": COST_REASSIGN,
                     "run_id": plan.run_id,
+                    "at": stamp.isoformat(),
+                    "last_resort": plan.last_resort,
                 },
             )
         )

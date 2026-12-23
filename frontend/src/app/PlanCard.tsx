@@ -41,6 +41,7 @@ export function PlanCard({ card, viewerId, wide, pending, downloading, failed, a
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <h2 className={`text-title leading-snug font-semibold tracking-[-0.01em] ${quiet ? "text-ink-2" : "text-ink"}`}>{view.title}</h2>
+        {view.note && <p className="mt-1 text-caption text-ink-3 [text-wrap:pretty]">{view.note}</p>}
         {view.summary && <p className={`mt-0.5 text-body leading-snug [text-wrap:pretty] ${quiet ? "text-ink-3" : "text-ink-2"}`}>{view.summary}</p>}
       </div>
       {view.details && <button ref={chevron} type="button" aria-label={`Details: ${view.title}`} onClick={() => show("details")} className="-mt-2.5 -mr-3 grid size-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink active:bg-raised outline-none focus-visible:ring-2 focus-visible:ring-ink/70 disabled:opacity-50"><ChevronRight aria-hidden className="size-[1.125rem]" strokeWidth={2} /></button>}
@@ -55,7 +56,7 @@ export function PlanCard({ card, viewerId, wide, pending, downloading, failed, a
     {action.kind === "update" && <Button disabled={busy} onClick={() => void apply(id)} className="mt-4 h-control w-full rounded-full text-body">{busy ? "Updating..." : "Update calendars"}</Button>}
     {action.kind === "next" && goTo && <Button onClick={() => goTo(action.plan_id)} className="mt-4 h-control w-full rounded-full text-body">See the next plan</Button>}
     {sheet === "details" && <DetailsSheet timezone={timezone} card={card} viewerId={viewerId} face={view} busy={busy} downloading={Boolean(downloading)} onClose={() => show(null)} approve={() => act(() => approve(id))} decline={() => show("decline")} cancel={() => show("cancel")} answerFor={openAnswerFor} download={download} goTo={goTo} />}
-    {sheet === "decline" && <DeclineSheet onClose={() => show(null)} send={(reason) => act(() => decline(id, { reason }))} />}
+    {sheet === "decline" && <DeclineSheet noReason={card.last_resort} onClose={() => show(null)} send={(reason) => act(() => decline(id, { reason }))} />}
     {sheet === "answerFor" && proxy && <AnswerForSheet name={proxy.name} onClose={() => show(null)} yes={() => act(() => approve(id, proxy.person_id))} no={() => act(() => decline(id, { personId: proxy.person_id }))} />}
     {sheet === "cancel" && <CancelSheet onClose={() => show(null)} confirm={() => act(() => cancel(id))} />}
   </article>;

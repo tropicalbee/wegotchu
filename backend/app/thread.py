@@ -112,7 +112,8 @@ async def _broken_title(household, run_id, now=None) -> str | None:
     """The first broken commitment's title, else the trigger's (as stored, so private stays Busy)."""
     broke = (
         "MATCH (:Run {id: $id})-[b:BROKE]->(c) WHERE c:Commitment OR c:RemovedCommitment "
-        "RETURN c.title AS title, c.start AS start ORDER BY b.hop, c.id LIMIT 1"
+        "RETURN c.title AS title, c.start AS start "
+        "ORDER BY CASE b.reason WHEN 'needs_cover' THEN 0 ELSE 1 END, b.hop, c.id LIMIT 1"
     )
     trigger = (
         "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
@@ -141,6 +142,26 @@ async def _clear_title(household, run_id, now=None) -> str | None:
     return _dated(title, rows[0]["start"], now)
 
 
+async def _helper(household, plan_id, now) -> tuple[dict, str] | None:
+    """Who a last resort leans on and what they are asked to take."""
+    rows = await household.read(
+        "MATCH (:Plan {id: $id})-[:HAS_CHANGE]->(change:Change {kind: 'reassign'}) "
+        "MATCH (c:Commitment {id: change.commitment_id}) "
+        "RETURN change.to_value AS to_value, c.title AS title, c.start AS start",
+        {"id": plan_id},
+    )
+    for row in rows:
+        person_id = json.loads(row["to_value"])["to_person_id"]
+        people = await household.read(
+            "MATCH (p {id: $id}) WHERE p:Person OR p:FormerPerson RETURN p.name AS name",
+            {"id": person_id},
+        )
+        if people:
+            person = {"person_id": person_id, "name": people[0]["name"]}
+            return person, _dated(row["title"], row["start"], now)
+    return None
+
+
 async def _plan_summary(household, plans, title, now) -> str:
     """The sentence for a finished run with plans, from the real state of the best one."""
     seen = [s for plan in plans if (s := await plan_standing(household, plan["id"], now))]
@@ -154,6 +175,12 @@ async def _plan_summary(household, plans, title, now) -> str:
             return f"It's too late for this plan. {title} still needs someone."
         if state == "superseded" or outdated:
             return NO_LONGER_FITS
+    if plans[0].get("last_resort") and (helper := await _helper(household, plans[0]["id"], now)):
+        person, asked = helper
+        return (
+            f"Nobody else can take {asked}, so we're asking {person['name']}, "
+            "who has helped a lot lately."
+        )
     return f"We've got {title}. Here's a fix that works for everyone."
 
 
@@ -162,7 +189,8 @@ async def _run_item(household, row, now=None, busy=False, practice=False):
         "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan) "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
         "RETURN p.id AS id, p.score AS score, p.valid AS valid, p.applied AS applied, "
-        "p.rejected_for AS rejected_for, count(rejection) AS rejected ORDER BY p.score, p.id",
+        "p.rejected_for AS rejected_for, p.last_resort AS last_resort, "
+        "count(rejection) AS rejected ORDER BY p.score, p.id",
         {"id": row["run_id"]},
     )
     eligible = [p for p in plans if p["valid"] and not p["rejected_for"] and not p["rejected"]]
@@ -171,10 +199,16 @@ async def _run_item(household, row, now=None, busy=False, practice=False):
     if status == "interrupted":
         summary = INTERRUPTED
         eligible = []
+    elif status == "error" and row.get("note"):
+        summary = row["note"]
+        eligible = []
     elif status != "running":
         declined = await _declined_summary(household, row["run_id"], plans, now, busy)
         if any(p["applied"] for p in plans):
             summary = "Calendars are updated."
+            stretched = next((p for p in plans if p["applied"] and p.get("last_resort")), None)
+            if stretched and (helper := await _helper(household, stretched["id"], now)):
+                summary += f" {helper[0]['name']} stepped in again. Who can take the next one?"
         elif declined and status == "done":
             summary = declined
         elif (
@@ -225,7 +259,8 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
         f"OPTIONAL MATCH (p {{id: d.reported_by}}) {ANY_PERSON} "
         "OPTIONAL MATCH (r)-[parent:RETRY_OF]->(:Run) "
         "RETURN r.id AS run_id, d.reported_by AS reporter_id, p.name AS reporter_name, "
-        "d.text AS text, r.started_at AS ts, r.status AS status, count(parent) > 0 AS retry "
+        "d.text AS text, r.started_at AS ts, r.status AS status, r.note AS note, "
+        "count(parent) > 0 AS retry "
         "ORDER BY r.started_at DESC, r.id DESC LIMIT $limit",
         params,
     )
@@ -251,6 +286,7 @@ async def timeline(household, records, *, before=None, limit=30, now=None, pract
             "text": record.text,
             "ts": started,
             "status": getattr(record, "status", "done" if record.finished else "running"),
+            "note": getattr(record, "note", None),
         }
     candidates = [{"kind": "message", **row, "ts": stamp(row["ts"])} for row in messages]
     candidates.extend({"kind": "run", **row, "ts": stamp(row["ts"])} for row in by_run.values())
@@ -423,7 +459,8 @@ async def plan_card(
     rows = await household.read(
         "MATCH (r:Run)-[:PROPOSED]->(p:Plan {id: $id}) "
         "RETURN r.id AS run_id, p.valid AS valid, p.applied AS applied, "
-        "p.superseded_by AS superseded_by, p.cancelled_by AS cancelled_by",
+        "p.superseded_by AS superseded_by, p.cancelled_by AS cancelled_by, "
+        "p.last_resort AS last_resort",
         {"id": plan_id},
     )
     if not rows:
@@ -542,7 +579,11 @@ async def plan_card(
         "next_plan_id": None,
         "retrying": False,
         "gave_up": False,
+        "last_resort": bool(plan["last_resort"]),
+        "last_resort_person": None,
     }
+    if plan["last_resort"] and (helper := await _helper(household, plan_id, now)):
+        card["last_resort_person"] = helper[0]
     try:
         view = await decline_view(household, plan_id, now, busy=busy)
     except json.JSONDecodeError:

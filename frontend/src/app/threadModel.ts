@@ -27,13 +27,16 @@ export type Card = {
   cancelled: boolean; cancelled_by_name: string | null; can_cancel: boolean;
   closed: boolean; expired: boolean; closes_at: string | null; closes_text: string | null; status_text: string | null;
   next_plan_id: string | null; retrying: boolean; gave_up: boolean;
+  /** Offered although it leans on someone again, because nobody else can. */
+  last_resort?: boolean;
+  last_resort_person?: { person_id: string; name: string } | null;
 };
 export type StepLine = {
   id: string; kind: "own" | "other" | "fairness" | "counter";
   text: string; name?: string; person_id?: string; message_id?: string;
   decision?: "accept" | "counter" | "reject";
 };
-export type Choice = { id: string; title: string; when?: string | null };
+export type Choice = { id: string; title: string; when?: string | null; change?: "cancel" | "cover" };
 export type LocalItem = {
   id: string; kind: "question" | "answer" | "other"; text: string; ts: string;
   cypher?: string; replyTo?: string;

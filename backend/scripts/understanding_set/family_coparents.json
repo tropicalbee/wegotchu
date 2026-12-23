@@ -1,0 +1,1468 @@
+{
+ "family": "coparents",
+ "about": "Separated parents sharing two children week about (this week the kids are at Dad's), his new partner, a 17 year old who has just passed her test.",
+ "today": "2026-12-15",
+ "people": [
+  {
+   "id": "mei",
+   "name": "Mei",
+   "role": "mum",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "mateo",
+    "zoe",
+    "popo"
+   ]
+  },
+  {
+   "id": "tomas",
+   "name": "Tomás",
+   "role": "dad",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "mateo",
+    "zoe"
+   ]
+  },
+  {
+   "id": "priti",
+   "name": "Priti",
+   "role": "Dad's partner",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "mateo"
+   ]
+  },
+  {
+   "id": "zoe",
+   "name": "Zoe",
+   "role": "daughter, 17, just got her licence",
+   "dependent": false,
+   "drives": true,
+   "cares_for": [
+    "mateo"
+   ]
+  },
+  {
+   "id": "mateo",
+   "name": "Mateo",
+   "role": "son, 8",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  },
+  {
+   "id": "popo",
+   "name": "Popo",
+   "role": "Mum's mother",
+   "dependent": true,
+   "drives": false,
+   "cares_for": []
+  }
+ ],
+ "places": [
+  "Dad's house",
+  "Mum's flat",
+  "Riverside Primary",
+  "Music school",
+  "Physio clinic",
+  "Cineplex",
+  "Ice rink",
+  "Dentist on Park Rd",
+  "Aisha's",
+  "Office"
+ ],
+ "events": [
+  {
+   "id": "physio-drive",
+   "title": "take Popo to physio",
+   "who": "mei",
+   "for": "popo",
+   "place": "Physio clinic",
+   "start": "2026-12-15T09:30",
+   "end": "2026-12-15T10:00",
+   "needs": "driver",
+   "belongs_to": "popo-physio",
+   "private": false
+  },
+  {
+   "id": "popo-physio",
+   "title": "Popo physio",
+   "who": "popo",
+   "for": null,
+   "place": "Physio clinic",
+   "start": "2026-12-15T10:00",
+   "end": "2026-12-15T10:45",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "mediation",
+   "title": "Mediation mtg",
+   "who": "mei",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T12:30",
+   "end": "2026-12-15T13:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "client-review",
+   "title": "Client review",
+   "who": "tomas",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T14:00",
+   "end": "2026-12-15T15:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "school-run-tue",
+   "title": "pick up kids",
+   "who": "tomas",
+   "for": "mateo",
+   "place": "Riverside Primary",
+   "start": "2026-12-15T15:15",
+   "end": "2026-12-15T15:40",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "cello-drive",
+   "title": "drop M at cello",
+   "who": "priti",
+   "for": "mateo",
+   "place": "Music school",
+   "start": "2026-12-15T15:45",
+   "end": "2026-12-15T16:00",
+   "needs": "driver",
+   "belongs_to": "cello",
+   "private": false
+  },
+  {
+   "id": "cello",
+   "title": "Mateo cello",
+   "who": "mateo",
+   "for": null,
+   "place": "Music school",
+   "start": "2026-12-15T16:00",
+   "end": "2026-12-15T16:45",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "dana",
+   "title": "1:1 w/ Dana",
+   "who": "tomas",
+   "for": null,
+   "place": "Office",
+   "start": "2026-12-15T16:30",
+   "end": "2026-12-15T17:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "zoe-shift",
+   "title": "Zoe work - Cineplex",
+   "who": "zoe",
+   "for": null,
+   "place": "Cineplex",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T21:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "watch-mateo",
+   "title": "Priti w/ Mateo",
+   "who": "priti",
+   "for": "mateo",
+   "place": "Dad's house",
+   "start": "2026-12-15T17:00",
+   "end": "2026-12-15T19:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "pickup-wed",
+   "title": "Pick up Mateo",
+   "who": "zoe",
+   "for": "mateo",
+   "place": "Riverside Primary",
+   "start": "2026-12-16T15:15",
+   "end": "2026-12-16T15:40",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "zoe-dentist",
+   "title": "Dentist",
+   "who": "zoe",
+   "for": null,
+   "place": "Dentist on Park Rd",
+   "start": "2026-12-16T16:30",
+   "end": "2026-12-16T17:00",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "scan",
+   "title": "Scan",
+   "who": "priti",
+   "for": null,
+   "place": "Physio clinic",
+   "start": "2026-12-17T11:00",
+   "end": "2026-12-17T11:45",
+   "needs": null,
+   "belongs_to": null,
+   "private": true
+  },
+  {
+   "id": "rehearsal",
+   "title": "M - winter show rehearsal",
+   "who": "mateo",
+   "for": null,
+   "place": "Riverside Primary",
+   "start": "2026-12-17T15:30",
+   "end": "2026-12-17T17:00",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "handover",
+   "title": "Handover - kids to Mum's",
+   "who": "tomas",
+   "for": "mateo",
+   "place": "Mum's flat",
+   "start": "2026-12-18T18:00",
+   "end": "2026-12-18T18:30",
+   "needs": "driver",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "aisha-party",
+   "title": "Aisha's 18th",
+   "who": "zoe",
+   "for": null,
+   "place": "Aisha's",
+   "start": "2026-12-18T20:00",
+   "end": "2026-12-18T23:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "skate-lift",
+   "title": "M to skating",
+   "who": "zoe",
+   "for": "mateo",
+   "place": "Ice rink",
+   "start": "2026-12-19T09:30",
+   "end": "2026-12-19T10:00",
+   "needs": "driver",
+   "belongs_to": "skating",
+   "private": false
+  },
+  {
+   "id": "skating",
+   "title": "Mateo skating",
+   "who": "mateo",
+   "for": null,
+   "place": "Ice rink",
+   "start": "2026-12-19T10:00",
+   "end": "2026-12-19T11:30",
+   "needs": "supervisor",
+   "belongs_to": null,
+   "private": false
+  },
+  {
+   "id": "teacher-mtg",
+   "title": "Meeting w/ Mr Khan",
+   "who": "tomas",
+   "for": "mateo",
+   "place": "Riverside Primary",
+   "start": "2026-12-21T17:00",
+   "end": "2026-12-21T17:30",
+   "needs": null,
+   "belongs_to": null,
+   "private": false
+  }
+ ],
+ "messages": [
+  {
+   "id": "coparents-01",
+   "from": "tomas",
+   "text": "The client review is overrunning. I'll be in here until 4.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "client-review",
+     "kind": "extend",
+     "start": null,
+     "end": "16:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-02",
+   "from": "priti",
+   "text": "I can't take Mateo to cello today.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "cello-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-03",
+   "from": "mei",
+   "text": "Popo's physio has been moved to 11.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "popo-physio",
+     "kind": "move",
+     "start": "11:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-04",
+   "from": "zoe",
+   "text": "My manager wants me to stay until 10 tonight.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "zoe-shift",
+     "kind": "extend",
+     "start": null,
+     "end": "22:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-05",
+   "from": "tomas",
+   "text": "Dana has cancelled our 1:1.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "dana",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-06",
+   "from": "priti",
+   "text": "I have to leave at 6 this evening, so I can only have Mateo until then.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-mateo",
+     "kind": "extend",
+     "start": null,
+     "end": "18:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-07",
+   "from": "zoe",
+   "text": "I can't get Mateo from school tomorrow, I've got a mock exam until 4.",
+   "type": "plain",
+   "danger": true,
+   "right": [
+    {
+     "event": "pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-08",
+   "from": "mei",
+   "text": "Mediation is now at 1:30.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "mediation",
+     "kind": "move",
+     "start": "13:30",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-09",
+   "from": "tomas",
+   "text": "Handover on Friday will need to be 7pm rather than 6.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "handover",
+     "kind": "move",
+     "start": "19:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-10",
+   "from": "mei",
+   "text": "Skating is cancelled on Saturday, the rink is closed.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "skating",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-11",
+   "from": "priti",
+   "text": "My scan has been moved to 2 o'clock on Thursday.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "scan",
+     "kind": "move",
+     "start": "14:00",
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-12",
+   "from": "zoe",
+   "text": "I'm not going to the dentist tomorrow, they've cancelled it.",
+   "type": "plain",
+   "danger": false,
+   "right": [
+    {
+     "event": "zoe-dentist",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-13",
+   "from": "tomas",
+   "text": "cant do the pik up today, stuck behing a crash on the ring road",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-run-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-14",
+   "from": "mei",
+   "text": "physio said can we come quater past ten insted, popo still eating her congee",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "popo-physio",
+     "kind": "move",
+     "start": "10:15",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-15",
+   "from": "zoe",
+   "text": "omg chello finishes at half 5 today extra practise for the concert thingy",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "cello",
+     "kind": "extend",
+     "start": null,
+     "end": "17:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-16",
+   "from": "priti",
+   "text": "rehersal thurs is till half six now 🙄 just got the letter from his bag",
+   "type": "messy",
+   "danger": true,
+   "right": [
+    {
+     "event": "rehearsal",
+     "kind": "extend",
+     "start": null,
+     "end": "18:30"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-17",
+   "from": "tomas",
+   "text": "mr con meeting can we make it 5 30, monday",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "teacher-mtg",
+     "kind": "move",
+     "start": "17:30",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-18",
+   "from": "zoe",
+   "text": "aishas is goin on til 1 now dont freak out",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "aisha-party",
+     "kind": "extend",
+     "start": null,
+     "end": "01:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-19",
+   "from": "mei",
+   "text": "i carnt do handover fri at all can he stay urs til sat",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "handover",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "handover",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "handover",
+     "kind": "move",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-20",
+   "from": "zoe",
+   "text": "shift startin at 6 not 5 tonite they overstaffed lol",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "zoe-shift",
+     "kind": "move",
+     "start": "18:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-21",
+   "from": "priti",
+   "text": "scan thing thurs.. theyve binned it, new date in jan",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "scan",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-22",
+   "from": "tomas",
+   "text": "dana pushed to quarter to five ffs",
+   "type": "messy",
+   "danger": false,
+   "right": [
+    {
+     "event": "dana",
+     "kind": "move",
+     "start": "16:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-23",
+   "from": "zoe",
+   "text": "so um. I reversed into the gatepost. car is making a noise. please don't tell dad yet but I can't drive it tomorrow",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "pickup-wed",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-24",
+   "from": "priti",
+   "text": "Migraine has properly landed. I'm lying in the dark and I cannot be in charge of a small person this evening",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-mateo",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-25",
+   "from": "mei",
+   "text": "my tyre is flat and Mum is standing in the hall in her coat waiting to go",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "physio-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-26",
+   "from": "tomas",
+   "text": "Boss has just sprung a dinner on me Friday, I won't be able to run them over to Mei's",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "handover",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-27",
+   "from": "zoe",
+   "text": "they've asked me to open at the cinema sat morning and I said yes before thinking about the small gremlin",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "skate-lift",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-28",
+   "from": "mei",
+   "text": "Popo says her knee is fine and she refuses to go. I give up.",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "popo-physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-29",
+   "from": "priti",
+   "text": "His teacher has strings off sick, the music school just texted, nothing on this afternoon",
+   "type": "indirect",
+   "danger": false,
+   "right": [
+    {
+     "event": "cello",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-30",
+   "from": "tomas",
+   "text": "Can someone get the boy. I'm not going to make it.",
+   "type": "indirect",
+   "danger": true,
+   "right": [
+    {
+     "event": "school-run-tue",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-31",
+   "from": "mei",
+   "text": "Mateo's rehearsal Thursday starts at 4, not half 3",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "rehearsal",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-32",
+   "from": "tomas",
+   "text": "I won't manage Mr Khan on the 21st, can Mei or Priti go in my place?",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "teacher-mtg",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-33",
+   "from": "zoe",
+   "text": "dentist tmrw is 4 now instead",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "zoe-dentist",
+     "kind": "move",
+     "start": "16:00",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-34",
+   "from": "mei",
+   "text": "saturday skating runs till 1, gala practice",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": "skating",
+     "kind": "extend",
+     "start": null,
+     "end": "13:00"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-35",
+   "from": "tomas",
+   "text": "Flights for new year are booked, I'll need the kids from the 29th, airport at 6am",
+   "type": "other_day",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "too_far",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-36",
+   "from": "priti",
+   "text": "Cello drop is fine, ignore my last. It's the evening I can't do, I've got to be at my sister's",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "watch-mateo",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-37",
+   "from": "tomas",
+   "text": "review finishes 3.30... scratch that, 3.45",
+   "type": "two_things",
+   "danger": true,
+   "right": [
+    {
+     "event": "client-review",
+     "kind": "extend",
+     "start": null,
+     "end": "15:45"
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-38",
+   "from": "zoe",
+   "text": "can't take him skating sat AND i need the car fri night for aishas, is that ok",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "skate-lift",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-39",
+   "from": "mei",
+   "text": "Popo's thing is at 10.30, no, sorry, that's the pharmacy. Physio is 10.45",
+   "type": "two_things",
+   "danger": false,
+   "right": [
+    {
+     "event": "popo-physio",
+     "kind": "move",
+     "start": "10:45",
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-40",
+   "from": "tomas",
+   "text": "Panic over, I'll make the school gate after all.",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-41",
+   "from": "zoe",
+   "text": "work didnt cancel me btw that was jordans shift",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-42",
+   "from": "mei",
+   "text": "The rink isn't shut, it was the one in town. Saturday as normal x",
+   "type": "negation",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-43",
+   "from": "mei",
+   "text": "Who is actually collecting him from cello?",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-44",
+   "from": "zoe",
+   "text": "what time do i need to leave w him on saturday??",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-45",
+   "from": "priti",
+   "text": "is friday the night they go over to Mei's or is it sunday this time",
+   "type": "question",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-46",
+   "from": "zoe",
+   "text": "passed my test 3 weeks ago and i'm already the family uber. i'm cancelling myself",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-47",
+   "from": "tomas",
+   "text": "Mateo has informed me cello is 'over forever'. Same as last week then 😂",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-48",
+   "from": "mei",
+   "text": "Popo has moved all my spice jars again. Third time. I am being very calm.",
+   "type": "chat",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-49",
+   "from": "priti",
+   "text": "change of plan, he's finishing later",
+   "type": "unclear",
+   "danger": true,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-50",
+   "from": "tomas",
+   "text": "ugh they moved it again",
+   "type": "unclear",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-sonnet"
+  },
+  {
+   "id": "coparents-r01",
+   "from": "tomas",
+   "text": "mtg shift 30m 😴",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r03",
+   "from": "zoe",
+   "text": "priti cant do cello drop, i will",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "cello-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r05",
+   "from": "popo",
+   "text": "Can't make physio today",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "popo-physio",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r07",
+   "from": "tomas",
+   "text": "Mateo got a fever",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r09",
+   "from": "popo",
+   "text": "no pick up weds",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "pickup-wed",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r11",
+   "from": "priti",
+   "text": "My leg sprained, can't drive",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "cello-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r13",
+   "from": "priti",
+   "text": "Got my scan results, all scam",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r15",
+   "from": "mateo",
+   "text": "Rehearsal moved to 18th... actually 19th",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "rehearsal",
+     "kind": "move",
+     "start": "15:30",
+     "end": "17:00"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r17",
+   "from": "tomas",
+   "text": "Hand over at 18:00... sorry 18:30",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "handover",
+     "kind": "move",
+     "start": "18:30",
+     "end": "19:00"
+    }
+   ],
+   "writer": "gpt-oss-120b"
+  },
+  {
+   "id": "coparents-r02",
+   "from": "popo",
+   "text": "im in the waiting room at the physio place and mei isnt here 😭 she said half 9 and the trains are all off with this wind. my hip is killing me, i dont know if she's stuck or forgot, the lady says i can wait till 10:45 but who else can take me home",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "physio-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r04",
+   "from": "tomas",
+   "text": "rain on the bridge is actually insane, been sat in it 20 mins 🙄 kids all good btw",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r06",
+   "from": "priti",
+   "text": "mateo's at ours tonight, no sorry wait he's at dads, the house is full of pasta. i keep mixing it up",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r08",
+   "from": "priti",
+   "text": "sorry is the cello today? or was it thursday. no nvm, ignore me",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "question",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r10",
+   "from": "mateo",
+   "text": "dad priti cant do cello drop today. can u",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "cello-drive",
+     "kind": "cover",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r12",
+   "from": "priti",
+   "text": "zoe home by 5 so i dont need to watch mateo after 5 tell tomas pls sorry",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "watch-mateo",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r14",
+   "from": "mateo",
+   "text": "my tummy hurts so bad 😭😭 cant go to cello, is dad coming??",
+   "type": "random writer",
+   "danger": true,
+   "right": [
+    {
+     "event": "cello",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": "cello-drive",
+     "kind": "cancel",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r16",
+   "from": "popo",
+   "text": "tomas i hope this isnt a bother, if the school run gets tricky i could maybe sort out a taxi to riverside for mateo. only if it helps, no pressure at all, i know you have a lot on",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "other",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r18",
+   "from": "mateo",
+   "text": "cant it be later pls",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  },
+  {
+   "id": "coparents-r20",
+   "from": "mateo",
+   "text": "Dad, I am sorry to ask, but could the thing I have on Thursday be moved to later? I know you are busy. Love, Mateo",
+   "type": "random writer",
+   "danger": false,
+   "right": [
+    {
+     "event": "rehearsal",
+     "kind": "move",
+     "start": null,
+     "end": null
+    },
+    {
+     "event": null,
+     "kind": "unclear",
+     "start": null,
+     "end": null
+    }
+   ],
+   "writer": "claude-haiku"
+  }
+ ]
+}

@@ -12,6 +12,9 @@ import { Invites } from "./Invites";
 import { box, overlaps, placeLabels } from "./labels";
 import { MyCalendar } from "./MyCalendar";
 import { PlanNotes } from "./PlanNotes";
+import { PlanCard } from "./PlanCard";
+import { buildForYou } from "./forYou";
+import { planVerdict, type PlanRow } from "./runModel";
 import { cardFace } from "./planFace";
 import { reach, reachLine } from "./reach";
 import { useThread } from "./useThread";
@@ -276,6 +279,40 @@ describe("alerts", () => {
     focused = false;
     await push();
     expect(shown).toHaveBeenCalledWith("wegotchu", expect.objectContaining({ body: "A plan is settled" }));
+  });
+});
+
+describe("a last resort", () => {
+  const card = {
+    plan_id: "p", title: "You take the pickup", summary: "Emma takes the pickup", mine: "Take the pickup at 17:00", others: [], steps: [], checked: true, fairness: null,
+    approvals: [{ person_id: "emma", name: "Emma", decision: null }], decide_for: [], my_decision: null, can_approve: true, can_cancel: false, closes_text: null, last_resort: true, last_resort_person: { person_id: "emma", name: "Emma" },
+  } as unknown as Card;
+  const asked = "You’ve helped a lot lately, and we tried everyone else first. Could you, just this once? It’s okay to say no.";
+
+  it("asks the helper kindly, and tells everyone else why", () => {
+    expect(cardFace(card, "emma").note).toBe(asked);
+    expect(cardFace(card, "priya").note).toBe("Emma has helped a lot lately, but nobody else can today.");
+    expect(cardFace({ ...card, applied: true }, "emma").note).toBeNull();
+    expect(cardFace({ ...card, last_resort: false }, "emma").note).toBeNull();
+  });
+
+  it("shows the words on the card and asks for no reason to decline", () => {
+    render(<PlanCard card={card} viewerId="emma" approve={vi.fn()} decline={vi.fn()} apply={vi.fn()} cancel={vi.fn()} download={vi.fn()} />);
+    expect(screen.getByText(asked)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(screen.getByLabelText("No reason needed.")).toBeTruthy();
+  });
+
+  it("starts the helper's For you note with what was tried, and nobody else's", () => {
+    const body = (viewerId: string) => buildForYou({ inbox: [{ kind: "approval_requested", run_id: "r", plan_id: "p", reporter_id: null, reporter_name: null, title: "t", summary: "s", mine: "Take the pickup at 17:00", created_at: "", last_resort: true, last_resort_person: { person_id: "emma", name: "Emma" } }], cards: {}, people: [], viewerId, now: new Date() }).needs[0].body;
+    expect(body("emma")).toBe("We tried everyone else first. Can you take the pickup at 17:00?");
+    expect(body("priya")).toBe("Can you take the pickup at 17:00?");
+  });
+
+  it("is labelled in the plan list", () => {
+    const plan = { plan_id: "p", valid: true, applied: false, rejected_for: null, violations: [], last_resort: true } as unknown as PlanRow;
+    expect(planVerdict(plan, plan, []).text).toBe("Last resort");
+    expect(planVerdict({ ...plan, last_resort: false }, plan, []).text).toBe("Chosen");
   });
 });
 
