@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
-import { navigate } from "./navigation";
+import { navigate, returnTo } from "./navigation";
 import { Sheet } from "./Sheet";
 import { usePeoplePlaces } from "./usePeoplePlaces";
 import { noTravelTimes, type Place } from "./onboarding";
@@ -192,6 +192,7 @@ function AddPlace({ onClose, state }: { onClose: () => void; state: ReturnType<t
 
 export function Places({ client = api }: { client?: Api }) {
   const state = usePeoplePlaces(client);
+  const origin = returnTo();
   const [sheet, setSheet] = useState<string | null>(null);
   const editing = state.data?.places.find((place) => place.id === sheet);
   const [adding, setAdding] = useState(() => new URLSearchParams(window.location.search).has("add"));
@@ -204,13 +205,13 @@ export function Places({ client = api }: { client?: Api }) {
         <button
           type="button"
           aria-label="Back"
-          onClick={() => navigate("/app/start")}
+          onClick={() => navigate(origin ?? "/app/start")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
         </button>
         <LogoMark className="mx-auto h-7 text-ink" />
-        <span className="num w-10 text-right text-caption text-ink-3">2 of 3</span>
+        <span className="num w-10 text-right text-caption text-ink-3">{!origin && "2 of 3"}</span>
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -265,7 +266,7 @@ export function Places({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button onClick={() => navigate("/app/invites")} className="h-control w-full rounded-full text-body active:opacity-85">Continue</Button>
+        <Button onClick={() => navigate(origin ?? "/app/invites")} className="h-control w-full rounded-full text-body active:opacity-85">{origin ? "Done" : "Continue"}</Button>
         {!!state.data?.checklist.places_without_travel.length && <p className="mt-2.5 text-center text-caption text-ink-3">{noTravelTimes(state.data.checklist.places_without_travel.length)}. You can add them later.</p>}
       </footer>
 

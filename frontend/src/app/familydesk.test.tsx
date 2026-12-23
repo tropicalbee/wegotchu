@@ -58,6 +58,12 @@ describe("laptop family page", () => {
     expect(screen.getByRole("button", { name: "Add someone" })).toBeTruthy();
   });
 
+  it("opens Places saying it came from the family page", async () => {
+    render(<HouseholdDesktop client={family().client} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Places and travel times/ }));
+    expect(location.pathname + location.search).toBe("/app/places?from=family");
+  });
+
   it("opens a person at the side, switches on another row and gives focus back on Escape", async () => {
     render(<HouseholdDesktop client={family().client} />);
     await open("Kofi");

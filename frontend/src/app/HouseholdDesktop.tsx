@@ -166,7 +166,7 @@ export function HouseholdDesktop({ client = api }: { client?: Api }) {
             </Section>
             <Section title="Places" about="Travel times let wegotchu check that a plan really works.">
               <ul className={LIST}>
-                <Row icon={MapPin} label="Places and travel times" hint={data.places_without_travel.length ? noTravelTimes(data.places_without_travel.length) : undefined} value={placeCount(data.places_count)} onClick={() => navigate("/app/places")} />
+                <Row icon={MapPin} label="Places and travel times" hint={data.places_without_travel.length ? noTravelTimes(data.places_without_travel.length) : undefined} value={placeCount(data.places_count)} onClick={() => navigate("/app/places?from=family")} />
                 <Row icon={Globe} label="Time zone" value={data.timezone} />
               </ul>
             </Section>

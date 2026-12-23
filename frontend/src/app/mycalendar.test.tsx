@@ -301,7 +301,7 @@ describe("Your calendar page", () => {
     render(<MyCalendar client={client()} />);
     await screen.findByText("Clinic shift");
     fireEvent.click(screen.getByRole("button", { name: /2 places with no travel time/ }));
-    expect(location.pathname).toBe("/app/places");
+    expect(location.pathname + location.search).toBe("/app/places?from=my-calendar");
     fireEvent.click(screen.getByRole("button", { name: "Back to Settings" }));
     expect(location.pathname).toBe("/app/settings");
   });
@@ -313,6 +313,13 @@ describe("Your calendar page", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pick up Kofi/ }));
     expect((await screen.findByLabelText("What") as HTMLInputElement).value).toBe("Pick up Kofi");
     noSeed();
+  });
+
+  it("opens Places from the notice on a laptop with its origin", async () => {
+    render(<MyCalendarDesktop client={client()} />);
+    await screen.findByText("2 places with no travel time");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(location.pathname + location.search).toBe("/app/places?from=my-calendar");
   });
 
   it("goes to Settings from the laptop crumb without a page load", async () => {

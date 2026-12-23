@@ -240,7 +240,7 @@ export function Household({ client = api }: { client?: Api }) {
         <Heading>Places</Heading>
         <Rows
           rows={[
-            { icon: MapPin, label: "Places and travel times", hint: state.data?.places_without_travel.length ? noTravelTimes(state.data.places_without_travel.length) : undefined, value: placeCount(state.data?.places_count ?? 0), onClick: () => navigate("/app/places") },
+            { icon: MapPin, label: "Places and travel times", hint: state.data?.places_without_travel.length ? noTravelTimes(state.data.places_without_travel.length) : undefined, value: placeCount(state.data?.places_count ?? 0), onClick: () => navigate("/app/places?from=family") },
             { icon: Globe, label: "Time zone", value: state.data?.timezone, fixed: true },
           ]}
         />

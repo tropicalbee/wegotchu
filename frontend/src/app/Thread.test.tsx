@@ -21,7 +21,7 @@ function cardOf(overrides: Partial<Card> = {}): Card {
     approvals: [approval("priya", "Priya"), approval("tomasz", "Tomasz", "approve")],
     my_decision: null, can_approve: false, decide_for: [], ready_to_apply: false, applied: false, state: "open",
     superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: true,
-    closed: false, expired: false, closes_at: "2026-12-15T17:00:00-08:00", status_text: null,
+    closed: false, expired: false, closes_at: "2026-12-15T17:00:00-08:00", closes_text: "17:00", status_text: null,
     next_plan_id: null, retrying: false, gave_up: false,
     ...overrides,
   };
@@ -266,7 +266,7 @@ describe("family thread", () => {
 
 describe("For you in the family thread", () => {
   const common = { run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", title: "You take Arun’s pickup", summary: "Priya takes Arun’s pickup at 17:30", mine: "Take Arun’s pickup at 17:30" };
-  const REQUEST = { ...common, kind: "approval_requested", plan_id: "p1", created_at: "2026-12-15T15:00:00Z", closes_at: "2026-12-15T16:00:00-08:00" };
+  const REQUEST = { ...common, kind: "approval_requested", plan_id: "p1", created_at: "2026-12-15T15:00:00Z", closes_at: "2026-12-15T16:00:00-08:00", closes_text: "16:00" };
   const APPLIED = { ...common, kind: "plan_applied", plan_id: "p2", title: "Arun’s pickup is covered", summary: "Ravi takes Arun’s pickup at 17:30", mine: null, applied_at: "2026-12-15T10:00:00-08:00", taker_id: "ravi", taker_name: "Ravi" };
   const DECLINED = { ...common, kind: "plan_declined", plan_id: "p3", person_id: "mira", declined_at: "2026-12-15T09:00:00-08:00" };
   const RUN = { kind: "run", run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", text: "My meeting runs late", ts: "2026-12-15T12:00:00Z", status: "done", summary: "Here’s a fix for Arun’s pickup.", plan_ids: ["p1"] };

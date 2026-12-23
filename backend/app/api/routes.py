@@ -119,7 +119,7 @@ from ..planning.provenance import retry_of as retry_context
 from ..planning.score import cover_counts, ledger_load
 from ..ratelimit import RateLimited, client_key
 from ..sandbox import QuotaSpent, choose_ai
-from ..thread import inbox_text, instant, plan_card, post_message, timeline
+from ..thread import day_time, inbox_text, instant, plan_card, post_message, timeline
 from .deps import (
     SANDBOX_PREFIX,
     AppState,
@@ -932,6 +932,7 @@ async def inbox(request: Request):
                         "plan_id": row["plan_id"],
                         "created_at": _iso(row["started_at"]),
                         "closes_at": plan[1].astimezone(zone).isoformat(),
+                        "closes_text": day_time(plan[1].astimezone(zone), now),
                         **words(row),
                     }
                 )

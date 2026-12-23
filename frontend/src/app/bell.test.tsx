@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); window
 beforeEach(() => { vi.spyOn(sound, "chime").mockImplementation(() => undefined); });
 
 const common = { run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", title: "You take Arun’s pickup", summary: "Priya takes Arun’s pickup at 17:30", mine: "Take Arun’s pickup at 17:30" };
-const request = (plan_id = "p1", created_at = "2026-12-15T15:00:00Z") => ({ ...common, kind: "approval_requested", plan_id, created_at, closes_at: null });
+const request = (plan_id = "p1", created_at = "2026-12-15T15:00:00Z") => ({ ...common, kind: "approval_requested", plan_id, created_at, closes_at: null, closes_text: null });
 const applied = { ...common, kind: "plan_applied", plan_id: "p2", title: "Arun’s pickup is covered", mine: null, applied_at: "2026-12-15T10:00:00-08:00", taker_id: "ravi", taker_name: "Ravi" };
 const declined = { ...common, kind: "plan_declined", plan_id: "p3", person_id: "mira", declined_at: "2026-12-15T09:00:00-08:00" };
 const RUN = { kind: "run", run_id: "r1", reporter_id: "kofi", reporter_name: "Kofi", text: "My meeting runs late", ts: "2026-12-15T12:00:00Z", status: "done", summary: "Here’s a fix.", plan_ids: ["p1"] };
@@ -24,7 +24,7 @@ const card = {
   plan_id: "p1", run_id: "r1", title: "You take the pickup", summary: "Priya takes the pickup", mine: "Take the pickup at 17:30", others: [], steps: [], checked: true, fairness: null,
   approvals: [{ person_id: "priya", name: "Priya", decision: null, decided_by: null, decided_by_name: null, note: null, reason: null }],
   my_decision: null, can_approve: true, decide_for: [], ready_to_apply: false, applied: false, state: "open", superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: false,
-  closed: false, expired: false, closes_at: "2026-12-15T17:00:00-08:00", status_text: null, next_plan_id: null, retrying: false, gave_up: false,
+  closed: false, expired: false, closes_at: "2026-12-15T17:00:00-08:00", closes_text: "17:00", status_text: null, next_plan_id: null, retrying: false, gave_up: false,
 };
 
 /** A household whose inbox and thread the test changes, with a `push` for the member event stream. */

@@ -67,7 +67,7 @@ function card(applied = false): Card {
     approvals: [{ person_id: "nikhil", name: "Nikhil", decision: applied ? "approve" : null, decided_by: null, decided_by_name: null, note: null, reason: null }],
     my_decision: null, can_approve: false, decide_for: [], ready_to_apply: false, applied, state: applied ? "applied" : "open",
     superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: false,
-    closed: false, expired: false, closes_at: "2026-12-15T17:00:00+05:30", status_text: null,
+    closed: false, expired: false, closes_at: "2026-12-15T17:00:00+05:30", closes_text: "17:00", status_text: null,
     next_plan_id: null, retrying: false, gave_up: false,
   };
 }

@@ -115,7 +115,7 @@ describe("admin family screen", () => {
     expect(screen.queryByRole("meter")).toBeNull();
     expect(screen.getByText("1 place has no travel times yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Places and travel times/ }));
-    expect(location.pathname).toBe("/app/places");
+    expect(location.pathname + location.search).toBe("/app/places?from=family");
   });
 
   it("redirects a non-admin and hides the Settings family row", async () => {

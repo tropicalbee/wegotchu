@@ -22,7 +22,7 @@ export type Card = {
   ready_to_apply: boolean; applied: boolean; state: string;
   superseded: boolean; superseded_by: string | null;
   cancelled: boolean; cancelled_by_name: string | null; can_cancel: boolean;
-  closed: boolean; expired: boolean; closes_at: string | null; status_text: string | null;
+  closed: boolean; expired: boolean; closes_at: string | null; closes_text: string | null; status_text: string | null;
   next_plan_id: string | null; retrying: boolean; gave_up: boolean;
 };
 export type StepLine = {

@@ -306,3 +306,22 @@ def test_closing_text_names_the_day_when_it_is_not_today(tmp_path, days_before, 
             assert card["status_text"].endswith(f"It closes at {shown.format(close=close)}.")
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "at, shown",
+    [
+        ("2026-12-15T21:00", "21:00"),
+        ("2026-12-16T09:00", "Wed 09:00"),
+        ("2026-12-21T09:00", "Mon 09:00"),
+        ("2026-12-22T09:00", "22 Dec 09:00"),
+        ("2027-01-09T09:00", "9 Jan 09:00"),
+    ],
+)
+def test_day_time_names_the_day_against_the_households_date(at, shown):
+    from backend.app.thread import day_time
+
+    zone = ZoneInfo("America/Los_Angeles")
+    # 18:00 on Tue 15 Dec in Los Angeles is already Wed 16 Dec in UTC.
+    now = datetime(2026, 12, 16, 2, 0, tzinfo=ZoneInfo("UTC"))
+    assert day_time(datetime.fromisoformat(at).replace(tzinfo=zone), now) == shown

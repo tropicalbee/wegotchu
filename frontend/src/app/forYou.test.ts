@@ -11,14 +11,14 @@ function cardOf(overrides: Partial<Card> = {}): Card {
     approvals: [approval("priya", "Priya"), approval("mira", "Mira", "decline", "My knee is playing up.")],
     my_decision: null, can_approve: false, decide_for: [], ready_to_apply: false, applied: false, state: "declined",
     superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: false,
-    closed: false, expired: false, closes_at: null, status_text: null,
+    closed: false, expired: false, closes_at: null, closes_text: null, status_text: null,
     next_plan_id: null, retrying: true, gave_up: false,
     ...overrides,
   };
 }
 const common = { run_id: "r1", plan_id: "p1", reporter_id: "kofi", reporter_name: "Kofi", title: "You take Arun’s pickup", summary: "Priya takes Arun’s pickup at 17:30", mine: "Take Arun’s pickup at 17:30" };
 function request(overrides: Partial<Extract<InboxItem, { kind: "approval_requested" }>> = {}): InboxItem {
-  return { ...common, kind: "approval_requested", created_at: "2026-12-15T15:00:00Z", closes_at: "2026-12-15T16:00:00-08:00", ...overrides };
+  return { ...common, kind: "approval_requested", created_at: "2026-12-15T15:00:00Z", closes_at: "2026-12-15T16:00:00-08:00", closes_text: "16:00", ...overrides };
 }
 function applied(overrides: Partial<Extract<InboxItem, { kind: "plan_applied" }>> = {}): InboxItem {
   return { ...common, plan_id: "p2", kind: "plan_applied", title: "Arun’s pickup is covered", summary: "Ravi takes Arun’s pickup at 17:30", mine: null, applied_at: "2026-12-14T17:00:00-08:00", taker_id: "ravi", taker_name: "Ravi", ...overrides };
@@ -49,17 +49,18 @@ describe("buildForYou", () => {
     noSeedNames(needs);
   });
 
-  it("the close time is read from the string with no timezone shift", () => {
-    const { needs } = buildForYou(input([request({ closes_at: "2026-12-16T21:15:00+05:30" })]));
-    expect(needs[0].when).toEqual({ by: true, text: "21:15" });
+  it("the close time is the server's words, not worked out from closes_at", () => {
+    const { needs } = buildForYou(input([request({ closes_at: "2026-12-16T21:15:00+05:30", closes_text: "9 Jan 09:00" })]));
+    expect(needs[0].when).toEqual({ by: true, text: "9 Jan 09:00" });
+    expect(buildForYou(input([request({ closes_text: null })])).needs[0].when).toBeNull();
   });
 
   it("needs are ordered by earliest close time, ties keep inbox order, no close time last", () => {
-    const late = request({ plan_id: "late", closes_at: "2026-12-15T17:00:00-08:00" });
-    const early = request({ plan_id: "early", closes_at: "2026-12-15T15:00:00-08:00" });
-    const tieA = request({ plan_id: "tieA", closes_at: "2026-12-15T16:00:00-08:00" });
-    const tieB = request({ plan_id: "tieB", closes_at: "2026-12-15T16:00:00-08:00" });
-    const none = request({ plan_id: "none", closes_at: null });
+    const late = request({ plan_id: "late", closes_at: "2026-12-15T17:00:00-08:00", closes_text: "17:00" });
+    const early = request({ plan_id: "early", closes_at: "2026-12-15T15:00:00-08:00", closes_text: "15:00" });
+    const tieA = request({ plan_id: "tieA", closes_at: "2026-12-15T16:00:00-08:00", closes_text: "16:00" });
+    const tieB = request({ plan_id: "tieB", closes_at: "2026-12-15T16:00:00-08:00", closes_text: "16:00" });
+    const none = request({ plan_id: "none", closes_at: null, closes_text: null });
     const { needs } = buildForYou(input([none, late, tieA, early, tieB]));
     expect(needs.map((note) => note.plan_id)).toEqual(["early", "tieA", "tieB", "late", "none"]);
     expect(needs[4].when).toBeNull();

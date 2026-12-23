@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Api } from "./api";
 import { Places } from "./Places";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); window.history.replaceState(null, "", "/"); });
 
 type Options = { without?: { id: string; name: string }[]; admin?: boolean; owner?: string | null; fail?: (path: string) => ApiError | undefined };
 function setup({ admin = true, owner = null, fail, without = [] }: Options = {}) {
@@ -205,5 +205,36 @@ describe("R1 the place sheet", () => {
   it("counts one place in the singular", async () => {
     setup({ without: [{ id: "lab", name: "Lab" }] });
     expect(await screen.findByText("1 place has no travel times yet. You can add them later.")).toBeTruthy();
+  });
+});
+
+describe("S86 where Places was opened from", () => {
+  it.each([
+    ["family", "/app/family"],
+    ["my-calendar", "/app/my-calendar"],
+    ["settings", "/app/settings"],
+  ])("from %s: no step count, Back and Done return there", async (from, origin) => {
+    for (const name of ["Back", "Done"]) {
+      window.history.replaceState(null, "", `/app/places?from=${from}`);
+      setup();
+      await screen.findByRole("button", { name: /^Studio/ });
+      expect(screen.queryByText("2 of 3")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(location.pathname).toBe(origin);
+      cleanup();
+    }
+  });
+
+  it.each(["", "?from=https://evil.example", "?from=/app/family"])("first run%s keeps its steps", async (search) => {
+    for (const [name, to] of [["Back", "/app/start"], ["Continue", "/app/invites"]]) {
+      window.history.replaceState(null, "", `/app/places${search}`);
+      setup();
+      await screen.findByRole("button", { name: /^Studio/ });
+      expect(screen.getByText("2 of 3")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(location.pathname).toBe(to);
+      cleanup();
+    }
   });
 });

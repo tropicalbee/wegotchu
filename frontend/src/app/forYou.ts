@@ -2,7 +2,7 @@ import type { Card } from "./threadModel";
 
 type Common = { run_id: string; plan_id: string; reporter_id: string | null; reporter_name: string | null; title: string; summary: string; mine: string | null };
 export type InboxItem =
-  | (Common & { kind: "approval_requested"; created_at: string; closes_at?: string | null })
+  | (Common & { kind: "approval_requested"; created_at: string; closes_at?: string | null; closes_text?: string | null })
   | (Common & { kind: "plan_applied"; applied_at: string; taker_id: string | null; taker_name: string | null })
   | (Common & { kind: "plan_declined"; person_id: string; declined_at: string | null });
 export type Inbox = { items: InboxItem[]; running_run_id: string | null };
@@ -36,9 +36,6 @@ const DAY_MS = 86_400_000;
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const sentence = (text: string) => (text ? `${text}.` : "");
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
-// The backend already sends household time, so the clock is read off the string, never through Date.
-const clock = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : null);
-
 /** The string's date and how many days before today it falls, compared at the string's own offset, not the machine's. */
 function daysAgo(iso: string, now: Date) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.exec(iso ?? "");
@@ -60,18 +57,8 @@ export function dayLabel(iso: string, now: Date): string {
   return at.days > 1 && at.days < 7 ? at.weekday : at.date;
 }
 
-/** When an answer is due: "09:00" today, "Thu 09:00" within six days, else "9 Jan 09:00". */
-export function answerTime(iso: string | null | undefined, now: Date): string | null {
-  const time = clock(iso);
-  if (!iso || !time) return null;
-  const at = daysAgo(iso, now);
-  if (!at || at.days === 0) return time;
-  return `${at.days < 0 && at.days >= -6 ? at.weekday : at.date} ${time}`;
-}
-
-function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, viewerId: string, now: Date): ForYouNote {
+function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, viewerId: string): ForYouNote {
   const asker = item.reporter_id && item.reporter_id !== viewerId ? item.reporter_name : null;
-  const by = answerTime(item.closes_at, now);
   return {
     key: `${item.kind}:${item.plan_id}`,
     plan_id: item.plan_id,
@@ -79,7 +66,7 @@ function needsNote(item: Extract<InboxItem, { kind: "approval_requested" }>, vie
     title: asker ? `${firstName(asker)} could use a hand` : item.title,
     // The backend joins several changes with ". ", which cannot follow "Can you".
     body: !item.mine ? sentence(item.summary) : item.mine.includes(". ") ? `Could you help? ${item.mine}.` : `Can you ${lowerFirst(item.mine)}?`,
-    when: by ? { by: true, text: by } : null,
+    when: item.closes_text ? { by: true, text: item.closes_text } : null,
     covered: false,
     thanks: null,
   };
@@ -129,7 +116,7 @@ export function buildForYou(input: ForYouInput): ForYou {
     if (seen.has(key)) return;
     if (item.kind === "approval_requested") {
       const closes = item.closes_at ? Date.parse(item.closes_at) : Number.NaN;
-      needs.push({ note: needsNote(item, input.viewerId, input.now), closes: Number.isNaN(closes) ? Number.POSITIVE_INFINITY : closes, index });
+      needs.push({ note: needsNote(item, input.viewerId), closes: Number.isNaN(closes) ? Number.POSITIVE_INFINITY : closes, index });
     } else if (item.kind === "plan_applied") {
       earlier.push(appliedNote(item, input.viewerId, input.now));
     } else {

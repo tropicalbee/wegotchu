@@ -18,7 +18,7 @@ function cardOf(overrides: Partial<Card> = {}): Card {
     my_decision: null, can_approve: true, decide_for: [],
     ready_to_apply: false, applied: false, state: "open",
     superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: true,
-    closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", status_text: null,
+    closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", closes_text: "15:00", status_text: null,
     next_plan_id: null, retrying: false, gave_up: false,
     ...overrides,
   };
@@ -147,9 +147,9 @@ describe("cardFace", () => {
     expect(cardFace(cardOf({ gave_up: true, next_plan_id: "x", approvals: [approval("kofi", "Kofi", "decline")] }), "priya").face).toBe("gaveup");
   });
 
-  it("reads the time from the closes_at text with no timezone shift", () => {
-    expect(cardFace(cardOf({ closes_at: "2026-12-15T15:00:00-08:00" }), "priya").status).toContain("15:00");
-    expect(cardFace(cardOf({ closes_at: "2026-12-15T09:05:00+05:30" }), "priya").status).toContain("09:05");
+  it("shows the server's words for the answer time, not one worked out from closes_at", () => {
+    expect(cardFace(cardOf({ closes_text: "Thu 09:00" }), "priya").status).toBe("Kofi said yes. Answer by Thu 09:00.");
+    expect(cardFace(cardOf({ closes_text: null }), "priya").status).toBe("Kofi said yes. Your answer is needed.");
   });
 
   it("the summary is mine then others, a null mine shows only others, an empty list falls back", () => {

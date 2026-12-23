@@ -297,7 +297,7 @@ def inbox_text(row: dict, viewer_id: str, zone: ZoneInfo) -> dict:
     }
 
 
-def _day_time(at: datetime, now: datetime) -> str:
+def day_time(at: datetime, now: datetime) -> str:
     """ "09:00" today, "Thu 09:00" within six days, else "9 Jan 09:00", as the app writes it."""
     days = (at.date() - now.astimezone(at.tzinfo).date()).days
     if not days:
@@ -370,13 +370,13 @@ async def plan_card(
             if person != viewer_id and viewer_id in deciders:
                 decide_for.append({"person_id": person, "name": names.get(person, person)})
         can_answer = can_answer or all(person in decisions for person in affected)
+    closes_text = day_time(close_at.astimezone(zone), now or datetime.now(zone))
     status_text = None
     if state == "closed":
         status_text = "No answer came in time. This plan is closed."
     elif state == "open" and signed_in is not None and not can_answer:
         status_text = (
-            "No one in this household can answer for this plan. "
-            f"It closes at {_day_time(close_at.astimezone(zone), now or datetime.now(zone))}."
+            f"No one in this household can answer for this plan. It closes at {closes_text}."
         )
 
     def approval_row(row):
@@ -432,6 +432,7 @@ async def plan_card(
         "closed": state == "closed",
         "expired": state == "closed",
         "closes_at": close_at.astimezone(zone).isoformat(),
+        "closes_text": closes_text,
         "status_text": status_text,
         "next_plan_id": None,
         "retrying": False,

@@ -240,7 +240,7 @@ export function MyCalendar({ client = api }: { client?: Api }) {
                 </li>
                 {notice && (
                   <li>
-                    <button type="button" onClick={() => navigate("/app/places")} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left active:bg-raised">
+                    <button type="button" onClick={() => navigate("/app/places?from=my-calendar")} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left active:bg-raised">
                       <MapPin className="size-[1.125rem] shrink-0 text-ink-2" strokeWidth={1.75} />
                       <span className="min-w-0 flex-1">
                         <span className="block text-body text-ink">{notice.label}</span>
@@ -349,7 +349,7 @@ export function MyCalendarDesktop({ client = api }: { client?: Api }) {
             <Section title="Where your plans come from" about="wegotchu checks the link every hour.">
               <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-pane">
                 <DeskRow icon={Link2} label="Calendar link" hint={row.hint} action={row.action} busy={view.pending.sync} onClick={act} />
-                {notice && <DeskRow icon={MapPin} label={notice.label} hint={notice.hint} action="Add" onClick={() => navigate("/app/places")} />}
+                {notice && <DeskRow icon={MapPin} label={notice.label} hint={notice.hint} action="Add" onClick={() => navigate("/app/places?from=my-calendar")} />}
               </ul>
             </Section>
             <Section title="This week" about={<><span className="num block">{weekCount(data)}</span>{data.link.connected && <span className="mt-2 block">{WEEK_NOTE}</span>}</>}>

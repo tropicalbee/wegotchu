@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "./Sheet";
 import type { CardFace } from "./planFace";
 import type { Card } from "./threadModel";
-import { answerTime } from "./forYou";
 
 export const OUTLINE = "h-control rounded-full border-line-strong bg-transparent text-body text-ink hover:bg-raised";
 const FILLED = "h-control rounded-full text-body";
@@ -59,7 +58,7 @@ type DetailsProps = {
   download: () => unknown; goTo?: (planId: string) => void;
 };
 export function DetailsSheet({ card, viewerId, face, busy, downloading, onClose, approve, decline, cancel, answerFor, download, goTo }: DetailsProps) {
-  const by = answerTime(card.closes_at, new Date());
+  const by = card.closes_text;
   const waitingOn = new Map(card.decide_for.map((person) => [person.person_id, person]));
   return <Sheet title={card.title} onClose={onClose}>
     <SheetTop title={card.title} onClose={onClose} />

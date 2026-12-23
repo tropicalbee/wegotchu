@@ -15,7 +15,7 @@ const card: Card = {
   my_decision: null, can_approve: true, decide_for: [{ person_id: "ravi", name: "Ravi" }],
   ready_to_apply: false, applied: false, state: "open",
   superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: true,
-  closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", status_text: null,
+  closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", closes_text: "15:00", status_text: null,
   next_plan_id: null, retrying: false, gave_up: false,
 };
 

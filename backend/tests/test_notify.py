@@ -3,10 +3,11 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from backend.app.ingest.seed import load_seed
 from backend.tests.test_afterdecline import decline, settle
 from backend.tests.test_api import running, use_member
-from backend.tests.test_decisions import Who, new_plan
+from backend.tests.test_decisions import Who, close_of, new_plan, set_clock
 from backend.tests.test_e2e import approve_all, run_to_done
 from backend.tests.test_provenance import GYM, seed_drop_plan
 
@@ -268,6 +269,31 @@ async def add_copy_plans(app, client, run_id, plan_id):
         "UNWIND range(1, 25) AS n CREATE (r)-[:PROPOSED]->(q:Plan {id: 'copy-' + toString(n), applied: true, applied_at: datetime()})-[:APPROVED_BY]->(a) CREATE (q)-[:HAS_CHANGE]->(c)",
         {"run": run_id, "id": plan_id, "change": changes[0]["id"]},
     )
+
+
+@pytest.mark.parametrize(
+    "days_before, shown",
+    [
+        (None, "16:45"),  # the example household's pinned clock: 15 December, whatever today is
+        (0, "16:45"),
+        (2, "Tue 16:45"),
+        (9, "15 Dec 16:45"),
+    ],
+)
+def test_card_and_inbox_word_the_closing_time_by_the_household_clock(tmp_path, days_before, shown):
+    async def scenario():
+        async with running(tmp_path) as (app, client):
+            who = Who(app, client)
+            _run, plan_id, _ = await new_plan(client)
+            if days_before is not None:
+                close = await close_of(app.state.wegotchu.household, plan_id)
+                set_clock(app, close - timedelta(days=days_before, minutes=30))
+            await who("ellie")
+            [item] = await items_of(client, "approval_requested", plan_id)
+            card = await card_of(client, plan_id)
+            assert (card["closes_text"], item["closes_text"]) == (shown, shown)
+
+    asyncio.run(scenario())
 
 
 def test_inbox_request_carries_title_summary_mine_and_reporter(tmp_path):

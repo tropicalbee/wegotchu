@@ -4,7 +4,6 @@ import { RunIt } from "../landing/Sections";
 import { RecoveryCode } from "./Access";
 import { ApiError, type Api } from "./api";
 import { COPY_FAILED, copyText } from "./copy";
-import { answerTime } from "./forYou";
 import { useThread } from "./useThread";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -44,20 +43,6 @@ describe("copyText", () => {
     render(element);
     fireEvent.click(screen.getByRole("button", { name }));
     expect(await screen.findByText(COPY_FAILED)).toBeTruthy();
-  });
-});
-
-describe("answerTime", () => {
-  // 18:00 on Tue 15 Dec in the string's own -08:00 zone is already Wed 16 Dec in UTC.
-  const now = new Date("2026-12-16T02:00:00Z");
-  it.each([
-    ["2026-12-15T21:00:00-08:00", "21:00"],
-    ["2026-12-16T09:00:00-08:00", "Wed 09:00"],
-    ["2026-12-21T09:00:00-08:00", "Mon 09:00"],
-    ["2026-12-22T09:00:00-08:00", "22 Dec 09:00"],
-    ["2027-01-09T09:00:00-08:00", "9 Jan 09:00"],
-  ])("%s reads %s", (iso, expected) => {
-    expect(answerTime(iso, now)).toBe(expected);
   });
 });
 

@@ -22,7 +22,7 @@ function cardOf(overrides: Partial<Card> = {}): Card {
     my_decision: null, can_approve: true, decide_for: [],
     ready_to_apply: false, applied: false, state: "open",
     superseded: false, superseded_by: null, cancelled: false, cancelled_by_name: null, can_cancel: true,
-    closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", status_text: null,
+    closed: false, expired: false, closes_at: "2026-12-15T15:00:00-08:00", closes_text: "15:00", status_text: null,
     next_plan_id: null, retrying: false, gave_up: false,
     ...overrides,
   };
@@ -233,6 +233,12 @@ describe("plan card sheets", () => {
       expect(within(dialog()).getByRole("heading", { level: 3, name: "Answers" })).toBeTruthy();
       cleanup();
     }
+  });
+
+  it("Details names the deadline in the server's words", () => {
+    setup(cardOf({ closes_text: "Thu 09:00" }));
+    fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+    expect(within(dialog()).getByRole("heading", { level: 3, name: "Answers, by Thu 09:00" })).toBeTruthy();
   });
 
   it("Details says when the plan still has clashes and omits fairness when there is none", () => {
