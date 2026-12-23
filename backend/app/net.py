@@ -18,7 +18,7 @@ _MESSAGES = {
     "scheme": "use a valid HTTPS calendar link without sign-in details",
     "redirects": "calendar link redirects too many times",
     "timeout": "calendar server took too long to respond",
-    "too_large": "calendar exceeds 1 MB",
+    "too_large": "That calendar is too big. The limit is 1 MB.",
     "content_type": "calendar server did not return a calendar file",
     "status": "calendar server could not provide the calendar",
     "network": "could not reach the calendar server",

@@ -61,7 +61,7 @@ describe("S63 stale banner", () => {
     await waitFor(() => expect(location.pathname).toBe("/app/calendar"));
     first.unmount();
     const right = render(<Calendar client={api} />);
-    expect(await screen.findByText(/Added 1 plans/)).toBeTruthy();
+    expect(await screen.findByText("Added 1 plan")).toBeTruthy();
     right.unmount();
     render(<Calendar client={api} />);
     await screen.findByLabelText("Paste your calendar link");
@@ -144,10 +144,10 @@ describe("S63 settings origin", () => {
 });
 
 describe("S63 signed out", () => {
-  it("joins with the typed code, goes to /app, has no recovery button, back goes to join", async () => {
+  it("joins with the typed code, goes to /app, offers the recovery code, back goes to join", async () => {
     const api = client();
     render(<SignedOut client={api} />);
-    expect(screen.queryByText(/recovery code/)).toBeNull();
+    expect(screen.getByRole("button", { name: "I have a recovery code" })).toBeTruthy();
     const go = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Link or code"), { target: { value: "  wgi_priya  " } });

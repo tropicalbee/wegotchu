@@ -106,7 +106,7 @@ export function GraphPane({ graph, detail }: { graph: GraphData | null; detail: 
           Each one in its own throwaway Relate graph (<code className="font-mono text-ink-2">:memory:</code>)
         </p>
         {plans.length === 0 ? (
-          <p className="mt-2.5 text-caption text-ink-3">{detail ? "This fix tried no plans." : "No fixes yet. Start with @wegotchu to tell us what changed."}</p>
+          <p className="mt-2.5 text-caption text-ink-3">{detail ? detail.status === "running" ? "No plans tried yet." : "This fix tried no plans." : "No fixes yet. Start with @wegotchu to tell us what changed."}</p>
         ) : (
           <ul className="mt-2.5 flex flex-col gap-2">
             {plans.map((plan) => {

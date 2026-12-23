@@ -7,7 +7,7 @@ import api, { type Api } from "./api";
 import { navigate, returnTo } from "./navigation";
 import { Sheet } from "./Sheet";
 import { usePeoplePlaces } from "./usePeoplePlaces";
-import { noTravelTimes, type Place } from "./onboarding";
+import { noTravelTimes, seen, type Place } from "./onboarding";
 import { OnboardingState, FieldError } from "./OnboardingState";
 
 // Design state: Sarah on step 2, four places added, setting travel times for School.
@@ -266,7 +266,7 @@ export function Places({ client = api }: { client?: Api }) {
       </main>
 
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button onClick={() => navigate(origin ?? "/app/invites")} className="h-control w-full rounded-full text-body active:opacity-85">{origin ? "Done" : "Continue"}</Button>
+        <Button onClick={() => { seen("places_visited", true); navigate(origin ?? "/app/invites"); }} className="h-control w-full rounded-full text-body active:opacity-85">{origin ? "Done" : "Continue"}</Button>
         {!!state.data?.checklist.places_without_travel.length && <p className="mt-2.5 text-center text-caption text-ink-3">{noTravelTimes(state.data.checklist.places_without_travel.length)}. You can add them later.</p>}
       </footer>
 

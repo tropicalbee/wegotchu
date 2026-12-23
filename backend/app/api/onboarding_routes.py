@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..auth.tokens import InvalidRecovery, UnknownDevice
 from ..config import (
+    BUSY_FIX,
     DEVICE_LINK_CALLS_PER_WINDOW,
     DEVICE_LINK_WINDOW_S,
     GUEST_CALLS_PER_WINDOW,
@@ -249,7 +250,7 @@ async def update_person(person_id: str, body: PersonPatch, request: Request):
     await state.onboarding.person_for_edit(request.state.member, person_id)
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         return await state.onboarding.update_person(request.state.member, person_id, patch)
 
 
@@ -262,7 +263,7 @@ async def add_place(body: PlaceBody, request: Request):
     await state.onboarding.check_place_owner(request.state.member, body.owner_id)
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         return await state.onboarding.add_place(request.state.member, body.name, body.owner_id)
 
 
@@ -274,7 +275,7 @@ async def place_from_import(body: ImportedPlaceBody, request: Request):
     state = get_state(request)
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         return await state.onboarding.place_from_import(
             request.state.member, body.name, [entry.model_dump() for entry in body.travel]
         )
@@ -306,7 +307,7 @@ async def rename(place_id: str, body: PlacePatch, request: Request):
     await state.onboarding.place_for_edit(request.state.member, place_id)
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         return await state.onboarding.rename_place(request.state.member, place_id, body.name)
 
 
@@ -319,7 +320,7 @@ async def travel(body: TravelBody, request: Request):
         raise HTTPException(status_code=403, detail="admin required")
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         return await state.onboarding.set_travel(body.from_id, body.to_id, body.minutes)
 
 

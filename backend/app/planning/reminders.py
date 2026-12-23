@@ -7,7 +7,13 @@ from datetime import datetime, timedelta
 
 from ..config import PLAN_REMINDER_CHECK_S, PLAN_REMINDER_MINUTES
 from ..graph.actor import LANE_BACKGROUND
-from .apply import affected_people, close_at_from_rows, household_zone, plan_status
+from .apply import (
+    affected_people,
+    close_at_from_rows,
+    household_zone,
+    plan_outdated,
+    plan_status,
+)
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +34,7 @@ async def _remind(household, notifier, now: datetime, row: dict, zone) -> int:
     if not close_at - window <= now < close_at:
         return 0
     state, _close = await plan_status(household, row["plan_id"], now)
-    if state != "open":
+    if state != "open" or await plan_outdated(household, row["plan_id"], state):
         return 0
     await household.write(
         "MATCH (p:Plan {id: $id}) WHERE p.reminded_at IS NULL SET p.reminded_at = datetime($now)",

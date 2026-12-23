@@ -8,17 +8,21 @@ class _TooLarge(Exception):
 
 
 class BodyLimit:
-    def __init__(self, app, *, default: int, overrides: dict[str, int] | None = None):
+    def __init__(
+        self, app, *, default: int, overrides=None, messages: dict[str, str] | None = None
+    ):
         self.app = app
         self.default = default
         self.overrides = overrides or {}
+        self.messages = messages or {}
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["method"] in {"GET", "HEAD", "OPTIONS"}:
             await self.app(scope, receive, send)
             return
         limit = self.overrides.get(scope["path"], self.default)
-        response = JSONResponse({"detail": "request body too large"}, status_code=413)
+        detail = self.messages.get(scope["path"], "request body too large")
+        response = JSONResponse({"detail": detail}, status_code=413)
         for name, value in scope.get("headers", []):
             if name.lower() == b"content-length":
                 try:

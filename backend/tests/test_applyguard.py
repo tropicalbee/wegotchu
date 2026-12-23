@@ -38,7 +38,10 @@ def test_new_overlap_blocks_apply_without_changed_versions(tmp_path):
             assert await household.read(query, params) == before
             response = await client.post(f"/plans/{plan['plan_id']}/apply")
             assert response.status_code == 409
-            assert response.json()["detail"] == "household changed, re-run"
+            assert (
+                response.json()["detail"]
+                == "Something in the calendars changed since this plan was made. Ask wegotchu again."
+            )
             assert await household.read(query, params) == before
             assert await household.read(
                 "MATCH (p:Plan {id: $id}) RETURN coalesce(p.applied, false) AS applied", params

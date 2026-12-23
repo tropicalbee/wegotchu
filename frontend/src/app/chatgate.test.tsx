@@ -44,7 +44,7 @@ describe("the offer of a fix", () => {
     await sendIt("Running late till 18:30");
     expect(await screen.findByText("Did a plan change?")).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find a fix" })); });
-    expect(api.post).toHaveBeenLastCalledWith("/chat", { text: "Running late till 18:30", find_fix: true });
+    expect(api.post).toHaveBeenLastCalledWith("/chat", { text: "Running late till 18:30", find_fix: true, client_id: expect.any(String) });
     expect(screen.queryByText("Did a plan change?")).toBeNull();
     expect(screen.getAllByText("Running late till 18:30")).toHaveLength(1);
   });

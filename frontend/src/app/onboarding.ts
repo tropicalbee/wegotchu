@@ -12,17 +12,17 @@ export type Me = { person_id: string; name: string; admin: boolean; can_drive?: 
 export function nextStep(session: Session, status: SetupStatus, checklist: Checklist): Route {
   if (!session.token) return status.state === "empty" ? "/app/setup" : "/app/join";
   if (session.admin && (checklist.places_count === 0 || checklist.people.length < 2)) return "/app/start";
-  if (session.admin && checklist.places_without_travel.length) return "/app/places";
+  if (session.admin && !session.places_visited && checklist.places_without_travel.length) return "/app/places";
   if (session.admin && !session.invites_visited && checklist.people.some((p) => p.has_agent && p.person_id !== session.person_id && p.joined === false)) return "/app/invites";
   const own = checklist.people.find((p) => p.person_id === session.person_id);
   if (!own?.has_calendar && !session.calendar_skipped) return "/app/calendar";
-  if (own?.has_calendar && !own.builder_confirmed) return "/app/understood";
+  if (own?.has_calendar && !own.builder_confirmed && !session.understood_seen) return "/app/understood";
   if (!session.notes_seen) return "/app/notes";
   return "/app";
 }
 
 const memoryFlags = new Set<string>();
-export function seen(key: "invites_visited" | "notes_seen" | "calendar_skipped", value?: boolean): boolean {
+export function seen(key: "invites_visited" | "notes_seen" | "calendar_skipped" | "places_visited" | "understood_seen", value?: boolean): boolean {
   // Per member, so another person on this device still gets their own steps.
   const storageKey = `wegotchu.${key}.${api.session().person_id}`;
   if (value) memoryFlags.add(storageKey);
@@ -42,14 +42,21 @@ export async function chooseNext(client: Api = api): Promise<Route> {
     session = client.session();
   }
   const [checklist, places] = await Promise.all([client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places")]);
-  return nextStep({ ...session, invites_visited: seen("invites_visited"), notes_seen: seen("notes_seen"), calendar_skipped: seen("calendar_skipped") }, status, { ...checklist, places_count: places.places.length });
+  return nextStep({ ...session, invites_visited: seen("invites_visited"), notes_seen: seen("notes_seen"), calendar_skipped: seen("calendar_skipped"), places_visited: seen("places_visited"), understood_seen: seen("understood_seen") }, status, { ...checklist, places_count: places.places.length });
 }
 
 export async function moveNext(client: Api = api) { navigate(await chooseNext(client)); }
 
+const SETUP_KEY = "wegotchu.setup";
 let setupCode = "";
 let setupError = "";
 export function setupDraft(code?: string, error?: string) {
+  // The code alone outlives a reload, in this tab only.
+  try {
+    if (code === undefined) setupCode ||= window.sessionStorage.getItem(SETUP_KEY) ?? "";
+    else if (code) window.sessionStorage.setItem(SETUP_KEY, code);
+    else window.sessionStorage.removeItem(SETUP_KEY);
+  } catch { /* Blocked storage keeps the code in memory. */ }
   if (code !== undefined) setupCode = code;
   if (error !== undefined) setupError = error;
   return { code: setupCode, error: setupError };

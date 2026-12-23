@@ -5,6 +5,7 @@
 /* waive glass, gradient, glow, mono-in-UI (taste-skill house rules, Hallmark 47/48) · tropicalbee pinned Linear and Vercel glass cards; the window is a product fragment (data-ui) */
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 

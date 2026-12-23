@@ -51,7 +51,7 @@ def test_end_to_end_mock(tmp_path):
             assert "DTSTART;TZID=America/Los_Angeles:20261215T163000" in ics.text
             why = await client.get(f"/runs/{run_id}/why/william")
             assert why.status_code == 200
-            assert "double_booking" in why.json()["path_text"]
+            assert why.json()["path_text"] == "William did take Sophie school pickup."
 
     asyncio.run(scenario())
 
@@ -88,7 +88,10 @@ def test_apply_conflicts(tmp_path):
             )
             late = await client.post(f"/plans/{plan_id}/apply")
             assert late.status_code == 409
-            assert late.json()["detail"] == "household changed, re-run"
+            assert (
+                late.json()["detail"]
+                == "Something in the calendars changed since this plan was made. Ask wegotchu again."
+            )
 
     asyncio.run(scenario())
 

@@ -114,7 +114,11 @@ def test_many_ancient_daily_events_rejected_without_writes(tmp_path):
             before = await snapshot(app)
             started = time.monotonic()
             response = await upload(client, data)
-            assert response.status_code == 422 and response.json()["detail"] == "invalid calendar"
+            assert (
+                response.status_code == 422
+                and response.json()["detail"]
+                == "That calendar has too many repeating events for us to read."
+            )
             assert time.monotonic() - started < 5
             assert await snapshot(app) == before
 
@@ -149,7 +153,10 @@ def test_hostile_api_is_fast_and_writes_nothing(tmp_path):
                 started = time.monotonic()
                 response = await upload(client, calendar(rule))
                 assert response.status_code == 422
-                assert response.json()["detail"] == "invalid calendar"
+                assert (
+                    response.json()["detail"]
+                    == "That calendar has too many repeating events for us to read."
+                )
                 assert time.monotonic() - started < 5
                 assert await snapshot(app) == before
 
@@ -232,7 +239,7 @@ def test_body_limits_before_ingest_including_streaming(tmp_path, monkeypatch):
             response = await upload(client, calendar(padding=2_000_000))
             assert (
                 response.status_code == 413
-                and response.json()["detail"] == "request body too large"
+                and response.json()["detail"] == "That calendar is too big. The limit is 1 MB."
             )
             assert not calls and await snapshot(app) == before
             boundary = "limit-boundary"
@@ -253,7 +260,7 @@ def test_body_limits_before_ingest_including_streaming(tmp_path, monkeypatch):
             )
             assert (
                 response.status_code == 413
-                and response.json()["detail"] == "request body too large"
+                and response.json()["detail"] == "That calendar is too big. The limit is 1 MB."
             )
             assert not calls and await snapshot(app) == before
             response = await client.put("/me/calendar-link", json={"url": "x" * 200_000})

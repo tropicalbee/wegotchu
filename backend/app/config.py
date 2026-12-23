@@ -24,6 +24,8 @@ PROVIDER_KEY_ENV = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
 }
+BUSY_FIX = "wegotchu is working on a fix. Try again in a minute."
+
 PROVIDER_KEY_NOTICE = (
     "A real family needs an AI provider key. With LLM_PROVIDER=mock the app only plans for "
     "the made-up example family. Groq and Gemini both have free tiers: set "
@@ -124,6 +126,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     embeddings: Literal["local", "mock"] = "local"
     llm_max_calls_per_run: int = 40
+    # One AI call a person is waiting on, tries and waits included; raise it for a slow model.
+    llm_interactive_timeout_s: float = Field(default=45, gt=0)
     # guided: the coordinator follows the graph-driven procedure; llm: the model picks each step.
     coordinator: Literal["guided", "llm"] = "guided"
     llm_daily_calls: int = Field(default=400, ge=0)

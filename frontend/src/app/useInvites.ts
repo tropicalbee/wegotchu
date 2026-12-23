@@ -10,11 +10,10 @@ export function useInvites(client: Api = api) {
   const invites = useRef(new Map<string, { code: string; created: number }>());
   const [copied, setCopied] = useState<Record<string, boolean>>({});
   const [links, setLinks] = useState<Record<string, string>>({});
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
     seen("invites_visited", true);
     const timer = setInterval(() => { if (document.visibilityState === "visible") void state.retry(); }, 10000);
-    return () => { clearInterval(timer); timers.current.forEach(clearTimeout); };
+    return () => clearInterval(timer);
   }, [state.retry]);
   useEffect(() => { for (const person of state.data?.people ?? []) if (person.joined) invites.current.delete(person.person_id); }, [state.data]);
   const send = (personId: string, share: boolean) => state.action(personId, async () => {
@@ -30,8 +29,7 @@ export function useInvites(client: Api = api) {
       catch (error) { if (error instanceof Error && error.name === "AbortError") return; }
     }
     if (await copyText(url)) {
-      setCopied((old) => ({ ...old, [personId]: true }));
-      timers.current.push(setTimeout(() => setCopied((old) => ({ ...old, [personId]: false })), 2000)); return;
+      setCopied((old) => ({ ...old, [personId]: true })); return;
     }
     setLinks((old) => ({ ...old, [personId]: url }));
   });

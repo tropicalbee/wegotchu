@@ -70,9 +70,12 @@ def test_device_link_single_use_ttl_same_person_old_token_stays(tmp_path):
             for token in (admin["token"], body["token"]):
                 assert (await client.get("/me", headers=bearer(token))).status_code == 200
 
-            fresh, stale = (await device_link(client))["code"], (await device_link(client))["code"]
+            older, fresh = (await device_link(client))["code"], (await device_link(client))["code"]
             state.auth.now = Clock(BASE + timedelta(minutes=14))
+            assert (await client.post("/auth/join", json={"code": older})).status_code == 401
             assert (await client.post("/auth/join", json={"code": fresh})).status_code == 200
+            state.auth.now = Clock(BASE)
+            stale = (await device_link(client))["code"]
             state.auth.now = Clock(BASE + timedelta(minutes=16))
             assert (await client.post("/auth/join", json={"code": stale})).status_code == 401
 

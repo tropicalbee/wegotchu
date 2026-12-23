@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from ..agents.person import _discloses, _private_texts
 from ..config import DECLINE_REASON_MAX_CHARS, MAX_DECLINE_RETRIES, MAX_LIMITS, MAX_PREFERENCES
-from .apply import affected_people, plan_status
+from .apply import affected_people, plan_standing, plan_status
 from .overrule import plan_changes, plan_involves, record_decline_overrule
 
 log = logging.getLogger(__name__)
@@ -138,8 +138,7 @@ async def next_plan_id(household, plan_id: str, now) -> str | None:
     for row in rows:
         if row["id"] == plan_id:
             continue
-        state, _close = await plan_status(household, row["id"], now)
-        if state != "open":
+        if await plan_standing(household, row["id"], now) != ("open", False):
             continue
         changes = await plan_changes(household, row["id"])
         if any(plan_involves(person, declined, changes) for person in people):

@@ -413,12 +413,15 @@ class Onboarding:
 
     async def places(self):
         places = await self.household.read(
-            "MATCH (l:Location) RETURN l.id AS id, l.name AS name, l.owner_id AS owner_id ORDER BY l.id"
+            "MATCH (l:Location) WHERE l.name <> '' "  # events without a place share a nameless one
+            "RETURN l.id AS id, l.name AS name, l.owner_id AS owner_id ORDER BY l.id"
         )
         travel = await self.household.read(
             "MATCH (a:Location)-[t:TRAVEL]->(b:Location) WHERE a.id < b.id "
             "RETURN a.id AS from_id, b.id AS to_id, t.minutes AS minutes ORDER BY a.id, b.id"
         )
+        known = {place["id"] for place in places}
+        travel = [t for t in travel if t["from_id"] in known and t["to_id"] in known]
         return {"places": places, "travel": travel}
 
     async def place_suggestions(self):
@@ -553,6 +556,8 @@ class Onboarding:
                 {
                     "person_id": person["id"],
                     "name": person["name"],
+                    "role": person["role"] or "",
+                    "can_drive": bool(person["can_drive"]),
                     "has_agent": person["has_agent"],
                     "is_dependent": person["is_dependent"],
                     "joined": person["joined"],

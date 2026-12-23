@@ -27,7 +27,7 @@ from .datadir import resolve_storage
 from .embed.embedder import get_embedder
 from .health import failing_stores
 from .ingest.seed import load_seed
-from .ingest.sources import calendar_sync_loop
+from .ingest.sources import CALENDAR_TOO_BIG, calendar_sync_loop
 from .openstate import close_household, open_household
 from .planning.reminders import plan_reminder_loop
 from .sandbox import Sandboxes
@@ -227,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         BodyLimit,
         default=MAX_JSON_BODY_BYTES,
         overrides={"/household/import-ics": MAX_UPLOAD_BODY_BYTES},
+        messages={"/household/import-ics": CALENDAR_TOO_BIG},
     )
 
     @app.get("/healthz")

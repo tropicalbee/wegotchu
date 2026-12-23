@@ -12,6 +12,10 @@ from ..config import DEFAULT_EVENT_MINUTES, MAX_CALENDAR_EVENTS, MAX_RRULE_COUNT
 from ..graph.visibility import reveal
 
 
+class TooManyRepeats(ValueError):
+    """Expanding the calendar's repeating events would take too long."""
+
+
 @dataclass(frozen=True)
 class CommitmentRecord:
     id: str
@@ -30,7 +34,7 @@ class CommitmentRecord:
 def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
     events = calendar.walk("VEVENT")
     if len(events) > MAX_CALENDAR_EVENTS:
-        raise ValueError("calendar is too large to expand")
+        raise TooManyRepeats("calendar is too large to expand")
     total_steps = 0
     periods = {"DAILY": 1, "WEEKLY": 7, "MONTHLY": 28, "YEARLY": 365}
     for event in events:
@@ -47,11 +51,11 @@ def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
                 or "BYMINUTE" in rule
                 or any(int(count) > MAX_RRULE_COUNT for count in rule.get("COUNT", []))
             ):
-                raise ValueError("calendar is too large to expand")
+                raise TooManyRepeats("calendar is too large to expand")
             frequency = str(rule.get("FREQ", [""])[0]).upper()
             interval = int(rule.get("INTERVAL", [1])[0]) or 1
             if frequency not in periods or interval < 1:
-                raise ValueError("calendar is too large to expand")
+                raise TooManyRepeats("calendar is too large to expand")
             begin = event.decoded("DTSTART")
             begin_date = begin.date() if isinstance(begin, datetime) else begin
             span_days = max(0, (window_end - begin_date).days)
@@ -61,7 +65,7 @@ def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
             if "COUNT" in rule:
                 count = int(rule["COUNT"][0])
                 if count < 1:
-                    raise ValueError("calendar is too large to expand")
+                    raise TooManyRepeats("calendar is too large to expand")
                 steps = min(steps, count)
             total_steps += steps
         rdates = event.get("RDATE", [])
@@ -69,7 +73,7 @@ def _check_expansion_bounds(calendar: Calendar, window_end: date) -> None:
             rdates = [rdates]
         total_steps += sum(len(value.dts) for value in rdates)
         if total_steps > MAX_RRULE_STEPS:
-            raise ValueError("calendar is too large to expand")
+            raise TooManyRepeats("calendar is too large to expand")
 
 
 def occurrence_ids(
@@ -113,6 +117,8 @@ def expand_calendar(
     events = recurring_ical_events.of(calendar).between(start, end_date)
     records = []
     for event in events:
+        if str(event.get("STATUS", "")).upper() == "CANCELLED":
+            continue
         begin = event.decoded("DTSTART")
         end = event.end
         if isinstance(begin, datetime) and end == begin and not event.get("DURATION"):

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
-import { navigate } from "./navigation";
+import { navigate, returnTo } from "./navigation";
 import { Sheet } from "./Sheet";
 import { FieldError, OnboardingState } from "./OnboardingState";
 import { usePeoplePlaces, type PersonSpec } from "./usePeoplePlaces";
@@ -98,6 +98,7 @@ export function AddPerson({ onClose, adults = [], onSave, pending, error, initia
         </label>
         <input
           id="person-name"
+          maxLength={40}
           value={name}
           onChange={(event) => setName(event.target.value)}
           className="mt-1.5 h-control w-full rounded-xl border border-line-strong bg-paper px-3.5 text-field text-ink"
@@ -128,12 +129,14 @@ export function StartFamily({ client = api }: { client?: Api }) {
   const state = usePeoplePlaces(client);
   const setup = useSetup(client);
   const [family, setFamily] = useState("");
-  const [yourName] = useState("");
+  const [yourName, setYourName] = useState("");
+  const origin = returnTo();
+  const me = !client.token() && yourName.trim() ? [{ person_id: "you", name: yourName.trim(), you: true, about: "Adult", invite: false, child: false }] : [];
   const people = (state.data?.checklist.people ?? []).map((p) => ({ ...p, you: p.person_id === state.data?.me?.person_id, about: p.role ?? (p.is_dependent ? "Child" : "Adult"), invite: p.has_agent, child: p.is_dependent }));
-  const displayed = [...people, ...state.draftPeople.map((p, index) => ({ ...p, person_id: `draft-${index}`, you: false, about: p.role, invite: p.has_agent, child: p.is_dependent }))];
+  const displayed = [...me, ...people, ...state.draftPeople.map((p, index) => ({ ...p, person_id: `draft-${index}`, you: false, about: p.role, invite: p.has_agent, child: p.is_dependent }))];
   const continueSetup = () => setup.action("continue", async () => {
     let ownId = client.session().person_id;
-    if (!client.token()) { const reply = await setup.setup(family, yourName, Intl.DateTimeFormat().resolvedOptions().timeZone); if (!reply) return; ownId = reply.person_id; }
+    if (!client.token()) { const reply = await setup.setup(family.trim(), yourName.trim(), Intl.DateTimeFormat().resolvedOptions().timeZone); if (!reply) return; ownId = reply.person_id; }
     if (ownId) await state.saveDrafts(ownId);
     navigate("/app/places");
   });
@@ -141,14 +144,14 @@ export function StartFamily({ client = api }: { client?: Api }) {
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
-        <button
+        {!client.token() || origin ? <button
           type="button"
           aria-label="Back"
-          onClick={() => navigate("/app/setup")}
+          onClick={() => navigate(client.token() ? origin! : "/app/setup")}
           className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-raised hover:text-ink"
         >
           <ChevronLeft className="size-5" strokeWidth={2} />
-        </button>
+        </button> : <span className="w-10" />}
         <LogoMark className="mx-auto h-7 text-ink" />
         <span className="num w-10 text-right text-caption text-ink-3">1 of 3</span>
       </header>
@@ -172,9 +175,14 @@ export function StartFamily({ client = api }: { client?: Api }) {
           className="mt-1.5 h-control w-full rounded-xl border border-line-strong bg-pane px-3.5 text-field text-ink"
         />
 
+        {!client.token() && <>
+          <label htmlFor="your-name" className="mt-4 block text-caption text-ink-2">Your name</label>
+          <input id="your-name" autoComplete="given-name" maxLength={40} value={yourName} onChange={(event) => setYourName(event.target.value)} className="mt-1.5 h-control w-full rounded-xl border border-line-strong bg-pane px-3.5 text-field text-ink" />
+        </>}
+
         <ul className="mt-7 divide-y divide-line border-y border-line">
           {displayed.map((p) => (
-            <li key={p.name}>
+            <li key={p.person_id}>
               <div className="flex w-full items-center gap-3 py-3">
                 <Face name={p.name} />
                 <span className="min-w-0 flex-1">
@@ -206,12 +214,12 @@ export function StartFamily({ client = api }: { client?: Api }) {
       <footer className="shrink-0 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <FieldError message={setup.errors.name || setup.errors.continue} />
         <Button disabled={setup.pending.continue || !client.token() && (!family.trim() || !yourName.trim())} onClick={() => void continueSetup()} className="h-control w-full rounded-full text-body active:opacity-85">
-          {setup.pending.continue ? "Saving..." : `Continue with ${Math.max(1, displayed.length)} people`}
+          {setup.pending.continue ? "Saving..." : `Continue with ${Math.max(1, displayed.length)} ${displayed.length > 1 ? "people" : "person"}`}
         </Button>
         <p className="mt-2.5 text-center text-caption text-ink-3">You can add people later.</p>
       </footer>
 
-      {sheet && <AddPerson onClose={() => setSheet(false)} adults={people.filter((p) => !p.child).map((p) => ({ id: p.person_id, name: p.name }))} onSave={state.addPerson} pending={state.pending.name} error={state.errors.name} />}
+      {sheet && <AddPerson onClose={() => setSheet(false)} adults={[...me, ...people].filter((p) => !p.child).map((p) => ({ id: p.person_id, name: p.name }))} onSave={state.addPerson} pending={state.pending.name} error={state.errors.name} />}
     </div>
   );
 }

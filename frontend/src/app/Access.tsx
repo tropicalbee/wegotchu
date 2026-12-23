@@ -6,6 +6,7 @@ import api, { ApiError, type Api } from "./api";
 import { navigate } from "./navigation";
 import { FieldError } from "./OnboardingState";
 import { COPY_FAILED, copyText } from "./copy";
+import { Sheet } from "./Sheet";
 
 // Two small access screens, both passwordless: the recovery code and signed out.
 
@@ -91,6 +92,17 @@ export function RecoveryCode({ code = "", onSaved }: { code?: string; onSaved?: 
   );
 }
 
+/** Asked once before an admin signs out. */
+export function SignOutAsk({ onClose, confirm }: { onClose: () => void; confirm: () => void }) {
+  return <Sheet title="Sign out?" onClose={onClose}>
+    <p className="mt-2 text-body text-ink-2 [text-wrap:pretty]">Do you have your recovery code? Without it, another admin has to let you back in.</p>
+    <div className="mt-5 grid grid-cols-2 gap-3">
+      <Button variant="outline" onClick={onClose} className="h-control rounded-full text-body">Stay</Button>
+      <Button onClick={confirm} className="h-control rounded-full text-body">Sign out</Button>
+    </div>
+  </Sheet>;
+}
+
 /** Signed out or on a new phone: no password to forget. */
 export function SignedOut({ client = api }: { client?: Api }) {
   const [code, setCode] = useState("");
@@ -108,9 +120,10 @@ export function SignedOut({ client = api }: { client?: Api }) {
   return (
     <Shell back>
       <main className="min-h-0 flex-1 overflow-y-auto px-5">
-        <Title sub="wegotchu has no passwords. Ask anyone in your family to send you a new link, or paste a code here.">
+        <Title sub="Use your recovery code to get back in, or ask the person who set up your family for a new link.">
           Welcome back
         </Title>
+        <Button variant="outline" onClick={() => navigate("/app/join?recover")} className="mt-4 h-control w-full rounded-full border-line-strong bg-transparent text-body text-ink">I have a recovery code</Button>
         <label htmlFor="code" className="mt-7 block text-caption text-ink-2">
           Link or code
         </label>

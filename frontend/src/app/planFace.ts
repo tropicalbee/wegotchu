@@ -1,6 +1,6 @@
 import type { Card } from "./threadModel";
 
-export type FaceName = "open" | "waiting" | "proxy" | "ready" | "applied" | "declined" | "retrying" | "next" | "gaveup" | "closed" | "superseded" | "cancelled";
+export type FaceName = "open" | "waiting" | "proxy" | "ready" | "applied" | "declined" | "retrying" | "next" | "gaveup" | "closed" | "superseded" | "cancelled" | "outdated";
 export type FaceAction =
   | { kind: "decide" }
   | { kind: "answerFor"; person_id: string; name: string }
@@ -32,6 +32,7 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
   let face: FaceName; let status: string; let action: FaceAction = NONE;
   if (card.applied) { face = "applied"; status = "Done. The family calendar is updated."; }
   else if (card.cancelled) { face = "cancelled"; status = card.cancelled_by_name ? `${card.cancelled_by_name} cancelled this plan.` : "This plan was cancelled."; }
+  else if (card.outdated) { face = "outdated"; status = "The calendars changed, so this plan no longer fits."; }
   else if (card.superseded) { face = "superseded"; status = "Another plan was used."; }
   else if (card.closed || card.expired || card.state === "rejected") { face = "closed"; status = card.closed || card.expired ? "Closed. No one answered in time." : "This plan didn’t work out."; }
   else if (card.gave_up) { face = "gaveup"; status = `${decliner} can’t this time, and nothing else fits yet. Talk it through below.`; }
@@ -55,7 +56,7 @@ export function cardFace(card: Card, viewerId: string, ctx: { pending?: boolean;
     action = { kind: "decide" };
   }
 
-  const ended = face === "closed" || face === "superseded" || face === "cancelled";
+  const ended = face === "closed" || face === "superseded" || face === "cancelled" || face === "outdated";
   const lines = [card.mine, ...card.others].filter((line): line is string => Boolean(line));
   // Only an answer can fail to save, so only a face that still asks for one shows it.
   const failed = Boolean(ctx.failed) && (action.kind === "decide" || action.kind === "answerFor");

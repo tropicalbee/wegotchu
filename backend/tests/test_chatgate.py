@@ -185,7 +185,7 @@ def test_a_called_question_stays_private_and_a_called_remark_is_posted_as_writte
             asked = (await client.post("/chat", json={"text": "@wegotchu can you help?"})).json()
             assert asked["kind"] == "answer", asked
             remark = (await client.post("/chat", json={"text": "@WeGotchu you are sweet"})).json()
-            assert remark["kind"] == "message" and "offer" not in remark, remark
+            assert remark["kind"] == "message" and remark["offer"] is True, remark
             assert remark["message"]["text"] == "@WeGotchu you are sweet"
             # The name is taken out before the sorter reads the message.
             assert seen == ["can you help?", "you are sweet"]

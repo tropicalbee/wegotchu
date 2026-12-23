@@ -203,7 +203,9 @@ def test_running_and_failed_runs_remain_in_thread(tmp_path, monkeypatch):
             app.state.wegotchu.runs.pop(run_id)
             item = (await client.get("/thread")).json()["items"][0]
             assert item["status"] == "error" and item["reporter_id"] == "sarah"
-            assert item["summary"] == "We couldn't find a fix that works for everyone yet."
+            assert item["summary"] == (
+                "We couldn't finish this one. Name the plan and the new time, or try again in a minute."
+            )
             assert item["plan_ids"] == []
 
     asyncio.run(scenario())

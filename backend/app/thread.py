@@ -5,11 +5,25 @@ from datetime import UTC, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from .planning.apply import PlanNotFound, affected_people, plan_status, who_may_decide_for
+from .planning.apply import (
+    PlanNotFound,
+    affected_people,
+    plan_outdated,
+    plan_standing,
+    plan_status,
+    who_may_decide_for,
+)
 from .planning.decline import decline_view
 from .planning.score import cover_counts
 
-NO_FIX = "We couldn't find a fix that works for everyone yet."
+CLEAR = "Good news: nothing else breaks. Change {title} in your calendar and you’re done."
+NO_FIX = "We couldn't find a fix for {title} yet. It still needs someone."
+UNCLEAR = "We couldn't finish this one. Name the plan and the new time, or try again in a minute."
+NO_LONGER_FITS = "The calendars changed, so this plan no longer fits."
+PRACTICE = (
+    "wegotchu is still in practice mode, so it can't find real fixes yet. "
+    "The person who set it up needs to add an AI key."
+)
 INTERRUPTED = "That run was interrupted by a restart. Ask again."
 GAVE_UP = "We couldn't find a fix everyone agrees to. Talk it through."
 RETRYING = "Looking for another fix."
@@ -79,7 +93,54 @@ async def _declined_summary(household, run_id, plans, now, busy):
     return None
 
 
-async def _run_item(household, row, now=None, busy=False):
+async def _broken_title(household, run_id) -> str | None:
+    """The first broken commitment's title, else the trigger's (as stored, so private stays Busy)."""
+    broke = (
+        "MATCH (:Run {id: $id})-[b:BROKE]->(c) WHERE c:Commitment OR c:RemovedCommitment "
+        "RETURN c.title AS title ORDER BY b.hop, c.id LIMIT 1"
+    )
+    trigger = (
+        "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment RETURN c.title AS title LIMIT 1"
+    )
+    for query in (broke, trigger):
+        rows = await household.read(query, {"id": run_id})
+        if rows:
+            return rows[0]["title"]
+    return None
+
+
+async def _clear_title(household, run_id) -> str | None:
+    """The trigger's title when the run knows its trigger and found nothing broken."""
+    rows = await household.read(
+        "MATCH (r:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
+        "WHERE c:Commitment OR c:RemovedCommitment "
+        "OPTIONAL MATCH (r)-[b:BROKE]->() "
+        "RETURN c.title AS title, count(b) AS broken LIMIT 1",
+        {"id": run_id},
+    )
+    if not rows or rows[0]["broken"]:
+        return None
+    return "it" if rows[0]["title"] == "Busy" else rows[0]["title"]
+
+
+async def _plan_summary(household, plans, title, now) -> str:
+    """The sentence for a finished run with plans, from the real state of the best one."""
+    seen = [s for plan in plans if (s := await plan_standing(household, plan["id"], now))]
+    if not seen:
+        return NO_FIX.format(title=title)
+    state, outdated = seen[0]
+    if state == "cancelled":
+        return f"That plan was cancelled. {title} still needs someone."
+    if not any(s == "open" and not old for s, old in seen):
+        if state == "closed":
+            return f"It's too late for this plan. {title} still needs someone."
+        if state == "superseded" or outdated:
+            return NO_LONGER_FITS
+    return f"We've got {title}. Here's a fix that works for everyone."
+
+
+async def _run_item(household, row, now=None, busy=False, practice=False):
     plans = await household.read(
         "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan) "
         "OPTIONAL MATCH (p)-[rejection:REJECTED_FOR]->() "
@@ -89,7 +150,7 @@ async def _run_item(household, row, now=None, busy=False):
     )
     eligible = [p for p in plans if p["valid"] and not p["rejected_for"] and not p["rejected"]]
     status = row.get("status") or "done"
-    summary = None
+    summary, practice_run, clear = None, False, False
     if status == "interrupted":
         summary = INTERRUPTED
         eligible = []
@@ -99,27 +160,22 @@ async def _run_item(household, row, now=None, busy=False):
             summary = "Calendars are updated."
         elif declined and status == "done":
             summary = declined
-        elif status == "done" and any(not p["applied"] for p in eligible):
-            titles = await household.read(
-                "MATCH (:Run {id: $id})-[b:BROKE]->(c) "
-                "WHERE c:Commitment OR c:RemovedCommitment "
-                "RETURN c.title AS title ORDER BY b.hop, c.id LIMIT 1",
-                {"id": row["run_id"]},
-            )
-            if not titles:
-                titles = await household.read(
-                    "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
-                    "WHERE c:Commitment OR c:RemovedCommitment "
-                    "RETURN c.title AS title LIMIT 1",
-                    {"id": row["run_id"]},
-                )
-            summary = (
-                f"We've got {titles[0]['title']}. Here's a fix that works for everyone."
-                if titles
-                else NO_FIX
-            )
+        elif (
+            status == "done"
+            and not eligible
+            and (good := await _clear_title(household, row["run_id"]))
+        ):
+            summary, clear = CLEAR.format(title=good), True
+        elif practice and not eligible:
+            summary, practice_run = PRACTICE, True
         else:
-            summary = NO_FIX
+            title = await _broken_title(household, row["run_id"])
+            if status == "done" and eligible:
+                summary = await _plan_summary(household, eligible, title or "this plan", now)
+            elif status == "done" and title:
+                summary = NO_FIX.format(title=title)
+            else:
+                summary = UNCLEAR
     return {
         "kind": "run",
         "run_id": row["run_id"],
@@ -131,10 +187,12 @@ async def _run_item(household, row, now=None, busy=False):
         "summary": summary,
         "plan_ids": [p["id"] for p in eligible],
         "retry": bool(row.get("retry")),
+        "practice": practice_run,
+        "clear": clear,
     }
 
 
-async def timeline(household, records, *, before=None, limit=30, now=None):
+async def timeline(household, records, *, before=None, limit=30, now=None, practice=False):
     cursor = instant(before) if before else None
     params = {"before": cursor.isoformat() if cursor else None, "limit": limit + 1}
     messages = await household.read(
@@ -187,7 +245,9 @@ async def timeline(household, records, *, before=None, limit=30, now=None):
     items = []
     busy = any(not getattr(record, "finished", True) for record in records.values())
     for row in reversed(page):
-        items.append(await _run_item(household, row, now, busy) if row["kind"] == "run" else row)
+        if row["kind"] == "run":
+            row = await _run_item(household, row, now, busy, practice)
+        items.append(row)
     return {"items": items, "next_before": items[0]["ts"] if more else None}
 
 
@@ -358,7 +418,8 @@ async def plan_card(
         row["change"] = json.loads(row["change"])
     summary = [line for row in changes if (line := _change_sentence(row, names, zone))]
     mine, others = _change_lines(changes, viewer_id, names, zone)
-    open_for_decisions = state in ("open", "declined")
+    outdated = await plan_outdated(household, plan_id, state)
+    open_for_decisions = state in ("open", "declined") and not outdated
     decide_for, can_answer = [], False
     if signed_in is not None and open_for_decisions:
         for person in affected:
@@ -374,7 +435,7 @@ async def plan_card(
     status_text = None
     if state == "closed":
         status_text = "No answer came in time. This plan is closed."
-    elif state == "open" and signed_in is not None and not can_answer:
+    elif state == "open" and not outdated and signed_in is not None and not can_answer:
         status_text = (
             f"No one in this household can answer for this plan. It closes at {closes_text}."
         )
@@ -421,6 +482,7 @@ async def plan_card(
         and bool(affected)
         and all(decisions.get(person) == "approve" for person in affected),
         "state": state,
+        "outdated": outdated,
         "applied": state == "applied",
         "superseded": state == "superseded",
         "superseded_by": plan["superseded_by"],
@@ -428,7 +490,7 @@ async def plan_card(
         "cancelled_by_name": names.get(plan["cancelled_by"], plan["cancelled_by"])
         if state == "cancelled" and plan["cancelled_by"]
         else None,
-        "can_cancel": viewer_id in affected and state in ("open", "declined"),
+        "can_cancel": viewer_id in affected and open_for_decisions,
         "closed": state == "closed",
         "expired": state == "closed",
         "closes_at": close_at.astimezone(zone).isoformat(),
@@ -486,7 +548,7 @@ async def plan_card(
     for event in own:
         if previous and previous["location_id"] != event["location_id"]:
             minutes = travel_by_pair.get((previous["location_id"], event["location_id"]))
-            if minutes is not None:
+            if minutes is not None and previous["location_name"] and event["location_name"]:
                 card["steps"].append(
                     {
                         "time": f"{previous['end']:%H:%M}",

@@ -85,6 +85,7 @@ export function Composer({ send, pending, offline, chips }: { send: (text: strin
     </div>
     {/* Always mounted, so a screen reader hears the words arrive. */}
     <p id="say-hint" role="status" className={held ? "mb-1.5 px-4 text-caption text-ink-2" : undefined}>{held ? "Add the new time, like 18:15, or send it as it is." : null}</p>
+    {text.length >= 450 && <p className="num mb-1 px-4 text-right text-caption text-ink-3">{500 - text.length} left</p>}
     <form className="relative flex items-end" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <label htmlFor="say" className="sr-only">Message the family</label>
       <div onClick={() => box.current?.focus()} className={`flex min-h-11 min-w-0 flex-1 items-center border border-line-strong bg-paper py-[9px] pr-12 pl-4 focus-within:border-ink-2 ${tall ? "rounded-[1.375rem]" : "rounded-full"}`}>

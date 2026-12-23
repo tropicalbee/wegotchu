@@ -69,19 +69,19 @@ describe("family thread", () => {
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Message the family"), { target: { value: "Running late" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Running late" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Running late", client_id: expect.any(String) }));
     expect(await screen.findByText("Running late", { selector: "p" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Who has pickup?" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Who has pickup?" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/chat", { text: "Who has pickup?", client_id: expect.any(String) }));
   });
 
   it("responds to offline and online events", async () => {
     render(<Thread client={client()} />);
     await screen.findByText("Tell the family what changed");
     act(() => window.dispatchEvent(new Event("offline")));
-    expect(screen.getByText("You’re offline. Your messages will wait.")).toBeTruthy();
+    expect(screen.getByText("You’re offline. Your message stays here until you’re back.")).toBeTruthy();
     act(() => window.dispatchEvent(new Event("online")));
-    expect(screen.queryByText("You’re offline. Your messages will wait.")).toBeNull();
+    expect(screen.queryByText("You’re offline. Your message stays here until you’re back.")).toBeNull();
   });
 
   it("keeps a question answer local with its query closed by default", async () => {
@@ -100,7 +100,8 @@ describe("family thread", () => {
   });
 
   it("consumes an invitation fragment once and clears it before joining", async () => {
-    const api = client();
+    // Signed out: a signed-in device is asked first.
+    const api = { ...client(), token: () => null };
     window.history.replaceState(null, "", "/app/join#code=invite-secret");
     vi.mocked(api.join).mockImplementation(async () => {
       expect(window.location.hash).toBe("");

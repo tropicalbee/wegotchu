@@ -92,7 +92,7 @@ export function DeclineSheet({ onClose, send }: { onClose: () => void; send: (re
     <SheetTop title="Decline this plan?" onClose={onClose} />
     <label htmlFor="decline-reason" className="mt-3 block text-caption text-ink-2">Reason, if you want to give one</label>
     <textarea id="decline-reason" rows={3} maxLength={200} value={text} onChange={(event) => setText(event.target.value)} className="mt-1.5 w-full resize-none rounded-2xl border border-line-strong bg-paper px-4 py-3 text-field text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/70" />
-    <p className="mt-2 px-1 text-caption text-ink-3">Your family sees it. wegotchu then looks for another fix.</p>
+    <p className="mt-2 px-1 text-caption text-ink-3">Everyone in the family can read this. wegotchu then looks for another fix.</p>
     <div className="mt-5 grid grid-cols-2 gap-3">
       <Button variant="outline" onClick={onClose} className={OUTLINE}>Keep the plan</Button>
       <Button onClick={() => send(text.trim() || undefined)} className={FILLED}>Decline</Button>

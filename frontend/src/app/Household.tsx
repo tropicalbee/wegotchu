@@ -219,8 +219,9 @@ export function Household({ client = api }: { client?: Api }) {
                 <Face name={p.name} joined={p.joined} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-body text-ink">
-                    {p.name} <span className="text-ink-3">· {p.role}</span>
+                    {p.name}
                   </span>
+                  <span className="block text-caption text-ink-3">{p.role}</span>
                   <span className={cn("block text-caption", p.joined ? "text-ink-2" : "text-ink-3")}>{p.status}</span>
                 </span>
                 {!p.you && <ChevronRight className="size-4 shrink-0 text-ink-3" strokeWidth={2} />}

@@ -11,8 +11,7 @@ from backend.app.graph.actor import ReadOnlyViolation, StoreActor
 from backend.app.graph.private import PrivateStore, build_private
 from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
-from backend.app.llm.client import CallLog, LLMOutputError
-from backend.app.llm.mock import MockLLM
+from backend.app.llm.client import LLMOutputError
 from backend.app.planning.models import PlanChange
 
 
@@ -155,19 +154,19 @@ def test_person_private_read_rejects_write(household_store, seed_dir, tmp_path):
     asyncio.run(run())
 
 
-def test_dependent_advocate_reviews_disrupted_and_repaired_plans(household_store):
+def test_dependent_advocate_decides_from_the_rules_and_asks_no_model(household_store):
     async def run():
         actor = await household_store()
         try:
-            log = CallLog(10)
-            advocate = DependentAdvocate("sophie", actor, MockLLM(log))
+            advocate = DependentAdvocate("sophie", actor)
             extend = PlanChange(
                 kind="extend",
                 commitment_id="sarah-meeting@wegotchu|2026-12-15",
                 new_end=datetime.fromisoformat("2026-12-15T18:30:00-08:00"),
             )
             rejected = await advocate.review([extend])
-            assert rejected.decision == "REJECT" and rejected.public_text
+            assert rejected.decision == "REJECT"
+            assert rejected.public_text == "Sarah: Weekly sync conflicts with Sophie school pickup"
             start = datetime.fromisoformat("2026-12-15T16:30:00-08:00")
             end = datetime.fromisoformat("2026-12-15T17:15:00-08:00")
             changes = [
@@ -191,13 +190,8 @@ def test_dependent_advocate_reviews_disrupted_and_repaired_plans(household_store
                 ),
             ]
             accepted = await advocate.review(changes)
-            assert accepted.decision == "ACCEPT" and accepted.public_text
-            assert log.count == 2
-            assert all(
-                record.agent == "advocate:sophie" and record.purpose == "advocate_review"
-                for record in log.records
-            )
-            assert "private_text" not in json.dumps([record.user for record in log.records])
+            assert accepted.decision == "ACCEPT"
+            assert accepted.public_text == "That works for Sophie."
         finally:
             await actor.close()
 

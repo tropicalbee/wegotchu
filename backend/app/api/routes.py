@@ -14,6 +14,8 @@ from uuid import uuid4
 import openai
 import relate
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
@@ -34,11 +36,15 @@ from ..agents.disruption import (
     has_clock_time,
     has_words,
     is_bare_time,
+    match_disruption,
+    plan_choices,
+    visible_plans,
     which_plan_question,
 )
 from ..agents.graph_builder import ForeignTarget, confirm, propose
 from ..auth.tokens import InvalidInvite, Unauthenticated
 from ..config import (
+    BUSY_FIX,
     CALENDAR_FETCH_MAX_BYTES,
     CHAT_CALLS_PER_MINUTE,
     CHAT_WINDOW_S,
@@ -84,6 +90,7 @@ from ..graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
 from ..graph.visibility import NotOwner, UnknownCommitment, reveal, set_visibility
 from ..ingest.ics import export_calendar
 from ..ingest.seed import load_seed
+from ..ingest.sources import CALENDAR_TOO_BIG
 from ..links import api_base_url, app_base_url, same_origin, startup_app_url
 from ..llm.budget import DailyBudgetSpent
 from ..llm.client import CallLog, LLMOutputError, MissingApiKey, get_llm
@@ -101,8 +108,10 @@ from ..planning.apply import (
     cancel_plan,
     close_at_from_rows,
     is_joined,
+    is_outdated,
     plan_state,
     record_approval,
+    supersede_earlier,
     who_may_decide_for,
 )
 from ..planning.decline import (
@@ -144,6 +153,7 @@ public_router = APIRouter()
 class RunBody(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     mode: Literal["graph", "baseline", "both"] = "both"
+    about: str | None = Field(default=None, max_length=300)
 
 
 class OverruleBody(BaseModel):
@@ -153,6 +163,8 @@ class OverruleBody(BaseModel):
 class ChatBody(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     find_fix: bool = False
+    about: str | None = Field(default=None, max_length=300)
+    client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 class ApprovalBody(BaseModel):
@@ -179,11 +191,46 @@ class InviteBody(BaseModel):
     person_id: str = Field(min_length=1, max_length=64)
 
 
+CHANGED = "Something in the calendars changed since this plan was made. Ask wegotchu again."
+PLAN_ERRORS = {
+    PlanNotFound: (404, "We can’t find that plan any more."),
+    HouseholdChanged: (409, CHANGED),
+    NotApproved: (409, "Someone still has to say yes."),
+    AlreadyApplied: (409, "This plan is already done. The calendars are updated."),
+    PlanClosed: (409, "It’s too late to answer this one."),
+    PlanSuperseded: (409, "Another plan replaced this one."),
+    PlanCancelled: (409, "This plan was cancelled."),
+    PlanNotApplicable: (409, "This plan can’t be used."),
+}
+WHAT_CHANGED = "What changed? Tell us the new time, or say it’s cancelled."
+CHAT_SENT_KEPT = 20
+AI_SILENT = "The AI isn’t answering right now. Try again in a minute."
+
+
+async def _in_time(state: AppState, call):
+    """An AI call somebody is waiting on: one limit over all of its tries and waits."""
+    try:
+        return await asyncio.wait_for(call, state.settings.llm_interactive_timeout_s)
+    except TimeoutError:
+        raise HTTPException(status_code=502, detail=AI_SILENT) from None
+
+
+async def _too_long(request: Request, exc: RequestValidationError):
+    """A too long name or title is answered with a sentence; other errors stay as they are."""
+    for error in exc.errors():
+        name = str(error["loc"][-1])
+        if error["type"] == "string_too_long" and name in ("name", "title", "household_name"):
+            word = "title" if name == "title" else "name"
+            limit = error["ctx"]["max_length"]
+            detail = f"That {word} is too long. Keep it to {limit} characters."
+            return JSONResponse(status_code=422, content={"detail": detail})
+    return await request_validation_exception_handler(request, exc)
+
+
 def register_errors(app: FastAPI) -> None:
-    def mapper(status: int):
-        async def handler(_request: Request, exc: Exception) -> JSONResponse:
-            detail = exc.args[0] if exc.args else str(exc)
-            return JSONResponse(status_code=status, content={"detail": str(detail)})
+    def mapper(status: int, detail: str):
+        async def handler(_request: Request, _exc: Exception) -> JSONResponse:
+            return JSONResponse(status_code=status, content={"detail": detail})
 
         return handler
 
@@ -207,14 +254,9 @@ def register_errors(app: FastAPI) -> None:
     app.add_exception_handler(RateLimited, limited)
     app.add_exception_handler(ExplorerBusy, busy)
     app.add_exception_handler(StoreBusy, busy)
-    app.add_exception_handler(PlanNotFound, mapper(404))
-    app.add_exception_handler(HouseholdChanged, mapper(409))
-    app.add_exception_handler(NotApproved, mapper(409))
-    app.add_exception_handler(AlreadyApplied, mapper(409))
-    app.add_exception_handler(PlanClosed, mapper(409))
-    app.add_exception_handler(PlanSuperseded, mapper(409))
-    app.add_exception_handler(PlanCancelled, mapper(409))
-    app.add_exception_handler(PlanNotApplicable, mapper(409))
+    for error, (status, detail) in PLAN_ERRORS.items():
+        app.add_exception_handler(error, mapper(status, detail))
+    app.add_exception_handler(RequestValidationError, _too_long)
 
 
 def _safe(value):
@@ -504,7 +546,7 @@ async def visibility(commitment_id: str, body: VisibilityBody, request: Request)
     state = get_state(request)
     async with _plan_decision_lock(request):
         if _running(state):
-            raise HTTPException(status_code=409, detail="a run is already in progress")
+            raise HTTPException(status_code=409, detail=BUSY_FIX)
         try:
             await set_visibility(
                 state.household,
@@ -608,7 +650,7 @@ async def reset(request: Request, empty: int = 0):
     if not state.settings.allow_reset:
         raise HTTPException(status_code=403, detail="reset is disabled; set ALLOW_RESET=true")
     if _running(state):
-        raise HTTPException(status_code=409, detail="a run is in progress; wait for it to finish")
+        raise HTTPException(status_code=409, detail=BUSY_FIX)
     try:
         retained = await rebuild(state, request.app.state.seed_dir, empty=bool(empty))
     except Exception as err:  # noqa: BLE001 - the catch-all would log the engine message
@@ -630,7 +672,7 @@ async def import_ics(request: Request):
         )
         data = await file.read(CALENDAR_FETCH_MAX_BYTES + 1)
     if len(data) > CALENDAR_FETCH_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="calendar exceeds 1 MB")
+        raise HTTPException(status_code=413, detail=CALENDAR_TOO_BIG)
     return await state.sources.ingest(person_id, data, replace=False, keep_copy=True)
 
 
@@ -662,7 +704,10 @@ async def household_graph(request: Request):
             get_state(request).onboarding.keys, row["owner_id"], row, request.state.member.person_id
         )
         row.pop("title_sealed", None)
-    locations = await household.read("MATCH (l:Location) RETURN l.id AS id, l.name AS name")
+    locations = await household.read(
+        "MATCH (l:Location) WHERE l.name <> '' RETURN l.id AS id, l.name AS name"
+    )
+    placed = {loc["id"] for loc in locations}
     nodes = (
         [{"data": {**p, "label": p["name"], "type": "Person"}} for p in people]
         + [
@@ -687,6 +732,10 @@ async def household_graph(request: Request):
             + (", r.minutes AS minutes" if kind == "TRAVEL" else "")
         )
         for index, row in enumerate(rows):
+            if kind == "AT" and row["target"] not in placed:
+                continue
+            if kind == "TRAVEL" and not {row["source"], row["target"]} <= placed:
+                continue
             edges.append(
                 {
                     "data": {
@@ -771,15 +820,19 @@ async def _notification_plans(household, run_id=None):
         "OPTIONAL MATCH (commitment)-[:REQUIRES]->(required:Person) "
         "WITH r, p, people, collect(DISTINCT {id: change.id, original: change.from_value, "
         "change: change.to_value, owner: commitment.owner_id, required: required.id, "
+        "version: change.version, live: commitment.version, "
         "kind: change.kind, title: coalesce(commitment.title, removed.title), "
         "start: coalesce(commitment.start, removed.start), "
         "owner_id: coalesce(commitment.owner_id, removed.owner_id)}) AS changes "
         "OPTIONAL MATCH (r)-[:TRIGGERED_BY]->(disruption:Disruption) "
-        "OPTIONAL MATCH (disruption)-[:AFFECTS]->(trigger:Commitment) "
+        "OPTIONAL MATCH (disruption)-[affects:AFFECTS]->(hit) "
+        "OPTIONAL MATCH (trigger:Commitment {id: hit.id}) "
         "WITH r, p, people, changes, collect(DISTINCT trigger.start) AS trigger_starts, "
+        "collect(DISTINCT CASE WHEN affects IS NOT NULL "
+        "THEN {version: affects.version, live: trigger.version} END) AS triggers, "
         "collect(DISTINCT disruption.reported_by) AS reporters "
         "OPTIONAL MATCH (p)-[:APPROVED_BY]->(approval:Approval) "
-        "WITH r, p, people, changes, trigger_starts, reporters, "
+        "WITH r, p, people, changes, trigger_starts, triggers, reporters, "
         "collect(DISTINCT approval.person_id) AS approvals, "
         "collect(DISTINCT CASE WHEN approval.decision = 'decline' THEN approval.person_id END) "
         "AS declines, "
@@ -790,7 +843,8 @@ async def _notification_plans(household, run_id=None):
         "p.valid AS valid, p.applied AS applied, p.applied_at AS applied_at, "
         "p.cancelled_at IS NOT NULL AS cancelled, p.superseded_by AS superseded_by, "
         "p.applied_at >= datetime($cutoff) AS recent, "
-        "p.rejected_for AS rejected_for, people, changes, trigger_starts, reporters, approvals, "
+        "p.rejected_for AS rejected_for, people, changes, trigger_starts, triggers, reporters, "
+        "approvals, p.cancelled_by AS cancelled_by, p.cancelled_at AS cancelled_at, "
         "declines, decline_times, "
         "count(rejection) AS rejection_count ORDER BY r.started_at DESC, p.id",
         {"run": run_id, "cutoff": (datetime.now(UTC) - timedelta(days=7)).isoformat()},
@@ -858,6 +912,39 @@ def row_plan_state(row, now, zone) -> tuple[str, datetime]:
     return state, close_at
 
 
+def row_outdated(row) -> bool:
+    """``is_outdated`` from one `_notification_plans` row, for a plan that has not ended."""
+    pairs = [(c["version"], c["live"]) for c in row["changes"] if c["id"] is not None]
+    return is_outdated(pairs + [(t["version"], t["live"]) for t in row["triggers"] if t])
+
+
+def _event_title(row) -> str | None:
+    """The stored title of what the plan was about: the reassigned one first; a private one is null."""
+    changes = sorted((c for c in row["changes"] if c["id"] is not None), key=lambda c: c["id"])
+    changes.sort(key=lambda c: c["kind"] != "reassign")
+    title = changes[0]["title"] if changes else None
+    return None if title == "Busy" else title
+
+
+def _cancel_item(row, person, now, zone):
+    """The inbox line for a cancelled plan, for the people it concerned, until it closes."""
+    if not row["cancelled"] or row["applied"] or not row["valid"] or row["rejected"]:
+        return None
+    if person not in set(affected_from_rows(row)) | set(row["reporters"]):
+        return None
+    state, close_at = row_plan_state(row, now, zone)
+    if state != "cancelled" or now >= close_at:
+        return None
+    return {
+        "kind": "plan_cancelled",
+        "run_id": row["run_id"],
+        "plan_id": row["plan_id"],
+        "person_id": row["cancelled_by"],
+        "event": _event_title(row),
+        "cancelled_at": _zone_iso(row["cancelled_at"], zone),
+    }
+
+
 def _decline_item(row, person, now, zone):
     """The inbox line for a declined plan, for the people it concerns, until it closes."""
     people = {p["id"]: p for p in row["people"]}
@@ -866,8 +953,10 @@ def _decline_item(row, person, now, zone):
     if person not in told or not declined or not row["valid"] or row["applied"]:
         return None
     state = row_plan_state(row, now, zone)[0]
-    if state not in ("declined", "rejected") or (
-        state == "rejected" and row["rejected_for"] != "declined"
+    if (
+        state not in ("declined", "rejected")
+        or row_outdated(row)
+        or (state == "rejected" and row["rejected_for"] != "declined")
     ):
         return None
     return {
@@ -902,8 +991,10 @@ async def inbox(request: Request):
         try:
             if len(items) >= 20:
                 break
-            if declined := _decline_item(row, person, now, zone):
-                items.append({**declined, **words(row)})
+            if ended := _decline_item(row, person, now, zone) or _cancel_item(
+                row, person, now, zone
+            ):
+                items.append({**ended, **words(row)})
                 continue
             approved = person in row["approvals"]
             # All affected members have approved before apply; those records preserve the
@@ -924,7 +1015,11 @@ async def inbox(request: Request):
                         **words(row, taker=True),
                     }
                 )
-            elif not approved and (plan := row_plan_state(row, now, zone))[0] == "open":
+            elif (
+                not approved
+                and (plan := row_plan_state(row, now, zone))[0] == "open"
+                and not row_outdated(row)
+            ):
                 items.append(
                     {
                         "kind": "approval_requested",
@@ -1017,7 +1112,9 @@ def _error_text(exc: Exception) -> str:
     return "The run failed. An admin can check the server log."
 
 
-async def _run_baseline(state: AppState, record: RunRecord, text: str, llm_factory) -> dict:
+async def _run_baseline(
+    state: AppState, record: RunRecord, text: str, llm_factory, about: str | None = None
+) -> dict:
     try:
         from ..agents.baseline import run_baseline
     except ImportError:
@@ -1031,6 +1128,7 @@ async def _run_baseline(state: AppState, record: RunRecord, text: str, llm_facto
             llm=llm_factory(log_),
             settings=state.settings,
             log=log_,
+            about=about,
         )
         result = await run_baseline(ctx, text, day=state.onboarding.household_day())
         plan = result.plans[0] if result.plans else None
@@ -1104,6 +1202,7 @@ async def _execute(
     excluded: dict[str, set[str]] | None = None,
     overrule_reasons: dict[str, str] | None = None,
     ai: str | None = None,
+    about: str | None = None,
 ) -> None:
     reporter_token = reporter_context.set(reported_by)
     retry_token = retry_context.set(retry_of)
@@ -1113,10 +1212,21 @@ async def _execute(
         # Everything a run does, so one deadline bounds all of it.
         status = "ok"
         baseline_task = None
+        picked = about
+        if picked is None and retry_of is not None:  # a re-run is about the same plan
+            rows = await state.household.read(
+                "MATCH (:Run {id: $id})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c:Commitment) "
+                "RETURN c.id AS id, c.start AS start",
+                {"id": retry_of},
+            )
+            if rows and instant(rows[0]["start"]).date() == state.onboarding.household_day():
+                picked = rows[0]["id"]
         if ai is not None:
             await record.publish("start", {"run_id": record.run_id, "ai": ai})
         if mode in ("baseline", "both"):
-            baseline_task = asyncio.create_task(_run_baseline(state, record, text, llm_factory))
+            baseline_task = asyncio.create_task(
+                _run_baseline(state, record, text, llm_factory, picked)
+            )
             baseline_tasks.append(baseline_task)
         if mode in ("graph", "both"):
             try:
@@ -1132,6 +1242,7 @@ async def _execute(
                     overrules=overrules or {},
                     overrule_reasons=overrule_reasons or {},
                     excluded=excluded or {},
+                    about=picked,
                 )
                 await run_graph(
                     ctx,
@@ -1140,6 +1251,12 @@ async def _execute(
                     day=state.onboarding.household_day(),
                     status="running",
                 )
+                try:
+                    await supersede_earlier(
+                        state.household, record.run_id, state.onboarding.household_now()
+                    )
+                except Exception:
+                    log.exception("closing earlier plans failed")
                 try:
                     now = state.onboarding.household_now()
                     zone = state.onboarding.household_zone()
@@ -1216,13 +1333,43 @@ async def _execute(
             log.exception("starting a waiting re-run failed")
 
 
+async def _require_plan(state: AppState, about: str) -> None:
+    plans = await visible_plans(state.household, state.onboarding.household_day())
+    if about not in {plan["id"] for plan in plans}:
+        raise HTTPException(status_code=422, detail=PLAN_ERRORS[PlanNotFound][1])
+
+
+async def _require_change(state: AppState, text: str, about: str, llm_factory) -> None:
+    """For a picked plan, ask before starting a run that could not read what changed."""
+    try:
+        await _in_time(
+            state,
+            match_disruption(
+                state.household,
+                state.embedder,
+                llm_factory(_call_log(state)),
+                text,
+                day=state.onboarding.household_day(),
+                about=about,
+            ),
+        )
+    except DailyBudgetSpent as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from None
+    except openai.APIError as exc:
+        raise HTTPException(status_code=502, detail=_provider_error(exc)) from None
+    except (ValueError, LLMOutputError):
+        raise HTTPException(status_code=422, detail=WHAT_CHANGED) from None
+    finally:
+        await _persist_budget(state)
+
+
 @router.post("/runs", status_code=202)
 async def start_run(body: RunBody, request: Request):
     state = get_state(request)
     _require_budget(state)
     _guest_run_quota(request)
     if _running(state):
-        raise HTTPException(status_code=409, detail="a run is already in progress")
+        raise HTTPException(status_code=409, detail=BUSY_FIX)
     run_settings, ai = choose_ai(state)
 
     def llm_factory(log_):
@@ -1234,7 +1381,9 @@ async def start_run(body: RunBody, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    if not has_words(body.text):
+    if body.about is not None:
+        await _require_plan(state, body.about)
+    if not has_words(body.text) and not (body.about and has_clock_time(body.text)):
         if has_clock_time(body.text) and request.state.member.person_id:
             raise HTTPException(
                 status_code=422,
@@ -1242,22 +1391,26 @@ async def start_run(body: RunBody, request: Request):
                     state.household,
                     request.state.member.person_id,
                     day=state.onboarding.household_day(),
+                    text=body.text,
                 ),
             )
         raise HTTPException(
             status_code=422,
             detail="describe the change in words, for example: Sarah's meeting runs till 18:30",
         )
-    try:
-        await check_hash_match(
-            state.household,
-            state.embedder,
-            body.text,
-            day=state.onboarding.household_day(),
-            reporter=request.state.member.person_id,
-        )
-    except NoMatch as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if body.about is not None:
+        await _require_change(state, body.text, body.about, llm_factory)
+    else:
+        try:
+            await check_hash_match(
+                state.household,
+                state.embedder,
+                body.text,
+                day=state.onboarding.household_day(),
+                reporter=request.state.member.person_id,
+            )
+        except NoMatch as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
     _run_quota(request)
     _spend_quota(state, "run")
     record = RunRecord(run_id=uuid4().hex)
@@ -1278,6 +1431,7 @@ async def start_run(body: RunBody, request: Request):
             llm_factory,
             request.state.member.person_id,
             ai=ai,
+            about=body.about,
         )
     )
     state.tasks.add(task)
@@ -1287,11 +1441,37 @@ async def start_run(body: RunBody, request: Request):
 
 @router.post("/chat")
 async def chat(body: ChatBody, request: Request):
+    if body.client_id is None:
+        return await _chat(body, request)
+    # shortcut: kept in memory, so a restart forgets them; store them if that ever matters.
+    sent = get_state(request).chat_sent.setdefault(request.state.member.person_id, {})
+    if (first := sent.get(body.client_id)) is not None:
+        return await asyncio.shield(first)
+    first = sent[body.client_id] = asyncio.get_running_loop().create_future()
+    while len(sent) > CHAT_SENT_KEPT:
+        sent.pop(next(iter(sent)))
+    try:
+        reply = await _chat(body, request)
+    except BaseException as exc:
+        sent.pop(body.client_id, None)  # nothing was answered, so a retry tries again
+        if isinstance(exc, Exception):
+            first.set_exception(exc)
+            first.exception()  # read it, so no warning when nobody else was waiting
+        else:
+            first.cancel()
+        raise
+    first.set_result(reply)
+    return reply
+
+
+async def _chat(body: ChatBody, request: Request):
     state = get_state(request)
     person = request.state.member.person_id
     state.limiter.hit("chat", person, limit=CHAT_CALLS_PER_MINUTE, window_s=CHAT_WINDOW_S)
     day = state.onboarding.household_day()
-    if body.find_fix:  # the sender tapped the offer: nothing to route or sort
+    if body.about is not None:
+        await _require_plan(state, body.about)
+    if body.find_fix or body.about:  # the sender tapped the offer: nothing to route or sort
         route = "change"
     else:
         route = chat_route(body.text, await plan_words(state.household, day))
@@ -1306,9 +1486,10 @@ async def chat(body: ChatBody, request: Request):
             )
 
     async def answer(llm):
-        return await answer_question(
+        call = answer_question(
             text, request.state.member, state.household, llm, state.embedder, day=day
         )
+        return await (call if llm is None else _in_time(state, call))
 
     reply = None
     try:
@@ -1325,14 +1506,19 @@ async def chat(body: ChatBody, request: Request):
                     llm = get_llm(chat_settings, _call_log(state))
                 except (MissingApiKey, ValueError) as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from None
-                kind = await sort_message(text, llm)
+                kind = await _in_time(state, sort_message(text, llm))
             if kind == "change":
                 try:
-                    result = await start_run(RunBody(text=text), request)
+                    result = await start_run(RunBody(text=text, about=body.about), request)
                 except HTTPException as exc:
                     if exc.status_code != 422 or not (has_words(text) or has_clock_time(text)):
                         raise
-                    return {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
+                    answered = {"kind": "answer", "text": exc.detail, "cypher": None, "rows": []}
+                    if exc.detail.startswith("Which plan changed"):
+                        answered["choices"] = await plan_choices(
+                            state.household, person, day=day, text=text
+                        )
+                    return answered
                 return {"kind": "change", **result}
             if kind == "question":
                 reply = await answer(llm)
@@ -1352,7 +1538,8 @@ async def chat(body: ChatBody, request: Request):
     except Exception:
         log.exception("message notification failed")
     posted = {"kind": "message", "message": message}
-    return {**posted, "offer": True} if route == "offer" else posted
+    # Called by name and not understood is offered too: never silence after @wegotchu.
+    return {**posted, "offer": True} if route in ("offer", "called") else posted
 
 
 @router.get("/thread")
@@ -1368,6 +1555,7 @@ async def family_thread(request: Request, before: datetime | None = None, limit:
         before=before,
         limit=limit,
         now=state.onboarding.household_now(),
+        practice=state.settings.needs_provider_key,
     )
 
 
@@ -1396,13 +1584,13 @@ async def overrule(run_id: str, body: OverruleBody, request: Request):
             state.household, run_id, body.message_id, request.state.member.person_id
         )
         if _running(state):
-            raise OverruleError(409, "a run is already in progress")
+            raise OverruleError(409, BUSY_FIX)
         applied = await state.household.read(
             "MATCH (:Run {id: $id})-[:PROPOSED]->(p:Plan {applied: true}) RETURN p.id AS id LIMIT 1",
             {"id": run_id},
         )
         if applied or _running(state):
-            raise OverruleError(409, "run is in progress or already applied")
+            raise OverruleError(409, PLAN_ERRORS[AlreadyApplied][1] if applied else BUSY_FIX)
         run_settings, ai = choose_ai(state)
 
         def llm_factory(log_):

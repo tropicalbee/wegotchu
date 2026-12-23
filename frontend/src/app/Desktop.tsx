@@ -58,7 +58,7 @@ export function Desktop({ client = api }: { client?: Api }) {
       aside={<GraphPane graph={pane.graph} detail={pane.detail} />}
     >
       {thread.state.offline && (
-        <p role="status" className="border-b border-line px-8 py-2 text-caption text-ink-3">You’re offline. Your messages will wait.</p>
+        <p role="status" className="border-b border-line px-8 py-2 text-caption text-ink-3">You’re offline. Your message stays here until you’re back.</p>
       )}
       <ThreadLog thread={thread} wide />
       <div className="mx-auto w-full max-w-[42rem] px-5 pb-3">

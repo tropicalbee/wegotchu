@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { SignedOut } from "./app/Access";
 import { SetupCode } from "./app/SetupCode";
-import api from "./app/api";
+import api, { setUnauthorizedHandler } from "./app/api";
 import { navigate } from "./app/navigation";
 import { chooseNext } from "./app/onboarding";
 import { AddPlans } from "./app/AddPlans";
@@ -37,7 +37,10 @@ export default function App() {
   const [path, setPath] = useState(window.location.pathname + window.location.hash);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
+  // A layout effect: a child's own effect may navigate before a passive effect here would be listening.
+  useLayoutEffect(() => {
+    // An invite link open on screen keeps its code and joins with it.
+    setUnauthorizedHandler(() => { if (!window.location.pathname.startsWith("/app/join")) navigate("/app/signed-out"); });
     const changed = () => setPath(window.location.pathname + window.location.hash);
     window.addEventListener("popstate", changed);
     return () => window.removeEventListener("popstate", changed);

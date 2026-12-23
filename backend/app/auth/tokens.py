@@ -42,6 +42,10 @@ class Unauthenticated(AuthError):
     pass
 
 
+DEAD_LINK = "This link doesn’t work any more. Ask for a new one."
+END_INVITES = "MATCH (i:Invite {person_id: $person}) WHERE i.used_at IS NULL SET i.used_at = $now"
+
+
 class InvalidInvite(AuthError):
     pass
 
@@ -141,20 +145,25 @@ class AuthStore:
             raise ValueError("ttl must be positive")
         code = "wgi_" + secrets.token_urlsafe(24)
         expires_at = self.now() + ttl
-        await self.auth.write(
-            "CREATE (i:Invite {id: $id, person_id: $person_id, code_hash: $code_hash, expires_at: $expires_at, used_at: NULL})",
-            {
-                "id": secrets.token_hex(16),
-                "person_id": person_id,
-                "code_hash": _digest(code),
-                "expires_at": expires_at,
-            },
+        await self.auth.transaction(
+            [
+                (END_INVITES, {"person": person_id, "now": self.now()}),
+                (
+                    "CREATE (i:Invite {id: $id, person_id: $person_id, code_hash: $code_hash, expires_at: $expires_at, used_at: NULL})",
+                    {
+                        "id": secrets.token_hex(16),
+                        "person_id": person_id,
+                        "code_hash": _digest(code),
+                        "expires_at": expires_at,
+                    },
+                ),
+            ]
         )
         return code, expires_at
 
     async def join(self, code: str) -> tuple[Member, str]:
         if not isinstance(code, str) or not code.startswith("wgi_"):
-            raise InvalidInvite("invalid invite")
+            raise InvalidInvite(DEAD_LINK)
         code_hash = _digest(code)
         now = self.now()
         token = "wgt_" + secrets.token_urlsafe(32)
@@ -182,19 +191,19 @@ class AuthStore:
                 guards={0: 1},
             )
         except GuardFailed as exc:
-            raise InvalidInvite("invalid invite") from exc
+            raise InvalidInvite(DEAD_LINK) from exc
         rows = await self.auth.read(
             "MATCH (t:Token {id: $id}) RETURN t.person_id AS person_id",
             {"id": token_id},
         )
         if not rows:
-            raise InvalidInvite("invalid invite")
+            raise InvalidInvite(DEAD_LINK)
         people = await self.household.read(
             "MATCH (p:Person {id: $person_id}) RETURN p.admin AS admin, p.has_agent AS has_agent, p.guest AS guest",
             {"person_id": rows[0]["person_id"]},
         )
         if not people or not people[0].get("has_agent", False):
-            raise InvalidInvite("invalid invite")
+            raise InvalidInvite(DEAD_LINK)
         return Member(
             rows[0]["person_id"], bool(people[0].get("admin", False)), bool(people[0]["guest"])
         ), token
@@ -664,6 +673,7 @@ class AuthStore:
                     "MATCH (t:Token {person_id: $person}) WHERE t.revoked_at IS NULL SET t.revoked_at = $now",
                     {"person": person_id, "now": now},
                 ),
+                (END_INVITES, {"person": person_id, "now": now}),
                 (
                     "MATCH (f:Feed {person_id: $person}) WHERE f.revoked_at IS NULL SET f.revoked_at = $now",
                     {"person": person_id, "now": now},

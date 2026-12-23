@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { LogoMark } from "../landing/Logo";
 import api, { type Api } from "./api";
+import { SignOutAsk } from "./Access";
 import { go, navigate } from "./navigation";
 import { SettingsSkeleton } from "./OnboardingState";
 import { prefetch } from "./screenCache";
@@ -104,6 +105,7 @@ export function Settings({ client = api }: { client?: Api }) {
           </Button>
         )}
       </main>
+      {view.asking && <SignOutAsk onClose={view.stay} confirm={view.leave} />}
     </div>
   );
 }

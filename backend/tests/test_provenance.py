@@ -426,9 +426,15 @@ def test_an_expired_plan_cannot_be_decided_or_applied_and_leaves_the_inbox(tmp_p
                 response = await client.post(
                     f"/plans/{plan_id}/approve", json={"person_id": person, "decision": decision}
                 )
-                assert response.status_code == 409 and "plan closed" in response.json()["detail"]
+                assert (
+                    response.status_code == 409
+                    and response.json()["detail"] == "It’s too late to answer this one."
+                )
             response = await client.post(f"/plans/{plan_id}/apply")
-            assert response.status_code == 409 and "plan closed" in response.json()["detail"]
+            assert (
+                response.status_code == 409
+                and response.json()["detail"] == "It’s too late to answer this one."
+            )
             assert await plan_state(household, plan_id) == before
             items = (await client.get("/me/inbox")).json()["items"]
             assert plan_id not in [i.get("plan_id") for i in items]
@@ -484,13 +490,21 @@ def test_cancel_stops_a_plan_and_keeps_its_record(tmp_path):
                 response = await client.post(
                     f"/plans/{plan_id}/approve", json={"person_id": people[0], "decision": decision}
                 )
-                assert response.status_code == 409 and "plan cancelled" in response.json()["detail"]
+                assert (
+                    response.status_code == 409
+                    and response.json()["detail"] == "This plan was cancelled."
+                )
             response = await client.post(f"/plans/{plan_id}/apply")
-            assert response.status_code == 409 and "plan cancelled" in response.json()["detail"]
+            assert (
+                response.status_code == 409
+                and response.json()["detail"] == "This plan was cancelled."
+            )
             assert (await plan_state(household, plan_id))[0]["approvals"] == 1
-            assert plan_id not in [
-                i.get("plan_id") for i in (await client.get("/me/inbox")).json()["items"]
-            ]
+            assert [
+                i["kind"]
+                for i in (await client.get("/me/inbox")).json()["items"]
+                if i.get("plan_id") == plan_id
+            ] == ["plan_cancelled"]
             card = (await client.get(f"/plans/{plan_id}/card")).json()
             assert card["cancelled"] is True and card["can_approve"] is False
             assert card["ready_to_apply"] is False and card["summary"]

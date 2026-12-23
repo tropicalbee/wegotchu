@@ -166,3 +166,21 @@ describe("dayLabel", () => {
     expect(dayLabel("2026-12-15", NOW)).toBe("");
   });
 });
+
+describe("a cancelled plan in the inbox", () => {
+  const cancelled = (person_id: string | null, plan_id = "p4") => ({ ...common, plan_id, kind: "plan_cancelled", person_id, event: "Arun’s pickup", cancelled_at: "2026-12-15T09:00:00-08:00" }) as unknown as InboxItem;
+
+  it("says who cancelled it, needs no card, and never reads as a decline", () => {
+    const { earlier, count } = buildForYou(input([cancelled("kofi", "a"), cancelled("priya", "b"), cancelled(null, "c")], { cards: {} }));
+    expect(earlier.map((note) => note.title)).toEqual(["Kofi cancelled this plan", "You cancelled this plan", "This plan was cancelled"]);
+    expect(earlier[0].body).toBe("Arun’s pickup still needs someone.");
+    expect(buildForYou(input([{ ...cancelled("kofi"), event: null } as InboxItem], { cards: {} })).earlier[0].body).toBe("");
+    expect(earlier[0].when).toEqual({ by: false, text: "Today" });
+    expect(count).toBe(0);
+  });
+
+  it("skips a kind the app does not know", () => {
+    const unknown = { ...common, plan_id: "p3", kind: "plan_archived", person_id: "mira" } as unknown as InboxItem;
+    expect(buildForYou(input([unknown])).earlier).toEqual([]);
+  });
+});

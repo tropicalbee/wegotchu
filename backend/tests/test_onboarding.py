@@ -496,6 +496,8 @@ def test_checklist_join_import_builder_and_place_travel(tmp_path):
             assert await person() == {
                 "person_id": "blake",
                 "name": "Blake",
+                "role": "parent",
+                "can_drive": True,
                 "has_agent": True,
                 "is_dependent": False,
                 "joined": False,

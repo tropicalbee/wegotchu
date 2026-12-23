@@ -69,6 +69,9 @@ export function Calendar({ client = api }: { client?: Api }) {
   const [url, setUrl] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const origin = returnTo();
+  const found = state.summary;
+  const unknown = found?.unknown_locations.length ?? 0;
+  const result = found && <p role="status" className="mt-1.5 text-caption text-ink-3">{found.imported + found.updated + found.removed === 0 ? "Nothing new. These plans are already here." : <>Added {found.imported + found.updated} {found.imported + found.updated === 1 ? "plan" : "plans"}{unknown ? `. ${unknown} ${unknown === 1 ? "place" : "places"} we don’t know yet` : ""}</>}</p>;
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper sm:border-x sm:border-line">
       <header className="flex h-14 shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)]">
@@ -106,8 +109,8 @@ export function Calendar({ client = api }: { client?: Api }) {
           />
         </div>
         <FieldError message={state.errors.link} />
-        {state.summary && <p className="mt-1.5 text-caption text-ink-3">Added {state.summary.imported + state.summary.updated} plans{state.summary.unknown_locations.length ? `. ${state.summary.unknown_locations.length} places we don't know yet` : ""}</p>}
-        <p className="mt-1.5 text-caption text-ink-3">We check it every hour, so changes show up on their own.</p>
+        {state.source !== "file" && result}
+        {(state.source === "link" || !!url.trim()) && <p className="mt-1.5 text-caption text-ink-3">We check it every hour, so changes show up on their own.</p>}
 
         <p className="mt-6 text-caption text-ink-2">Where do I find it?</p>
         <div className="mt-2">
@@ -120,6 +123,7 @@ export function Calendar({ client = api }: { client?: Api }) {
           <Other icon={CalendarArrowUp} label="Choose a calendar file" hint="An .ics file from a computer, up to 1 MB" onClick={() => file.current?.click()} />
           <input ref={file} type="file" accept=".ics,text/calendar" aria-label="Calendar file" className="hidden" disabled={state.pending.file} onChange={(event) => { const selected = event.target.files?.[0]; if (selected) void state.upload(selected); event.target.value = ""; }} />
           <FieldError message={state.errors.file} />
+          {state.source === "file" && result}
         </div>
       </main>
 

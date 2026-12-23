@@ -544,7 +544,19 @@ def test_a_decline_during_another_run_waits_and_starts_one_retry_afterwards(tmp_
     asyncio.run(scenario())
 
 
-def test_a_decline_in_one_run_leaves_the_plans_of_another_run_alone(tmp_path):
+@pytest.fixture
+def earlier_plans_stay_open(monkeypatch):
+    """A newer run closes the earlier open plan; this test needs both to stay open."""
+
+    async def keep(*_args):
+        return None
+
+    monkeypatch.setattr(routes, "supersede_earlier", keep)
+
+
+def test_a_decline_in_one_run_leaves_the_plans_of_another_run_alone(
+    tmp_path, earlier_plans_stay_open
+):
     async def scenario():
         async with running(tmp_path) as (app, client):
             household = app.state.wegotchu.household

@@ -4,7 +4,8 @@ type Common = { run_id: string; plan_id: string; reporter_id: string | null; rep
 export type InboxItem =
   | (Common & { kind: "approval_requested"; created_at: string; closes_at?: string | null; closes_text?: string | null })
   | (Common & { kind: "plan_applied"; applied_at: string; taker_id: string | null; taker_name: string | null })
-  | (Common & { kind: "plan_declined"; person_id: string; declined_at: string | null });
+  | (Common & { kind: "plan_declined"; person_id: string; declined_at: string | null })
+  | (Common & { kind: "plan_cancelled"; person_id: string | null; event: string | null; cancelled_at: string | null });
 export type Inbox = { items: InboxItem[]; running_run_id: string | null };
 export type ForYouNote = {
   key: string;
@@ -92,7 +93,7 @@ function declinedNote(item: Extract<InboxItem, { kind: "plan_declined" }>, card:
   const you = item.person_id === input.viewerId;
   const name = input.people.find((person) => person.person_id === item.person_id)?.name ?? null;
   const reason = card.approvals.find((approval) => approval.person_id === item.person_id)?.reason?.trim();
-  const tail = card.gave_up ? "Nothing else fits yet. Talk it through together in the thread." : card.next_plan_id ? "There’s another way." : card.retrying ? "We’re finding another way." : "";
+  const tail = card.outdated ? "The calendars changed, so this plan no longer fits." : card.gave_up ? "Nothing else fits yet. Talk it through together in the thread." : card.next_plan_id ? "There’s another way." : card.retrying ? "We’re finding another way." : "";
   const label = item.declined_at ? dayLabel(item.declined_at, input.now) : "";
   return {
     key: `${item.kind}:${item.plan_id}`,
@@ -100,6 +101,21 @@ function declinedNote(item: Extract<InboxItem, { kind: "plan_declined" }>, card:
     who: name,
     title: you ? "You can’t this time" : name ? `${firstName(name)} can’t this time` : item.title,
     body: [reason && `“${reason}”`, tail].filter(Boolean).join(" ") || sentence(item.summary),
+    when: label ? { by: false, text: label } : null,
+    covered: false,
+    thanks: null,
+  };
+}
+
+function cancelledNote(item: Extract<InboxItem, { kind: "plan_cancelled" }>, input: ForYouInput): ForYouNote {
+  const name = input.people.find((person) => person.person_id === item.person_id)?.name ?? null;
+  const label = item.cancelled_at ? dayLabel(item.cancelled_at, input.now) : "";
+  return {
+    key: `${item.kind}:${item.plan_id}`,
+    plan_id: item.plan_id,
+    who: name,
+    title: item.person_id === input.viewerId ? "You cancelled this plan" : name ? `${firstName(name)} cancelled this plan` : "This plan was cancelled",
+    body: item.event ? `${item.event} still needs someone.` : "",
     when: label ? { by: false, text: label } : null,
     covered: false,
     thanks: null,
@@ -119,11 +135,13 @@ export function buildForYou(input: ForYouInput): ForYou {
       needs.push({ note: needsNote(item, input.viewerId), closes: Number.isNaN(closes) ? Number.POSITIVE_INFINITY : closes, index });
     } else if (item.kind === "plan_applied") {
       earlier.push(appliedNote(item, input.viewerId, input.now));
-    } else {
+    } else if (item.kind === "plan_cancelled") {
+      earlier.push(cancelledNote(item, input));
+    } else if (item.kind === "plan_declined") {
       const card = input.cards[item.plan_id];
       if (!card) return;
       earlier.push(declinedNote(item, card, input));
-    }
+    } else return;
     seen.add(key);
   });
   needs.sort((a, b) => a.closes - b.closes || a.index - b.index);

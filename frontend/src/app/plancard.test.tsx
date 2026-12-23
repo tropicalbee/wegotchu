@@ -267,7 +267,7 @@ describe("plan card sheets", () => {
     expect(within(dialog()).getByText("Decline this plan?", { selector: "h2:not(.sr-only)" })).toBeTruthy();
     const box = within(dialog()).getByLabelText("Reason, if you want to give one") as HTMLTextAreaElement;
     expect(box.maxLength).toBe(200);
-    expect(within(dialog()).getByText("Your family sees it. wegotchu then looks for another fix.")).toBeTruthy();
+    expect(within(dialog()).getByText("Everyone in the family can read this. wegotchu then looks for another fix.")).toBeTruthy();
     fireEvent.change(box, { target: { value: "  I have a work call " } });
     fireEvent.click(button("Decline", dialog()));
     expect(decline).toHaveBeenCalledWith("plan", { reason: "I have a work call" });

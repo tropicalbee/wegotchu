@@ -754,6 +754,11 @@ def test_inbox_stops_at_twenty_when_the_twentieth_item_is_a_decline(tmp_path):
                 "CREATE (q)-[:APPROVED_BY]->(:Approval {person_id: 'william', "
                 "decision: 'decline', ts: datetime()})"
             )
+            # the copied change was made for the calendar as it is now, so the plan still fits
+            await household.write(
+                "MATCH (:Plan {id: 'cap-120'})-[:HAS_CHANGE]->(c:Change) "
+                "MATCH (live:Commitment {id: c.commitment_id}) SET c.version = live.version"
+            )
             response = await client.get("/me/inbox")
             assert response.status_code == 200
             items = response.json()["items"]

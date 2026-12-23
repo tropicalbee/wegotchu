@@ -11,7 +11,7 @@ import { LaptopShell } from "./LaptopShell";
 import { go } from "./navigation";
 import { PlanCard } from "./PlanCard";
 import { breakLines, careOf, chosenPlan, clock, commitments, nameOf, people, type GraphData, type RunDetail } from "./runModel";
-import type { Card, RunItem, ThreadItem } from "./threadModel";
+import { nothingToAsk, type Card, type RunItem, type ThreadItem } from "./threadModel";
 import { peek, register, store } from "./screenCache";
 import { useThread } from "./useThread";
 import { message } from "./useOnboarding";
@@ -35,7 +35,9 @@ const when = (iso: string) => {
 
 export function describeFix(run: RunItem, detail: RunDetail | null, card: Card | null, graph: GraphData | null): Fix {
   const chosen = chosenPlan(detail);
-  const status: Fix["status"] = chosen?.applied || card?.applied ? "fixed" : chosen ? "waiting" : "open";
+  // A plan nobody can answer any more is not waiting on anyone.
+  const over = Boolean(card && (card.outdated || card.cancelled || card.closed || card.expired || card.superseded || card.state === "rejected"));
+  const status: Fix["status"] = chosen?.applied || card?.applied ? "fixed" : chosen && !over ? "waiting" : "open";
   let repair: Fix["repair"] = null;
   const handed = chosen?.changes.find((change) => change.kind === "reassign" && change.to_person_id);
   if (graph && handed?.to_person_id) {
@@ -55,7 +57,7 @@ export function describeFix(run: RunItem, detail: RunDetail | null, card: Card |
   return {
     id: run.run_id, said: run.text, by, byId: run.reporter_id ?? disrupted ?? null, ts: run.ts, when: when(run.ts),
     title: card?.title ?? run.summary ?? (run.status === "running" ? "Looking for a fix" : "No fix found yet"),
-    outcome: card?.summary ?? (run.status === "running" ? "The agents are still talking." : "Ask someone directly, or change the plan by hand."),
+    outcome: card?.outdated ? "The calendars changed, so this plan no longer fits." : card?.summary ?? (run.status === "running" ? "The agents are still talking." : nothingToAsk(run) ? "" : "Ask someone directly, or change the plan by hand."),
     status, repair,
     waiting: status === "waiting" ? (card?.approvals ?? []).filter((a) => !a.decision).map((a) => a.name) : [],
   };
@@ -174,16 +176,19 @@ function Who({ fix }: { fix: Fix }) {
 
 /** /app/fixes: every fix, the open ones first as full cards, then the fixed ones as rows. */
 export function Fixes({ client = api }: { client?: Api }) {
-  const { fixes, error, loading } = useFixes(client);
-  const open = fixes.filter((f) => f.status !== "fixed");
+  const { thread, fixes, error, loading } = useFixes(client);
+  // A change that broke nothing is no trouble to list.
+  const harmless = new Set(thread.state.items.flatMap((item) => item.kind === "run" && item.clear ? [item.run_id] : []));
+  const open = fixes.filter((f) => f.status !== "fixed" && !harmless.has(f.id));
   const done = fixes.filter((f) => f.status === "fixed");
+  const waiting = open.filter((f) => f.status === "waiting").length;
   const oldest = done.length ? done[done.length - 1].when : "";
   return (
     <LaptopShell active="Fixes" client={client} mainClassName="overflow-y-auto [scrollbar-width:none]">
       <div className="mx-auto w-full max-w-[44rem] px-8 pt-8 pb-12">
         <h1 className="text-heading font-semibold tracking-[-0.02em] text-ink">Fixes</h1>
         <div className="mt-1 text-body text-ink-3">
-          {loading ? <Skeleton className="h-5 w-64" /> : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [open.length && `${open.length} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ")}
+          {loading ? <Skeleton className="h-5 w-64" /> : fixes.length === 0 ? "Nothing has broken yet. When a plan changes, say so in the family thread." : [waiting && `${waiting} waiting on an answer`, done.length && `${done.length} fixed${oldest ? ` since ${oldest}` : ""}`].filter(Boolean).join(", ") || "Nothing is waiting on an answer."}
         </div>
         {loading && (
           <div role="status" aria-busy="true" aria-label="Loading the family's fixes" className="mt-6 flex flex-col gap-3">
@@ -366,7 +371,7 @@ export function FixDetail({ client = api, runId }: { client?: Api; runId: string
                 <PlanCard card={card} viewerId={thread.member?.person_id ?? ""} wide pending={thread.pending[card.plan_id]} downloading={thread.pending.download} failed={thread.failed[card.plan_id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} />
               </div>
             ) : (
-              chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-body text-ink-3">No plan worked for everyone. Ask someone directly, or change the plan by hand.</p>
+              chosen ? <Skeleton role="status" aria-busy="true" aria-label="Loading the plan" className="mt-2 h-40 rounded-xl" /> : <p className="mt-2 text-body text-ink-3">{thread.state.items.some((item) => item.kind === "run" && item.run_id === runId && nothingToAsk(item)) ? fix?.title : "No plan worked for everyone. Ask someone directly, or change the plan by hand."}</p>
             )}
 
             {others.length > 0 && (

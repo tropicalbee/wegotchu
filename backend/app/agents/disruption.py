@@ -43,6 +43,10 @@ RETURN c.id AS id, c.title AS title, c.owner_id AS owner_id,
        c.start AS start, c.end AS end, p.name AS person, l.name AS location,
        c.visibility AS visibility, c.title_sealed AS title_sealed
 """
+PLAN_PEOPLE = """
+MATCH (c:Commitment)-[:FOR]->(p:Person) RETURN c.id AS id, p.id AS person
+UNION MATCH (p:Person)-[:ATTENDS]->(c:Commitment) RETURN c.id AS id, p.id AS person
+"""
 LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)\S*", re.IGNORECASE)
 STOPWORDS = frozenset(
     [
@@ -146,13 +150,14 @@ async def check_hash_match(household, embedder, text, *, day, reporter=None):
     rows = await household.read(DAY_TITLES, {"owner": owner})
     candidates = [r for r in rows if _datetime(r["start"]).date() == day]
     if candidates and not any(terms & _terms(r["title"]) for r in candidates):
-        raise NoMatch(await which_plan_question(household, owner, day=day))
+        asker = reporter or reported_by.get() or owner
+        raise NoMatch(await which_plan_question(household, asker, day=day, text=text))
 
 
-async def which_plan_question(household, owner: str, *, day: date) -> str:
-    """List only this person's visible plans for the requested day."""
-    rows = await household.read(DAY_TITLES, {"owner": owner})
-    visible = sorted(
+async def visible_plans(household, day: date) -> list[dict]:
+    """The household day's plans that may be named: busy-only and sealed titles stay out."""
+    rows = await household.read(DAY_TITLES, {"owner": None})
+    return sorted(
         (
             r
             for r in rows
@@ -162,7 +167,37 @@ async def which_plan_question(household, owner: str, *, day: date) -> str:
         ),
         key=lambda r: (_datetime(r["start"]), r["id"]),
     )
-    titles = [r["title"] for r in visible[:5]]
+
+
+async def plan_choices(household, asker: str, *, day: date, text: str = "") -> list[dict]:
+    """At most five plans a message may be about, as ``{"id", "title"}``.
+
+    First those sharing a title word with it, then the asker's own, then plans for or
+    attended by a person it names.
+    """
+    joined = re.sub(
+        r"\bpick(?:s|ed|ing)?[\s-]+up\b", "pickup", clean_text(text), flags=re.IGNORECASE
+    )
+    words = _terms(joined)
+    people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    named = {p["id"] for p in people if _terms(p["name"]) & words}
+    linked = {r["id"] for r in await household.read(PLAN_PEOPLE) if r["person"] in named}
+
+    def rank(row):
+        if words & _terms(row["title"]):
+            return 0
+        if row["owner_id"] == asker:
+            return 1
+        return 2 if row["id"] in linked or row["owner_id"] in named else None
+
+    ranked = [(rank(r), r) for r in await visible_plans(household, day)]
+    ranked = sorted((pair for pair in ranked if pair[0] is not None), key=lambda pair: pair[0])
+    return [{"id": r["id"], "title": r["title"]} for _, r in ranked[:5]]
+
+
+async def which_plan_question(household, asker: str, *, day: date, text: str = "") -> str:
+    """The question that names the plans ``plan_choices`` offers."""
+    titles = [c["title"] for c in await plan_choices(household, asker, day=day, text=text)]
     return "Which plan changed: " + ", ".join(titles) + "?" if titles else "Which plan changed?"
 
 
@@ -174,6 +209,7 @@ async def match_disruption(
     *,
     day: date,
     reporter: str | None = None,
+    about: str | None = None,
 ) -> DisruptionMatch:
     """Find the commitment a message is about. A message that names nobody is about its reporter.
 
@@ -181,6 +217,20 @@ async def match_disruption(
     "my meeting runs late" in the family thread searches the reporter's own commitments.
     """
     text = clean_text(text)
+    if about is None:
+        hit = await _best_match(household, embedder, text, day=day, reporter=reporter)
+    else:  # the sender picked the plan; only the change is read from the text
+        rows = await household.read(DAY_TITLES, {"owner": None})
+        hit = next(
+            (r for r in rows if r["id"] == about and _datetime(r["start"]).date() == day), None
+        )
+        if hit is None:
+            raise NoMatch(f"no matching commitment on {day.isoformat()}")
+        hit = {**hit, "score": 1.0}
+    return await _read_change(llm, text, hit)
+
+
+async def _best_match(household, embedder, text, *, day, reporter) -> dict:
     terms = _terms(text)
     if not terms:
         raise NoMatch("describe the change in words, for example: Sarah's meeting runs till 18:30")
@@ -225,7 +275,10 @@ async def match_disruption(
     ranked = sorted((cid for cid in candidates if fused(cid) > 0), key=fused, reverse=True)
     if not ranked:
         raise NoMatch(f"no matching commitment on {day.isoformat()}")
-    hit = candidates[ranked[0]]
+    return candidates[ranked[0]]
+
+
+async def _read_change(llm, text: str, hit: dict) -> DisruptionMatch:
     start, end = _datetime(hit["start"]), _datetime(hit["end"])
     user = (
         f"Disruption: {text}\nCommitment: {hit['title']}\nPerson: {hit['person']}\n"

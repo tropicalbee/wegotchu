@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { nothingToAsk, type LocalItem } from "./threadModel";
 import { ChevronDown, Settings } from "lucide-react";
 import api, { type Api } from "./api";
 import { Composer, chipsFor } from "./Composer";
@@ -29,6 +30,13 @@ function Offer({ find, no }: { find: () => unknown; no: () => void }) {
 }
 
 type ThreadApi = ReturnType<typeof useThread>;
+
+function Choices({ item, choose }: { item: LocalItem; choose: ThreadApi["choose"] }) {
+  if (!item.choices?.length) return null;
+  return <div role="group" aria-label="Which plan?" className="flex flex-wrap gap-2 py-1">
+    {item.choices.map((choice) => <button key={choice.id} type="button" onClick={() => { document.getElementById("say")?.focus(); void choose(item, choice.id); }} className="h-control-sm rounded-full border border-line-strong px-3.5 text-caption text-ink-2 hover:bg-raised hover:text-ink">{choice.title}</button>)}
+  </div>;
+}
 
 /** The conversation itself. The phone keeps it pinned to the newest message; the laptop opens at the top. */
 export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: boolean }) {
@@ -101,16 +109,19 @@ export function ThreadLog({ thread, wide = false }: { thread: ThreadApi; wide?: 
   return <Wide.Provider value={wide}>
     <Log ref={scroller} onScroll={onScroll} onClickCapture={onOpen} onWheelCapture={release} onTouchStartCapture={release} onPointerDownCapture={release} onKeyDownCapture={release} role="log" aria-live="polite" aria-label="Family thread" className={wide ? "min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,#000_calc(100%-2.5rem),transparent)]" : "min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
       <ol className={wide ? "mx-auto flex w-full max-w-[42rem] flex-col gap-6 px-8 pt-8 pb-10" : "flex min-h-full flex-col justify-end gap-6 pt-6 pb-8"}>
-        {state.status === "loading" ? <Skeleton /> : state.status === "error" ? <ErrorState message={thread.error} retry={thread.retry} /> : timeline.length === 0 ? <EmptyThread /> : null}
+        {state.status === "loading" ? <Skeleton /> : state.status === "error" ? <ErrorState message={thread.error} retry={thread.retry} /> : timeline.length === 0 && !thread.waiting ? <EmptyThread /> : null}
         {state.nextBefore && <li className="text-center"><button type="button" disabled={thread.pending.older} onClick={() => void thread.loadOlder()} className="h-9 text-caption text-ink-3">{thread.pending.older ? "Loading..." : "Earlier messages"}</button></li>}
         {timeline.map((entry) => {
-          if (entry.kind === "local" && entry.item.kind !== "question") return <Bubbles key={entry.item.id} from="wegotchu" face={<AppFace />}><Answer text={entry.item.text} cypher={entry.item.cypher} /></Bubbles>;
-          if (entry.kind === "local") return <Bubbles key={entry.item.id} mine><Bubble mine>{entry.item.text}</Bubble>{state.local.filter((reply) => reply.replyTo === entry.item.id).map((reply) => <Answer key={reply.id} text={reply.text} cypher={reply.cypher} />)}</Bubbles>;
+          if (entry.kind === "local" && entry.item.kind !== "question") return <Bubbles key={entry.item.id} from="wegotchu" face={<AppFace />}><Answer text={entry.item.text} cypher={entry.item.cypher} /><Choices item={entry.item} choose={thread.choose} /></Bubbles>;
+          if (entry.kind === "local") return <Bubbles key={entry.item.id} mine><Bubble mine>{entry.item.text}</Bubble>{state.local.filter((reply) => reply.replyTo === entry.item.id).map((reply) => <Fragment key={reply.id}><Answer text={reply.text} cypher={reply.cypher} /><Choices item={reply} choose={thread.choose} /></Fragment>)}</Bubbles>;
           const item = entry.item;
           if (item.kind === "message") return <Bubbles key={item.id} mine={item.person_id === member?.person_id} from={item.person_id === member?.person_id ? undefined : item.name} face={<Face name={item.name} className="size-7" />}><Bubble mine={item.person_id === member?.person_id}>{item.text}</Bubble>{thread.offer?.messageId === item.id && <Offer find={thread.findFix} no={thread.dismissOffer} />}</Bubbles>;
           return <RunBubbles key={item.run_id} item={item} thread={thread} wide={wide} />;
         })}
-        {thread.error && state.status !== "error" && <ErrorState message={thread.error} retry={thread.retry} />}
+        {/* Hidden from a screen reader: the live log reads the real message once it lands. */}
+        {thread.waiting?.text && <Bubbles mine><div aria-hidden className="opacity-50"><Bubble mine>{thread.waiting.text}</Bubble></div></Bubbles>}
+        {thread.waiting?.typing && <Bubbles from="wegotchu" face={<AppFace />}><TypingBubble client={thread.client} /></Bubbles>}
+        {thread.error && state.status !== "error" && <ErrorState message={thread.error} retry={thread.conflict ? undefined : thread.retry} />}
       </ol>
     </Log>
   </Wide.Provider>;
@@ -139,10 +150,10 @@ export function Thread({ client }: { client?: Api }) {
 
 function RunBubbles({ item, thread, wide }: { item: Extract<ThreadApi["state"]["items"][number], { kind: "run" }>; thread: ThreadApi; wide: boolean }) {
   const mine = item.reporter_id === thread.member?.person_id;
-  const reply = item.status === "running" ? <TypingBubble /> : <Bubble>{item.summary ?? "We couldn’t find a fix that works for everyone yet."}</Bubble>;
+  const reply = item.status === "running" ? <TypingBubble client={thread.client} runId={item.run_id} /> : <Bubble>{item.summary ?? "We couldn’t find a fix that works for everyone yet."}</Bubble>;
   const result = item.status !== "running" && <>
     {item.plan_ids.map((id) => thread.state.cards[id] ? <PlanCard key={id} card={thread.state.cards[id]} viewerId={thread.member?.person_id ?? ""} wide={wide} pending={thread.pending[id]} downloading={thread.pending.download} failed={thread.failed[id]} approve={thread.approve} decline={thread.decline} apply={thread.apply} cancel={thread.cancel} download={thread.download} goTo={scrollToPlan} /> : null)}
-    {item.plan_ids.length === 0 && <p className="mt-2 text-body text-ink-3">Ask someone directly, or change the plan by hand.</p>}
+    {item.plan_ids.length === 0 && !nothingToAsk(item) && <p className="mt-2 text-body text-ink-3">Ask someone directly, or change the plan by hand.</p>}
     <HowWeGotHere runId={item.run_id} wide={wide} steps={thread.state.steps[item.run_id] ?? []} hidden={thread.state.hidden} pending={thread.pending} thatsRight={thread.thatsRight} overrule={thread.overrule} />
   </>;
   // A retry is the same message tried again; hide the words only when the first try is on screen to say them.

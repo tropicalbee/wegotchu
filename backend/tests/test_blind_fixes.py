@@ -58,7 +58,10 @@ def test_rejected_and_invalid_plans_cannot_be_approved_or_applied(tmp_path):
             fairness = next(p for p in run["plans"] if p["rejected_for"] == "fairness")
             invalid = next(p for p in run["plans"] if p["valid"] is False)
             before = await edge_count(household)
-            for plan, reason in ((fairness, "rejected: fairness"), (invalid, "invalid")):
+            for plan, reason in (
+                (fairness, "This plan can’t be used."),
+                (invalid, "This plan can’t be used."),
+            ):
                 for person in plan["affected_people"]:
                     await use_member(app, client, person)
                     response = await client.post(
@@ -470,8 +473,12 @@ def test_upload_that_expands_too_far_is_rejected_off_the_loop(tmp_path, monkeypa
             household = app.state.wegotchu.household
             before = await household.read("MATCH (c:Commitment) RETURN count(c) AS n")
             for name, data, detail in (
-                ("burst.ics", BURST_ICS, "invalid calendar"),
-                ("many.ics", MANY_ICS, "more than"),
+                (
+                    "burst.ics",
+                    BURST_ICS,
+                    "That calendar has too many repeating events for us to read.",
+                ),
+                ("many.ics", MANY_ICS, "too many repeating events"),
             ):
                 response = await client.post(
                     "/household/import-ics",
@@ -558,10 +565,20 @@ def test_edit_during_the_run_makes_apply_abort(tmp_path, monkeypatch):
                 routes, "get_llm", lambda settings, log: EditingLLM(real(settings, log), household)
             )
             run_id, _events = await run_to_done(client)
-            plan = await approve_all(app, client, run_id)
+            plan = (await client.get(f"/runs/{run_id}")).json()["plans"][0]
+            person = plan["affected_people"][0]
+            await use_member(app, client, person)
+            approved = await client.post(
+                f"/plans/{plan['plan_id']}/approve",
+                json={"person_id": person, "decision": "approve"},
+            )
+            assert approved.status_code == 409
             applied = await client.post(f"/plans/{plan['plan_id']}/apply")
             assert applied.status_code == 409
-            assert applied.json()["detail"] == "household changed, re-run"
+            assert (
+                applied.json()["detail"]
+                == "Something in the calendars changed since this plan was made. Ask wegotchu again."
+            )
 
     asyncio.run(scenario())
 

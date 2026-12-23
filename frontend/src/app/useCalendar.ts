@@ -18,6 +18,8 @@ function takeAdded(): number {
 }
 export function useCalendar(client: Api = api) {
   const [summary, setSummary] = useState<ImportSummary | null>(() => { const added = takeAdded(); return added ? { imported: added, updated: 0, removed: 0, unknown_locations: [] } : null; });
+  // Which button the result or error belongs to; a new try drops the last one.
+  const [source, setSource] = useState<"link" | "file" | "added">("added");
   const load = useCallback(async () => {
     const [me, checklist, places, commitments, ledger] = await Promise.all([
       client.get<Me>("/me"), client.get<Checklist>("/household/checklist"), client.get<PlacesData>("/household/places"),
@@ -27,9 +29,11 @@ export function useCalendar(client: Api = api) {
   }, [client]);
   const state = useOnboarding(load);
   const connect = (url: string) => state.action("link", async () => {
+    setSummary(null); setSource("link"); state.setErrors((old) => ({ ...old, file: "" }));
     const result = await client.put<ImportSummary>("/me/calendar-link", { url }); setSummary(result); invalidate(client, "my-calendar"); await state.retry(); return true;
   });
   const upload = (file: File) => state.action("file", async () => {
+    setSummary(null); setSource("file"); state.setErrors((old) => ({ ...old, link: "" }));
     if (file.size > 1048576) throw new ApiError(413, "Calendar exceeds 1 MB");
     const result = await client.upload<ImportSummary>(state.data!.me.person_id, file); setSummary(result); invalidate(client, "my-calendar"); await state.retry(); return true;
   });
@@ -46,5 +50,5 @@ export function useCalendar(client: Api = api) {
     if (!hasCalendar) seen("calendar_skipped", true);
     navigate(hasCalendar ? "/app/understood" : "/app/notes");
   };
-  return { ...state, summary, connect, upload, add, skip: () => state.action("skip", skip) };
+  return { ...state, summary, source, connect, upload, add, skip: () => state.action("skip", skip) };
 }

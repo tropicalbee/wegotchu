@@ -229,6 +229,9 @@ describe("laptop settings", () => {
     const { api, signOut } = client({ applied: false });
     render(<SettingsDesktop client={api} />);
     fireEvent.click(await screen.findByRole("button", { name: /Sign out of this computer/ }));
+    // An admin is asked about the recovery code first.
+    expect(signOut).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(signOut).toHaveBeenCalled());
     await waitFor(() => expect(window.location.pathname).toBe("/app/signed-out"));
   });

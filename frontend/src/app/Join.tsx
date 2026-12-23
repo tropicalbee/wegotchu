@@ -20,7 +20,9 @@ export function Join({ client = api }: { client?: Api }) {
   const [error, setError] = useState("");
   const [guest, setGuest] = useState(false);
   const [name, setName] = useState("");
-  const [recover, setRecover] = useState(false);
+  const [recover, setRecover] = useState(() => new URLSearchParams(window.location.search).has("recover"));
+  // A link opened on a signed-in device waits here until someone chooses.
+  const [held, setHeld] = useState<{ code: string; name: string } | null>(null);
   const [recoveryCode, setRecoveryCode] = useState("");
   const [newCode, setNewCode] = useState("");
   const signIn = async () => {
@@ -58,14 +60,28 @@ export function Join({ client = api }: { client?: Api }) {
     started.current = true;
     const invite = new URLSearchParams(window.location.hash.slice(1)).get("code");
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    if (invite) { setCode(invite); void join(invite); }
+    if (!invite) return;
+    setCode(invite);
+    if (!client.token()) { void join(invite); return; }
+    void client.get<{ name: string }>("/me").then((me) => setHeld({ code: invite, name: me.name }), (reason) => {
+      if (reason instanceof ApiError && reason.status === 401) void join(invite);
+      else setHeld({ code: invite, name: "someone else" });
+    });
   }, []);
   const switchMode = (next: boolean) => { setGuest(next); setError(""); };
   const switchRecover = (next: boolean) => { switched.current = true; setRecover(next); setRecoveryCode(""); setError(""); };
   // Switching moves focus to the new field; the first paint does not.
-  const switched = useRef(false);
+  const switched = useRef(recover);
   useEffect(() => { if (switched.current) document.getElementById(recover ? "recovery-code" : "invite-code")?.focus(); }, [recover]);
   const back = () => (guest ? switchMode(false) : recover ? switchRecover(false) : navigate("/"));
+  if (held) return (
+    <div className="mx-auto flex h-dvh max-w-[30rem] flex-col justify-center gap-3 bg-paper px-5 sm:border-x sm:border-line">
+      <p className="text-center text-body text-ink-2">You’re signed in as {held.name} on this device.</p>
+      {error && <p role="alert" className="text-center text-caption text-ink-3">{error}</p>}
+      <Button disabled={pending} onClick={() => void join(held.code)} className="h-control w-full rounded-full text-body">{pending ? "Joining..." : "Join with this link"}</Button>
+      <Button variant="outline" disabled={pending} onClick={() => navigate("/app")} className="h-control w-full rounded-full text-body">Stay signed in as {held.name}</Button>
+    </div>
+  );
   if (newCode) return <RecoveryCode code={newCode} onSaved={() => navigate("/app")} />;
   return (
     <div className="mx-auto flex h-dvh max-w-[30rem] flex-col bg-paper px-5 sm:border-x sm:border-line">
@@ -107,7 +123,7 @@ export function Join({ client = api }: { client?: Api }) {
         {guest ? (
           <form onSubmit={(event) => { event.preventDefault(); void guestJoin(); }}>
             <label htmlFor="guest-name" className="text-caption text-ink-3">Your name</label>
-            <input id="guest-name" autoComplete="given-name" value={name} onChange={(event) => setName(event.target.value)} disabled={pending} className="mt-2 mb-3 h-control w-full rounded-full border border-line-strong bg-paper px-4 text-field text-ink" />
+            <input id="guest-name" autoComplete="given-name" maxLength={40} value={name} onChange={(event) => setName(event.target.value)} disabled={pending} className="mt-2 mb-3 h-control w-full rounded-full border border-line-strong bg-paper px-4 text-field text-ink" />
             {error && <p role="alert" className="mb-3 text-caption text-ink-3">{error}</p>}
             <Button disabled={pending || !name.trim()} type="submit" className="h-control w-full rounded-full text-body active:opacity-85">{pending ? "Joining..." : "Continue"}</Button>
           </form>

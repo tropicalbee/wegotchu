@@ -131,7 +131,9 @@ async def run_baseline(
     )
     person_order = {row["id"]: index for index, row in enumerate(ordered)}
     flat = flat_calendar_text(rows, person_order=person_order)
-    match = await match_disruption(ctx.household, ctx.embedder, ctx.llm, text, day=day)
+    match = await match_disruption(
+        ctx.household, ctx.embedder, ctx.llm, text, day=day, about=ctx.about
+    )
     change = match.change
     trigger = PlanChange(
         kind="drop" if change.kind == "cancel" else change.kind,

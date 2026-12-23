@@ -234,51 +234,86 @@ async def _reassign_title(household, plan_id: str, person_id: str) -> str | None
     return None
 
 
+async def _public_titles(household) -> set[str]:
+    """Titles that may be repeated now. A plan made private after a run keeps its old title in
+    that run's violations, so anything not listed here is called something private."""
+    titles = set()
+    for label in ("Commitment", "RemovedCommitment"):
+        rows = await household.read(
+            f"MATCH (c:{label}) WHERE coalesce(c.visibility, 'shared') <> 'busy_only' "
+            "RETURN c.title AS title"
+        )
+        titles.update(row["title"] for row in rows)
+    return titles - {"Busy"}
+
+
+def _reason(name: str, title: str | None, rule: str, message: str, public: set[str]) -> str:
+    """One stored violation in words; ``message`` is the validation rule's own sentence."""
+
+    def shown(value):
+        return value if value in public else "something private"
+
+    subject, _, rest = message.partition(": ")
+    if rule == "double_booking":
+        first, _, second = rest.partition(" conflicts with ")
+        other = second if first == title else first
+        return f"{subject} would be busy with {shown(other)} then"
+    if rule == "unattended_dependent":
+        return f"{message.partition(' is unattended')[0]} would be left alone"
+    if rule == "capability_missing":
+        who = message.partition(" cannot fulfil ")[0]
+        return f"{who} doesn't drive" if " driver for " in message else f"{who} can't do that one"
+    if rule == "fixed_moved":
+        fixed = message.removesuffix(" is fixed and cannot move").removesuffix(" cannot be dropped")
+        return f"{shown(fixed)} can't move"
+    return f"that would not work for {name}"
+
+
 async def why_not(household, run_id: str, person_id: str) -> WhyAnswer:
-    """Explain, from the stored graph, why plans involving a person lost."""
+    """Explain in plain words, from the stored graph, why plans involving a person lost."""
     people = await household.read(
         "MATCH (p:Person {id: $id}) RETURN p.name AS name", {"id": person_id}
     )
-    name = people[0]["name"] if people else person_id
+    name = people[0]["name"] if people else "them"
+    public = await _public_titles(household)
+    applied = await household.read(
+        "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan {applied: true}) RETURN p.id AS id",
+        {"run": run_id},
+    )
+    for plan in applied:
+        title = await _reassign_title(household, plan["id"], person_id)
+        if title:
+            shown = title if title in public else "something private"
+            return WhyAnswer(path_text=f"{name} did take {shown}.", rows=[{"plan_id": plan["id"]}])
     rejected = await household.read(
         WHY_REJECTED_QUERY,
         {"run": run_id, "person": person_id},
     )
     rows = []
-    sentences = []
+    reasons = []
     for plan in rejected:
         violations = await household.read(
             "MATCH (:Plan {id: $id})-[:VIOLATES]->(v:Violation) "
             "RETURN v.rule AS rule, v.message AS message ORDER BY v.rule, v.message",
             {"id": plan["plan_id"]},
         )
-        gap = await household.read(
-            "MATCH (:Plan)-[c:CHOSEN_OVER]->(:Plan {id: $id}) RETURN c.score_gap AS gap",
-            {"id": plan["plan_id"]},
-        )
-        label = json.loads(plan["breakdown"]).get("fairness_label")
         title = await _reassign_title(household, plan["plan_id"], person_id)
-        row = {
-            "plan_id": plan["plan_id"],
-            "reason": plan["reason"],
-            "score": plan["score"],
-            "fairness_label": label,
-            "violations": violations,
-            "score_gap": gap[0]["gap"] if gap else None,
-        }
-        rows.append(row)
-        subject = f"have {name} cover {title}" if title else f"involve {name}"
-        text = f"The plan to {subject} was rejected: {plan['reason']}"
-        if plan["reason"] == "fairness" and label:
-            text += f" ({label})"
-        for violation in violations:
-            text += f", {violation['rule']}: {violation['message']}"
-        text += "."
-        if row["score_gap"] is not None:
-            text += f" The chosen plan scored {row['score_gap']:.1f} lower (better)."
-        sentences.append(text)
-    if sentences:
-        return WhyAnswer(path_text=" ".join(sentences), rows=rows)
+        # Rule names only: a stored message may quote a title that is private by now.
+        rules = [{"rule": v["rule"]} for v in violations]
+        rows.append({"plan_id": plan["plan_id"], "reason": plan["reason"], "violations": rules})
+        if plan["reason"] == "fairness":
+            reasons.append(f"{name} has stepped in a lot lately, so we asked someone else")
+        elif plan["reason"] == "declined":
+            reasons.append(f"{name} said they can't this time")
+        else:
+            reasons.extend(
+                _reason(name, title, v["rule"], v["message"], public) for v in violations
+            )
+            if not violations:
+                reasons.append(f"that would not work for {name}")
+    if reasons:
+        text = " ".join(f"{r[0].upper()}{r[1:]}." for r in dict.fromkeys(reasons))
+        return WhyAnswer(path_text=text, rows=rows)
     involved = await household.read(
         "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan)-[:HAS_CHANGE]->(ch:Change) "
         "RETURN p.id AS plan_id, ch.to_value AS to_value, ch.from_value AS from_value",
@@ -293,9 +328,8 @@ async def why_not(household, run_id: str, person_id: str) -> WhyAnswer:
         }
     )
     if plans:
-        rows = [{"plan_id": pid} for pid in plans]
         return WhyAnswer(
-            path_text=f"No plan was rejected for {name}; {name} is part of the proposed plan(s).",
-            rows=rows,
+            path_text=f"{name} is part of the plan we suggested.",
+            rows=[{"plan_id": pid} for pid in plans],
         )
-    return WhyAnswer(path_text=f"No plan in this run involved {name}.", rows=[])
+    return WhyAnswer(path_text=f"We didn't ask {name} to do anything this time.", rows=[])

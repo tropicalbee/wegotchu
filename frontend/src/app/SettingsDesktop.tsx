@@ -3,6 +3,7 @@ import { ChevronRight, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import api, { type Api } from "./api";
+import { SignOutAsk } from "./Access";
 import { Face, LaptopShell, Section } from "./LaptopShell";
 import { SettingsSkeleton } from "./OnboardingState";
 import { prefetch } from "./screenCache";
@@ -114,6 +115,7 @@ export function SettingsDesktop({ client = api }: { client?: Api }) {
           </div>
         )}
       </div>
+      {view.asking && <SignOutAsk onClose={view.stay} confirm={view.leave} />}
     </LaptopShell>
   );
 }

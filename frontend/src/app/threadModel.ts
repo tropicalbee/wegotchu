@@ -4,8 +4,10 @@ export type MessageItem = {
 export type RunItem = {
   kind: "run"; run_id: string; reporter_id: string | null; reporter_name: string | null;
   text: string; ts: string; status: "running" | "done" | "error";
-  summary: string | null; plan_ids: string[]; retry?: boolean;
+  summary: string | null; plan_ids: string[]; retry?: boolean; practice?: boolean; clear?: boolean;
 };
+/** Runs with no plan where there is nothing to ask anyone: the summary already says why. */
+export const nothingToAsk = (run: RunItem) => Boolean(run.practice || run.clear);
 export type ThreadItem = MessageItem | RunItem;
 export type Approval = {
   person_id: string; name: string; decision: "approve" | "decline" | null;
@@ -21,6 +23,7 @@ export type Card = {
   decide_for: { person_id: string; name: string }[];
   ready_to_apply: boolean; applied: boolean; state: string;
   superseded: boolean; superseded_by: string | null;
+  outdated?: boolean;
   cancelled: boolean; cancelled_by_name: string | null; can_cancel: boolean;
   closed: boolean; expired: boolean; closes_at: string | null; closes_text: string | null; status_text: string | null;
   next_plan_id: string | null; retrying: boolean; gave_up: boolean;
@@ -33,6 +36,8 @@ export type StepLine = {
 export type LocalItem = {
   id: string; kind: "question" | "answer" | "other"; text: string; ts: string;
   cypher?: string; replyTo?: string;
+  /** Plans to pick from, and the words to send again with the pick. */
+  choices?: { id: string; title: string }[]; ask?: string;
 };
 export type State = {
   status: "loading" | "ready" | "error"; items: ThreadItem[];

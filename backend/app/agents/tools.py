@@ -97,6 +97,7 @@ class CoordinatorTools:
     ):
         self.household = household
         self.excluded = excluded or {}
+        self.about = None
         self.agents = agents
         self.advocates = advocates
         self.embedder = embedder
@@ -141,7 +142,7 @@ class CoordinatorTools:
 
     async def match_disruption(self, text):
         self.match = await match_disruption(
-            self.household, self.embedder, self.llm, text, day=self.day
+            self.household, self.embedder, self.llm, text, day=self.day, about=self.about
         )
         change = self.match.change
         rows = await self.household.read(

@@ -62,7 +62,6 @@ class MockLLM:
             },
             "parse_disruption": _parse_disruption,
             "person_reply": _person_reply,
-            "advocate_review": _advocate_review,
             "coordinator_step": _coordinator_step,
             "baseline_plan": _baseline_plan,
             "graph_builder": _graph_builder,
@@ -244,7 +243,7 @@ def _person_reply(user):
         if rule["flexibility"] == "droppable":
             return {
                 "decision": "ACCEPT",
-                "public_text": "I can make room by dropping a commitment.",
+                "public_text": "I can make it work.",
                 "counter_changes": [{"kind": "drop", "commitment_id": commitment["id"]}],
                 "flexibility": flexibility,
             }
@@ -253,18 +252,6 @@ def _person_reply(user):
         "public_text": "I can help.",
         "counter_changes": [],
         "flexibility": flexibility,
-    }
-
-
-def _advocate_review(user):
-    violations = _sections(user)["violations"]
-    return {
-        "decision": "REJECT" if violations else "ACCEPT",
-        "public_text": "The dependent has a scheduling conflict."
-        if violations
-        else "The dependent's arrangements are covered.",
-        "counter_changes": [],
-        "flexibility": {},
     }
 
 

@@ -144,10 +144,8 @@ def test_chat_graph_answers_and_private_values_absent(tmp_path):
             assert why["kind"] == "answer" and why["text"] == expected_why.path_text
             assert why["rows"] and why["cypher"]
             (tmp_path / "chat-answer.json").write_text(json.dumps(why), encoding="utf-8")
-            violations = [
-                v["message"] for row in expected_why.rows for v in row.get("violations", [])
-            ]
-            assert violations and all(message in why["text"] for message in violations)
+            assert "would be busy with" in why["text"] and "would be left alone" in why["text"]
+            assert "double_booking" not in why["text"]
             pickup = await household.read(
                 "MATCH (c:Commitment)-[:FOR]->(:Person {id: 'sophie'}) "
                 "MATCH (c)-[:REQUIRES]->(p:Person) RETURN c.id AS id, p.id AS person_id, p.name AS name"

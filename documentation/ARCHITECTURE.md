@@ -72,7 +72,7 @@ The coordinator sends each candidate an `ask` with the commitment, the capabilit
 
 ## Dependent advocate
 
-A dependent such as Sophie has no agent of her own. [`backend/app/agents/advocate.py`](../backend/app/agents/advocate.py) reviews a plan on her behalf using only shared household facts and her carers' names, never a private store. It builds the affected subgraph, runs the plan through the sandbox, keeps the `double_booking`, `unattended_dependent` and `capability_missing` violations that mention the dependent's commitments, and asks the model for an `ACCEPT` or `REJECT`. If any such violation exists, the advocate rejects with that violation's text whatever the model says. It can only accept or reject.
+A dependent such as Sophie has no agent of her own. [`backend/app/agents/advocate.py`](../backend/app/agents/advocate.py) reviews a plan on her behalf using only shared household facts, never a private store. It builds the affected subgraph, runs the plan through the sandbox, and keeps the `double_booking`, `unattended_dependent` and `capability_missing` violations that mention the dependent's commitments. If there is one, it rejects the plan with that violation's text. Otherwise it accepts. It makes no model call.
 
 ## Sandbox validation
 

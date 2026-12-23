@@ -14,6 +14,7 @@ from uuid import uuid4
 from icalendar import Calendar
 
 from ..config import (
+    BUSY_FIX,
     CALENDAR_FETCH_MAX_BYTES,
     CALENDAR_SYNC_CALLS_PER_HOUR,
     CALENDAR_SYNC_JITTER_S,
@@ -27,7 +28,11 @@ from ..graph.tombstone import tombstone_statements
 from ..graph.visibility import conceal, reveal
 from ..net import FetchError, fetch_calendar, normalize_calendar_url
 from ..ratelimit import RateLimiter
-from .ics import expand_calendar, occurrence_ids
+from .ics import TooManyRepeats, expand_calendar, occurrence_ids
+
+NOT_A_CALENDAR = "That file isn’t a calendar. Export it as .ics and try again."
+CALENDAR_TOO_BIG = "That calendar is too big. The limit is 1 MB."
+TOO_MANY_REPEATS = "That calendar has too many repeating events for us to read."
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +85,7 @@ class CalendarSources:
 
     def _idle(self):
         if self.running():
-            raise SourceError(409, "a run is already in progress")
+            raise SourceError(409, BUSY_FIX)
 
     async def ingest(self, person_id, data: bytes, *, replace: bool, keep_copy: bool) -> dict:
         if replace:
@@ -88,7 +93,7 @@ class CalendarSources:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", person_id):
             raise SourceError(422, "person id cannot be used as an import filename")
         if len(data) > CALENDAR_FETCH_MAX_BYTES:
-            raise SourceError(413, "calendar exceeds 1 MB")
+            raise SourceError(413, CALENDAR_TOO_BIG)
         try:
             calendar = Calendar.from_ical(data)
             if calendar.name != "VCALENDAR":
@@ -102,12 +107,12 @@ class CalendarSources:
                 default_tz=self.onboarding.household_zone(),
                 skip_all_day=True,
             )
+        except TooManyRepeats:
+            raise SourceError(422, TOO_MANY_REPEATS) from None
         except Exception:  # noqa: BLE001 - parser errors must not expose private calendar text.
-            raise SourceError(422, "invalid calendar") from None
+            raise SourceError(422, NOT_A_CALENDAR) from None
         if len(records) > MAX_IMPORT_OCCURRENCES:
-            raise SourceError(
-                422, f"calendar expands to more than {MAX_IMPORT_OCCURRENCES} events in the window"
-            )
+            raise SourceError(422, TOO_MANY_REPEATS)
         async with self.lock:
             if replace:
                 self._idle()
@@ -302,8 +307,11 @@ class CalendarSources:
         except SourceError as exc:
             if exc.status == 409:
                 raise
-            await self.auth.record_calendar_sync(person_id, "invalid calendar")
-            raise SourceError(502, "invalid calendar") from None
+            # A link says what a file would; anything else stays unnamed.
+            ours = (NOT_A_CALENDAR, CALENDAR_TOO_BIG, TOO_MANY_REPEATS)
+            message = exc.detail if exc.detail in ours else "invalid calendar"
+            await self.auth.record_calendar_sync(person_id, message)
+            raise SourceError(502, message) from None
         except Exception:  # noqa: BLE001 - no upstream exception text may reach a response or auth store.
             message = FetchError("network").message
             await self.auth.record_calendar_sync(person_id, message)

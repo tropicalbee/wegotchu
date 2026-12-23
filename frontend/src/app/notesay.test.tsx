@@ -230,3 +230,10 @@ describe("R1 the empty graph pane", () => {
     expect(screen.getByText("No fixes yet. Start with @wegotchu to tell us what changed.")).toBeTruthy();
   });
 });
+
+describe("the laptop side panel", () => {
+  it.each([["running", "No plans tried yet."], ["done", "This fix tried no plans."]])("says the right thing for a %s run with no plans", (status, words) => {
+    render(<GraphPane graph={null} detail={{ run_id: "r1", status, plans: [] }} />);
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+});

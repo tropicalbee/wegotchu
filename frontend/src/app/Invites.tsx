@@ -54,6 +54,7 @@ export function Invites({ client = api }: { client?: Api }) {
               <Face name={p.name} joined={p.state === "joined"} />
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium text-ink">{p.name}</span>
+                {p.role && <span className="block text-caption text-ink-3">{p.role}</span>}
                 <span className={cn("block text-caption", p.state === "joined" ? "text-fix-ink" : "text-ink-3")}>
                   {p.state === "joined" ? "Joined" : p.state === "copied" ? "Link copied, not joined yet" : "Not sent yet"}
                 </span>

@@ -85,11 +85,13 @@ export function useSettings(client: Api = api) {
     const link = new URL(reply.url, window.location.origin).toString();
     await copy("device-link", link, "Link copied, works for 15 minutes");
   });
-  const signOut = () => state.action("sign-out", async () => {
+  const leave = () => state.action("sign-out", async () => {
     await client.signOut();
     navigate("/app/signed-out");
   });
-  return { ...state, flash, uncopied, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut };
+  const [asking, setAsking] = useState(false);
+  const signOut = async () => { if (state.data?.me.admin) setAsking(true); else await leave(); };
+  return { ...state, flash, uncopied, connectGoogle, disconnectGoogle, copyFeed, signOutDevice, deviceLink, signOut, asking, stay: () => setAsking(false), leave: () => { setAsking(false); void leave(); } };
 }
 
 export type SettingsRow = {

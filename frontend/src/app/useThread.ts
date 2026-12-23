@@ -3,13 +3,19 @@ import api, { ApiError, type Api } from "./api";
 import { onMemberEvents } from "./events";
 import { peek, register, store } from "./screenCache";
 import { message } from "./useOnboarding";
-import { initialThreadState, threadReducer, type Card, type StepLine, type ThreadItem } from "./threadModel";
+import { initialThreadState, threadReducer, type Card, type LocalItem, type StepLine, type ThreadItem } from "./threadModel";
 
 type Member = { person_id: string; name: string; admin?: boolean };
 type Page = { items: ThreadItem[]; next_before: string | null };
 type RunDetail = { messages?: { id: string; from_agent: string; kind: string; public_text: string }[]; plans?: { applied: boolean; rejected_for: string | null; rejected_person: string | null }[] };
 type Ledger = { person_id: string; name: string; covered: number; total: number }[];
-type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string };
+type ChatReply = { kind: "message"; message: Extract<ThreadItem, { kind: "message" }>; offer?: boolean } | { kind: "run" | "change"; run_id: string } | { kind: "answer" | "other"; text: string; cypher?: string; choices?: { id: string; title: string }[] };
+// randomUUID is missing on plain http.
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+// A run keeps the words without the name, as the server's without_name does.
+const bare = (text: string) => text.replace(/@?\bwegotchu\b[,:]?/gi, " ").split(/\s+/).filter(Boolean).join(" ");
+const keyOf = (item: ThreadItem) => item.kind === "run" ? item.run_id : item.id;
+const authorOf = (item: ThreadItem) => item.kind === "run" ? item.reporter_id : item.person_id;
 const personName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 type ThreadFirstPage = { items: ThreadItem[]; nextBefore: string | null; viewer: Member; roster: Ledger };
 /** The first page of the thread with the viewer and the household roster: what the thread screen needs to draw. */
@@ -111,15 +117,40 @@ export function useThread(client: Api = api) {
     return () => { mounted.current = false; leave(); window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
   }, [client, refresh]);
 
-  const action = useCallback(async (key: string, work: () => Promise<void>) => {
+  // Set when the server says the plan moved on: its sentence shows, with nothing to retry.
+  const [conflict, setConflict] = useState(false);
+  const action = useCallback(async (key: string, work: () => Promise<void>, onPlan = false) => {
     if (busy.current.has(key)) return;
     busy.current.add(key);
     setPending((current) => ({ ...current, [key]: true }));
     setFailed((current) => ({ ...current, [key]: false }));
     setError("");
-    try { await work(); } catch (reason) { if (mounted.current) setError(detail(reason)); }
+    setConflict(false);
+    try { await work(); }
+    catch (reason) {
+      const moved = onPlan && reason instanceof ApiError && reason.status === 409;
+      if (moved) await refresh().catch(() => undefined);
+      if (mounted.current) { setError(detail(reason)); setConflict(moved); }
+    }
     finally { busy.current.delete(key); if (mounted.current) setPending((current) => ({ ...current, [key]: false })); }
-  }, []);
+  }, [refresh]);
+
+  // One id per message until it gets through, so a lost reply never sends it twice.
+  const ids = useRef(new Map<string, string>());
+  const chat = useCallback(async (key: string, body: { text: string; find_fix?: boolean; about?: string }) => {
+    const id = ids.current.get(key) ?? newId();
+    ids.current.set(key, id);
+    const reply = await client.post<ChatReply>("/chat", { ...body, client_id: id });
+    ids.current.delete(key);
+    return reply;
+  }, [client]);
+  const shown = useRef(state.items);
+  shown.current = state.items;
+  const seenIds = () => new Set(shown.current.map(keyOf));
+  // What is on its way: the sender's words (null when already on screen) and whether wegotchu is at work on them.
+  const [outgoing, setWaiting] = useState<{ text: string | null; typing: boolean; before: Set<string> } | null>(null);
+  // Hidden in the same render the real thing shows up, even if it beats the reply.
+  const waiting = outgoing && !state.items.some((item) => !outgoing.before.has(keyOf(item)) && authorOf(item) === member?.person_id && (outgoing.text === null ? item.kind === "run" : bare(item.text) === bare(outgoing.text))) ? outgoing : null;
 
   // "Did a plan change?" under the sender's newest message; in memory only, so only they see it.
   const [offer, setOffer] = useState<{ messageId: string; text: string } | null>(null);
@@ -127,10 +158,25 @@ export function useThread(client: Api = api) {
     const clean = text.trim();
     if (!clean) return;
     let sent = false;
+    if (busy.current.has("send")) return sent;
     await action("send", async () => {
       setOffer(null);
-      const reply = await client.post<ChatReply>("/chat", { text: clean });
+      const before = seenIds();
+      setWaiting({ text: clean, typing: /@wegotchu\b/i.test(clean), before });
+      let reply: ChatReply;
+      try { reply = await chat(clean, { text: clean }); }
+      catch (reason) {
+        // The reply can be lost after the message arrived; then the box should not give it back.
+        const page = await client.get<Page>("/thread").catch(() => null);
+        sent = Boolean(page?.items.some((item) => bare(item.text) === bare(clean) && !before.has(keyOf(item)) && authorOf(item) === me.current?.person_id));
+        if (!sent) throw reason;
+        ids.current.delete(clean);
+        await refresh();
+        return;
+      }
       sent = true;
+      // Cleared in the same render as what replaces it; a run only arrives with the refresh.
+      if (reply.kind === "message" || "text" in reply) setWaiting(null);
       if (reply.kind === "message") {
         if (reply.offer) setOffer({ messageId: reply.message.id, text: clean });
         dispatch({ type: "olderLoaded", items: [{ ...reply.message, kind: "message" }], nextBefore: nextBefore.current });
@@ -138,23 +184,35 @@ export function useThread(client: Api = api) {
         const id = `local:${++serial.current}`;
         const ts = new Date().toISOString();
         dispatch({ type: "localAdded", item: { id, kind: "question", text: clean, ts } });
-        dispatch({ type: "localAdded", item: { id: `${id}:answer`, kind: reply.kind === "answer" ? "answer" : "other", text: reply.text, ts, cypher: reply.cypher, replyTo: id } });
+        dispatch({ type: "localAdded", item: { id: `${id}:answer`, kind: reply.kind === "answer" ? "answer" : "other", text: reply.text, ts, cypher: reply.cypher, replyTo: id, choices: reply.choices, ask: clean } });
       }
       await refresh();
     });
+    setWaiting(null);
     return sent;
-  }, [action, client, refresh]);
+  }, [action, chat, client, refresh]);
 
   const findFix = useCallback(() => action("send", async () => {
     if (!offer) return;
     setOffer(null);
+    setWaiting({ text: null, typing: true, before: seenIds() });
     let reply: ChatReply;
-    try { reply = await client.post<ChatReply>("/chat", { text: offer.text, find_fix: true }); }
-    catch (reason) { if (mounted.current) setOffer((now) => now ?? offer); throw reason; }
+    try { reply = await chat(`fix:${offer.text}`, { text: offer.text, find_fix: true }); }
+    catch (reason) { if (mounted.current) { setOffer((now) => now ?? offer); setWaiting(null); } throw reason; }
     // The message is already in the thread, so only an answer such as "Which plan changed" is added.
-    if ("text" in reply) dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: reply.text, ts: new Date().toISOString() } });
-    await refresh();
-  }), [action, client, offer, refresh]);
+    if ("text" in reply) { setWaiting(null); dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: reply.text, ts: new Date().toISOString(), choices: reply.choices, ask: offer.text } }); }
+    await refresh().finally(() => setWaiting(null));
+  }), [action, chat, offer, refresh]);
+
+  const choose = useCallback((item: LocalItem, about: string) => action("send", async () => {
+    dispatch({ type: "localAdded", item: { ...item, choices: undefined } });
+    setWaiting({ text: null, typing: true, before: seenIds() });
+    let reply: ChatReply;
+    try { reply = await chat(`about:${about}:${item.ask}`, { text: item.ask!, about, find_fix: true }); }
+    catch (reason) { dispatch({ type: "localAdded", item }); setWaiting(null); throw reason; }
+    if ("text" in reply) { setWaiting(null); dispatch({ type: "localAdded", item: { id: `local:${++serial.current}`, kind: "answer", text: reply.text, ts: new Date().toISOString(), choices: reply.choices, ask: item.ask } }); }
+    await refresh().finally(() => setWaiting(null));
+  }), [action, chat, refresh]);
 
   const decide = useCallback((planId: string, decision: "approve" | "decline", opts?: { personId?: string; reason?: string }) => action(planId, async () => {
     const viewer = me.current?.person_id;
@@ -164,15 +222,15 @@ export function useThread(client: Api = api) {
       await client.post(`/plans/${encodeURIComponent(planId)}/approve`, { person_id: personId, decision, ...(reason ? { reason } : {}) });
     } catch (reason) {
       // Only a failed save is "couldn’t save your answer"; a failed refresh or apply is not.
-      if (mounted.current) setFailed((current) => ({ ...current, [planId]: true }));
+      if (mounted.current && !(reason instanceof ApiError && reason.status === 409)) setFailed((current) => ({ ...current, [planId]: true }));
       throw reason;
     }
     dispatch({ type: "decided", planId, decision, personId, own: personId === viewer });
     await refresh();
-  }), [action, client, refresh]);
+  }, true), [action, client, refresh]);
 
-  const cancel = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/cancel`, {}); await refresh(); }), [action, client, refresh]);
-  const apply = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/apply`, {}); await refresh(); }), [action, client, refresh]);
+  const cancel = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/cancel`, {}); await refresh(); }, true), [action, client, refresh]);
+  const apply = useCallback((planId: string) => action(planId, async () => { await client.post(`/plans/${encodeURIComponent(planId)}/apply`, {}); await refresh(); }, true), [action, client, refresh]);
   const overrule = useCallback((runId: string, messageId: string) => action(messageId, async () => {
     await client.post(`/runs/${encodeURIComponent(runId)}/overrule`, { message_id: messageId });
     dispatch({ type: "overruled", runId, messageId });
@@ -188,5 +246,5 @@ export function useThread(client: Api = api) {
   }), [action, client, loadDetails]);
   const retry = useCallback(() => action("retry", refresh), [action, refresh]);
   const download = useCallback(() => action("download", async () => { if (me.current) await client.download(`/export/${encodeURIComponent(me.current.person_id)}.ics`); }), [action, client]);
-  return { offer, findFix, dismissOffer: () => setOffer(null), state, member, people: crew, pending, failed, error, settled, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
+  return { client, offer, choose, conflict, waiting, findFix, dismissOffer: () => setOffer(null), state, member, people: crew, pending, failed, error, settled, send, approve: (id: string, personId?: string) => decide(id, "approve", { personId }), decline: (id: string, opts?: { reason?: string; personId?: string }) => decide(id, "decline", opts), cancel, apply, overrule, loadOlder, retry, download, thatsRight: (messageId: string) => dispatch({ type: "thatsRight", messageId }), personName };
 }

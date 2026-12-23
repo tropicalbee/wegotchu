@@ -67,6 +67,8 @@ class AppState:
     sandbox: str | None = None
     plan_decision_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     registry: Any = None
+    # Per person, the last chat client ids and their replies (see the /chat route).
+    chat_sent: dict = field(default_factory=dict)
 
 
 SANDBOX_PREFIX = "wgd_"

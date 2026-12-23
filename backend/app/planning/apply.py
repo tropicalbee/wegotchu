@@ -155,6 +155,85 @@ def _ensure_applicable(plan: _Plan) -> None:
         raise PlanNotApplicable(f"rejected: {plan.rejected_for}")
 
 
+ENDED_STATES = ("applied", "superseded", "cancelled", "closed")
+
+
+def is_outdated(versions) -> bool:
+    """Whether a plan no longer fits, from (recorded, live) commitment version pairs.
+
+    A missing live commitment has live ``None``. The one rule for the card, inbox and guards.
+    """
+    return any(
+        live is None or (recorded is not None and live != recorded) for recorded, live in versions
+    )
+
+
+async def _versions_changed(household, plan: _Plan) -> bool:
+    recorded = [(item["commitment_id"], item["version"]) for item in plan.changes]
+    if plan.disruption is not None:
+        recorded.append((plan.disruption["commitment_id"], plan.disruption["version"]))
+    rows = await household.read(
+        "UNWIND $ids AS id MATCH (c:Commitment {id: id}) RETURN c.id AS id, c.version AS version",
+        {"ids": sorted({cid for cid, _ in recorded})},
+    )
+    live = {row["id"]: row["version"] for row in rows}
+    return is_outdated([(version, live.get(cid)) for cid, version in recorded])
+
+
+async def plan_outdated(household, plan_id: str, state: str) -> bool:
+    """``is_outdated`` for a plan in ``state``; an ended plan is never outdated."""
+    if state in ENDED_STATES:
+        return False
+    return await _versions_changed(household, await _load_plan(household, plan_id))
+
+
+async def plan_standing(household, plan_id: str, now) -> tuple[str, bool] | None:
+    """(state, outdated) for a plan listed beside others; None when its stored change is
+    unreadable, so that plan is left out and the rest still work."""
+    try:
+        state, _close = await plan_status(household, plan_id, now)
+        return state, await plan_outdated(household, plan_id, state)
+    except (ValueError, TypeError, AttributeError) as err:
+        log.error("plan %s has an unreadable stored change (%s)", plan_id, type(err).__name__)
+        return None
+
+
+async def supersede_earlier(household, run_id: str, now: datetime) -> None:
+    """Close open plans of earlier runs about the same commitment as this run's best plan.
+
+    Runs in this run's own retry chain are left alone.
+    """
+    best = await household.read(
+        "MATCH (:Run {id: $run})-[:PROPOSED]->(p:Plan) "
+        "WHERE p.valid = true AND p.rejected_for IS NULL "
+        "RETURN p.id AS id ORDER BY p.score, p.id LIMIT 1",
+        {"run": run_id},
+    )
+    if not best:
+        return
+    chain = await household.read(
+        "MATCH (:Run {id: $run})-[:RETRY_OF*1..8]->(a:Run) RETURN DISTINCT a.id AS id",
+        {"run": run_id},
+    )
+    rows = await household.read(
+        "MATCH (:Run {id: $run})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(c) "
+        "WITH c.id AS trigger "
+        "MATCH (o:Run {mode: 'graph'})-[:TRIGGERED_BY]->(:Disruption)-[:AFFECTS]->(t) "
+        "WHERE t.id = trigger AND o.id <> $run AND NOT o.id IN $chain "
+        "MATCH (o)-[:PROPOSED]->(p:Plan) "
+        "WHERE coalesce(p.applied, false) = false AND p.cancelled_at IS NULL "
+        "AND p.superseded_by IS NULL RETURN DISTINCT p.id AS id",
+        {"run": run_id, "chain": [row["id"] for row in chain]},
+    )
+    for row in rows:
+        standing = await plan_standing(household, row["id"], now)
+        if standing and standing[0] == "open":
+            await household.write(
+                "MATCH (p:Plan {id: $id}) SET p.superseded_by = $by, p.superseded_at = datetime($now)",
+                {"id": row["id"], "by": best[0]["id"], "now": now.isoformat()},
+            )
+
+
 def original_day(originals) -> date | None:
     """The day of the first recorded original start, in that start's own offset."""
     return next(
@@ -264,13 +343,15 @@ async def plan_status(household, plan_id: str, now: datetime | None) -> tuple[st
 
 
 async def _ensure_open(household, plan: _Plan, now: datetime | None) -> None:
-    """Refuse a superseded, cancelled or closed plan; ``now=None`` skips the clock check."""
+    """Refuse a superseded, cancelled, closed or outdated plan; ``now=None`` skips the clock check."""
     if plan.superseded_by:
         raise PlanSuperseded("another plan for this run was applied")
     if plan.cancelled:
         raise PlanCancelled("plan cancelled")
     if now is not None and now >= await _close_at(household, plan):
         raise PlanClosed("plan closed: the time has passed")
+    if await _versions_changed(household, plan):
+        raise HouseholdChanged(HOUSEHOLD_CHANGED)
 
 
 async def cancel_plan(household, plan_id: str, person_id: str) -> tuple[str, bool]:
@@ -723,11 +804,15 @@ __all__ = [
     "close_at_from_rows",
     "household_zone",
     "is_joined",
+    "is_outdated",
     "original_day",
     "plan_close_at",
     "plan_day",
+    "plan_outdated",
+    "plan_standing",
     "plan_state",
     "plan_status",
     "record_approval",
+    "supersede_earlier",
     "who_may_decide_for",
 ]

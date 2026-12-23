@@ -177,7 +177,8 @@ def test_a_decline_is_a_veto_and_there_is_no_vote_count(tmp_path):
             before = await approval_rows(household, plan_id)
             response = await client.post(f"/plans/{plan_id}/apply")
             assert (
-                response.status_code == 409 and "declined by william" in response.json()["detail"]
+                response.status_code == 409
+                and response.json()["detail"] == "Someone still has to say yes."
             )
             assert (await plan_props(household, plan_id))["applied"] is False
             assert await approval_rows(household, plan_id) == before
@@ -202,7 +203,7 @@ def test_three_of_four_approvals_is_still_not_enough(tmp_path):
                 assert (await decide(client, "four-way", person)).status_code == 200
             response = await client.post("/plans/four-way/apply")
             assert response.status_code == 409
-            assert response.json()["detail"] == "missing approval from emma"
+            assert response.json()["detail"] == "Someone still has to say yes."
             assert (await plan_props(household, "four-way"))["applied"] is False
 
     asyncio.run(scenario())
@@ -288,7 +289,19 @@ def test_seed_plan_is_never_closed_without_a_saved_timezone(tmp_path):
     asyncio.run(scenario())
 
 
-def test_a_plan_closes_at_its_first_change_not_at_the_end_of_the_day(tmp_path):
+@pytest.fixture
+def earlier_plans_stay_open(monkeypatch):
+    """A newer run closes the earlier open plan; this test needs both to stay open."""
+
+    async def keep(*_args):
+        return None
+
+    monkeypatch.setattr(routes, "supersede_earlier", keep)
+
+
+def test_a_plan_closes_at_its_first_change_not_at_the_end_of_the_day(
+    tmp_path, earlier_plans_stay_open
+):
     async def scenario():
         async with running(tmp_path) as (app, client):
             household = app.state.wegotchu.household
@@ -311,7 +324,7 @@ def test_a_plan_closes_at_its_first_change_not_at_the_end_of_the_day(tmp_path):
             before = await approval_rows(household, plan_two)
             response = await decide(client, plan_two, "sarah")
             assert response.status_code == 409
-            assert response.json()["detail"] == "plan closed: the time has passed"
+            assert response.json()["detail"] == "It’s too late to answer this one."
             assert await approval_rows(household, plan_two) == before
 
     asyncio.run(scenario())
@@ -336,10 +349,10 @@ def test_at_the_close_instant_everything_is_refused_and_the_inbox_empties(tmp_pa
             for decision in ("approve", "decline"):
                 response = await decide(client, plan_id, "sarah", decision)
                 assert response.status_code == 409
-                assert response.json()["detail"] == "plan closed: the time has passed"
+                assert response.json()["detail"] == "It’s too late to answer this one."
             response = await client.post(f"/plans/{plan_id}/apply")
             assert response.status_code == 409
-            assert response.json()["detail"] == "plan closed: the time has passed"
+            assert response.json()["detail"] == "It’s too late to answer this one."
             assert await approval_rows(household, plan_id) == before
             assert (await plan_props(household, plan_id))["applied"] is False
             kinds, _ = await inbox(client)
@@ -385,7 +398,7 @@ def test_plan_with_no_recorded_start_and_no_trigger_closes_after_the_fallback(
 # ---- invariant: one known state ------------------------------------------------------------
 
 
-def test_every_plan_is_in_exactly_one_state_and_the_card_agrees(tmp_path):
+def test_every_plan_is_in_exactly_one_state_and_the_card_agrees(tmp_path, earlier_plans_stay_open):
     async def scenario():
         async with running(tmp_path) as (app, client):
             household = app.state.wegotchu.household
@@ -869,7 +882,7 @@ def test_ellie_joins_later_and_her_own_decision_replaces_the_proxy_record(tmp_pa
 # ---- rule 5: one applied plan supersedes the rest -------------------------------------------
 
 
-def test_applying_a_plan_supersedes_the_rest_of_its_run_only(tmp_path):
+def test_applying_a_plan_supersedes_the_rest_of_its_run_only(tmp_path, earlier_plans_stay_open):
     async def scenario():
         async with running(tmp_path) as (app, client):
             household = app.state.wegotchu.household
@@ -909,7 +922,7 @@ def test_applying_a_plan_supersedes_the_rest_of_its_run_only(tmp_path):
                     await client.post(f"/plans/{sibling}/apply"),
                 ):
                     assert response.status_code == 409
-                    assert response.json()["detail"] == "another plan for this run was applied"
+                    assert response.json()["detail"] == "Another plan replaced this one."
                 assert await approval_rows(household, sibling) == before
                 card = (await client.get(f"/plans/{sibling}/card")).json()
                 assert card["superseded"] is True and card["superseded_by"] == plan_id
@@ -939,7 +952,10 @@ def test_a_failed_apply_supersedes_nothing(tmp_path):
             )
             response = await client.post(f"/plans/{plan_id}/apply")
             assert response.status_code == 409
-            assert response.json()["detail"] == "household changed, re-run"
+            assert (
+                response.json()["detail"]
+                == "Something in the calendars changed since this plan was made. Ask wegotchu again."
+            )
             assert (await plan_props(household, "sibling-a"))["superseded_by"] is None
             assert (await plan_props(household, plan_id))["applied"] is False
 
@@ -1129,7 +1145,10 @@ def test_worst_case_b_the_only_admin_declined(tmp_path):
             card = (await client.get(f"/plans/{plan_id}/card")).json()
             assert card["state"] == "declined"
             response = await client.post(f"/plans/{plan_id}/apply")
-            assert response.status_code == 409 and "declined by sarah" in response.json()["detail"]
+            assert (
+                response.status_code == 409
+                and response.json()["detail"] == "Someone still has to say yes."
+            )
             # no admin can decide for a person who has a live token, so the veto stands
             await who("william")
             response = await decide(client, plan_id, "sarah", "approve")
@@ -1219,7 +1238,7 @@ def test_an_open_plan_does_publish_its_approval_request(tmp_path):
     asyncio.run(scenario())
 
 
-def test_worst_case_d_two_open_plans_from_different_runs(tmp_path):
+def test_worst_case_d_two_open_plans_from_different_runs(tmp_path, earlier_plans_stay_open):
     async def scenario():
         async with running(tmp_path) as (app, client):
             state = app.state.wegotchu
@@ -1258,11 +1277,13 @@ def test_worst_case_d_two_open_plans_from_different_runs(tmp_path):
             assert (await client.post(f"/plans/{plan_a}/apply")).status_code == 200
             props = await plan_props(household, plan_b)
             assert props["superseded_by"] is None and props["applied"] is False
-            assert (await decide(client, plan_b, "sarah", "approve")).status_code == 200
+            stale = await decide(client, plan_b, "sarah", "approve")
+            assert stale.status_code == 409
             response = await client.post(f"/plans/{plan_b}/apply")
             assert (
                 response.status_code == 409
-                and response.json()["detail"] == "household changed, re-run"
+                and response.json()["detail"]
+                == "Something in the calendars changed since this plan was made. Ask wegotchu again."
             )
             # B closes at its own time
             set_clock(app, close)

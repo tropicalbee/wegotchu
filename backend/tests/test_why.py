@@ -8,15 +8,17 @@ def test_why_not_william_emma_and_unknown(seed_demo):
         async with seed_demo() as demo:
             william = await why_not(demo.household, demo.run_id, "william")
             text = william.path_text
-            assert "William" in text and "double_booking" in text
-            assert "ride" in text.lower() or "Ellie" in text
+            assert text == (
+                "William would be busy with Drive Ellie to appointment then. "
+                "Sophie would be left alone."
+            )
             assert william.rows and william.rows[0]["violations"]
             emma = await why_not(demo.household, demo.run_id, "emma")
-            assert "Emma" in emma.path_text and "fairness" in emma.path_text
-            assert "overloaded: Emma covered 3 of last 4" in emma.path_text
+            assert emma.path_text == "Emma has stepped in a lot lately, so we asked someone else."
             nobody = await why_not(demo.household, demo.run_id, "sophie")
-            assert "No plan" in nobody.path_text and nobody.rows == []
+            assert nobody.path_text == "We didn't ask Sophie to do anything this time."
+            assert nobody.rows == []
             ghost = await why_not(demo.household, demo.run_id, "zed")
-            assert "No plan" in ghost.path_text
+            assert ghost.path_text == "We didn't ask them to do anything this time."
 
     asyncio.run(scenario())

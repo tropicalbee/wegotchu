@@ -77,6 +77,8 @@ class RunContext:
     overrule_reasons: dict[str, str] = field(default_factory=dict)
     # People with no agent of their own: they are never offered these commitments.
     excluded: dict[str, set[str]] = field(default_factory=dict)
+    # The plan the sender picked, instead of matching the text.
+    about: str | None = None
     agents: dict = field(init=False)
 
     def __post_init__(self, private):
@@ -113,6 +115,19 @@ def _guided(ctx: RunContext) -> bool:
     return provider != "mock" and getattr(ctx.settings, "coordinator", "guided") == "guided"
 
 
+def _nothing_broke(tools, results: list[dict]) -> bool:
+    """The match itself was traced and broke nothing, so there is nothing left to ask about."""
+    return not tools.breaks and any(
+        call["tool"] == "find_cascade"
+        and call["ok"]
+        and any(
+            change.get("commitment_id") == tools.match.commitment_id
+            for change in call["args"].get("changes", [])
+        )
+        for call in results
+    )
+
+
 async def run_graph_mode(
     ctx: RunContext, text: str, *, day: date = date(2026, 12, 15)
 ) -> RunResult:
@@ -129,10 +144,11 @@ async def run_graph(
 ) -> tuple[RunResult, CoordinatorTools]:
     run_id = run_id or uuid4().hex
     dependents = await ctx.household.read("MATCH (d:Person {is_dependent: true}) RETURN d.id AS id")
-    advocates = {r["id"]: DependentAdvocate(r["id"], ctx.household, ctx.llm) for r in dependents}
+    advocates = {r["id"]: DependentAdvocate(r["id"], ctx.household) for r in dependents}
     tools = CoordinatorTools(
         ctx.household, ctx.agents, advocates, ctx.embedder, ctx.llm, day, run_id, ctx.excluded
     )
+    tools.about = ctx.about
     history = []
     schemas = {name: cls.model_json_schema() for name, cls in SCHEMAS.items()}
     for step_no in range(1, COORDINATOR_MAX_STEPS + 1):
@@ -186,7 +202,7 @@ async def run_graph(
 
             results = await asyncio.gather(*(invoke(call) for call in step.calls))
             history.append({"step": step_no, "thought": step.thought, "calls": results})
-            if tools.finished:
+            if tools.finished or _nothing_broke(tools, results):
                 break
         except CallBudgetExceeded as exc:
             tools.add_message(

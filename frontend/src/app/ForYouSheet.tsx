@@ -3,6 +3,7 @@ import { Dialog } from "radix-ui";
 import { Check, MessageSquare, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ForYou, ForYouNote } from "./forYou";
+import { useBackClose } from "./Sheet";
 import { Face } from "./ThreadBubbles";
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ink/70";
@@ -58,6 +59,7 @@ type SheetProps = {
 /** "For you": its own screen over the thread on a phone, a solid panel at the right edge on a laptop. */
 export function ForYouSheet({ forYou, status, retry, placement, onClose, onOpenPlan, onThank }: SheetProps) {
   const opener = useRef(document.activeElement as HTMLElement | null);
+  useBackClose(onClose);
   const panel = placement === "panel";
   const list = (notes: ForYouNote[], needs: boolean) => <ul className="flex flex-col gap-2">{notes.map((note) => <NoteCard key={note.key} note={note} needs={needs} onOpenPlan={onOpenPlan} onThank={onThank} />)}</ul>;
   return (
