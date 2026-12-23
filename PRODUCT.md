@@ -39,10 +39,11 @@ Each person's real `.ics` calendar is imported. A disruption is typed in plain w
 
 - Name: wegotchu (lower case).
 - Tagline and hook line: see the approved lines in the project memory; the core promise is that one disruption should not become someone else's problem.
+- The words are warm, the way relatives talk to each other: kind when someone can't help, and thankful when they do ("William can't this time", "Thank you for taking the pickup, Emma").
 - Agent activity reads like a terminal log, not chat bubbles.
 - Monochrome base with one muted eucalyptus accent that appears only when the household is fixed. No navy, no purple, no colour pops.
 - The Relate logo and mascot are not modified, and nothing implies Neo4j endorses the project.
-- Type is Vercel's Geist (text) and Geist Mono (agent log and figures), chosen by tropicalbee. Components come from shadcn/ui. Cards aim for the finish of Vercel's and Linear's product cards.
+- Type is Vercel's Geist (text) and Geist Mono (agent log and Cypher), chosen by tropicalbee. Figures such as times and scores use Geist with tabular numbers (the `.num` class). Components come from shadcn/ui. Cards aim for the finish of Vercel's and Linear's product cards.
 - Everything borrowed or used as inspiration is credited in the README: Geist (SIL Open Font License), shadcn/ui (MIT), and Vercel, Linear and Neo4j as design references.
 
 ## Evidence on Hand
