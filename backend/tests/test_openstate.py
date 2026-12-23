@@ -98,6 +98,26 @@ def test_close_still_closes_later_actors_when_flush_of_first_raises(tmp_path):
     asyncio.run(scenario())
 
 
+def test_close_closes_later_private_stores_when_one_fails(tmp_path):
+    async def scenario():
+        state = await _open(tmp_path)
+        stores = list(state.registry.stores.values())
+
+        async def failing_flush():
+            raise RuntimeError("private flush failed")
+
+        stores[0].flush = failing_flush
+        with pytest.raises(RuntimeError, match="private flush failed"):
+            await close_household(state)
+        assert len(stores) >= 2
+        for store in stores:
+            again = StoreActor(store.path)
+            await again.start()
+            await again.close()
+
+    asyncio.run(scenario())
+
+
 def test_two_states_have_different_decision_locks(tmp_path):
     async def scenario():
         one = await _open(tmp_path, "one")

@@ -160,11 +160,23 @@ class PrivateRegistry:
         async with self._lock:
             stores = list(self.stores.values())
             self.stores.clear()
+            first: BaseException | None = None
             for store in stores:
                 try:
-                    await store.flush()
-                finally:
-                    await store.close()
+                    try:
+                        await store.flush()
+                    finally:
+                        await store.close()
+                except Exception as err:  # noqa: BLE001 - keep closing the rest, raise the first
+                    # Class name only: an engine message may quote private data.
+                    log.error(
+                        "closing the private store for %s failed (%s)",
+                        store.person_id,
+                        type(err).__name__,
+                    )
+                    first = first or err
+            if first is not None:
+                raise first
 
     async def reset(self) -> None:
         await self.close_all()

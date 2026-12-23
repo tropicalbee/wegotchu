@@ -202,6 +202,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ]
             try:
                 await close_household(state, loops)
+            except Exception as err:  # noqa: BLE001 - shutdown must finish
+                log.error("shutdown could not close every store (%s)", type(err).__name__)
             finally:
                 app.state.wegotchu = None
 

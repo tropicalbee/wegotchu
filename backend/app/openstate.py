@@ -139,6 +139,7 @@ async def _close_stores(registry: PrivateRegistry, actors: list[StoreActor]) -> 
             finally:
                 await actor.close()
         except Exception as err:  # noqa: BLE001 - keep closing the rest, raise the first
+            log.error("closing the %s store failed (%s)", Path(actor.path).name, type(err).__name__)
             first = first or err
     if first is not None:
         raise first

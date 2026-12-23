@@ -2,7 +2,7 @@ import asyncio
 import time
 
 import pytest
-from backend.app.graph.actor import StoreClosed
+from backend.app.graph.actor import StoreActor
 from backend.tests.test_api import running
 from backend.tests.test_sameorigin import (  # noqa: F401
     clean_env,
@@ -29,18 +29,16 @@ def test_readyz_is_ok_when_every_store_answers(tmp_path):
 def probe_with_store_closed(tmp_path, pick):
     """Close the store `pick(state)` names, then return [readyz, healthz, store].
 
-    Nothing is asserted inside the `with`: the shutdown error would replace a failed assertion.
+    Nothing is asserted inside the `with`: a failing shutdown would replace a failed assertion.
     """
 
     async def scenario():
         seen = []
-        # Shutdown flushes the store this test closed, so the lifespan exit raises StoreClosed.
-        with pytest.raises(StoreClosed):
-            async with running(tmp_path) as (app, client):
-                client.headers.pop("Authorization")
-                store = pick(app.state.wegotchu)
-                await store.close()
-                seen = [await client.get("/readyz"), await client.get("/healthz"), store]
+        async with running(tmp_path) as (app, client):
+            client.headers.pop("Authorization")
+            store = pick(app.state.wegotchu)
+            await store.close()
+            seen = [await client.get("/readyz"), await client.get("/healthz"), store]
         return seen
 
     return asyncio.run(scenario())
@@ -109,5 +107,77 @@ def test_readyz_is_not_swallowed_by_the_app_page(tmp_path, monkeypatch):
             assert response.headers["content-type"].startswith("application/json")
             assert "priya-home" not in response.text
             assert (await client.get("/app")).text == "<html>priya-home</html>"
+
+    asyncio.run(scenario())
+
+
+def shutdown_stores(state):
+    """Every store the lifespan closes: private ones first, then household and auth."""
+    return [*state.registry.stores.values(), state.household, state.auth_actor]
+
+
+def record_flushes(stores, flushed):
+    for store in stores:
+
+        async def flush(real=store.flush, path=store.path):
+            await real()
+            flushed.add(path)
+
+        store.flush = flush
+
+
+async def assert_reopens(paths):
+    # A store left open raises "storage locked" here.
+    for path in paths:
+        again = StoreActor(path)
+        await again.start()
+        await again.close()
+
+
+@pytest.mark.parametrize("which", ["private", "household", "auth_actor"])
+def test_shutdown_closes_every_store_when_one_is_already_closed(tmp_path, which):
+    async def scenario():
+        flushed = set()
+        async with running(tmp_path) as (app, _client):
+            state = app.state.wegotchu
+            stores = shutdown_stores(state)
+            private_count = len(state.registry.stores)
+            closed = stores[0] if which == "private" else getattr(state, which)
+            others = [store for store in stores if store is not closed]
+            record_flushes(others, flushed)
+            await closed.close()
+        assert private_count >= 2
+        assert flushed == {store.path for store in others}
+        await assert_reopens([store.path for store in others])
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_logs_each_failure_and_raises_nothing(tmp_path, caplog):
+    async def scenario():
+        flushed = set()
+        async with running(tmp_path) as (app, _client):
+            state = app.state.wegotchu
+            stores = shutdown_stores(state)
+            broken, household = stores[0], state.household
+            others = [store for store in stores if store is not broken and store is not household]
+            record_flushes(others, flushed)
+            real_close = broken.close
+
+            async def failing_close():
+                await real_close()
+                raise RuntimeError("sentinel-text")
+
+            async def failing_flush():
+                raise RuntimeError("sentinel-text")
+
+            broken.close = failing_close
+            household.flush = failing_flush
+        assert flushed == {store.path for store in others}
+        await assert_reopens([store.path for store in stores])
+        errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len([m for m in errors if f"private store for {broken.person_id} " in m]) == 1
+        assert len([m for m in errors if "the household store" in m]) == 1
+        assert "sentinel-text" not in caplog.text
 
     asyncio.run(scenario())
