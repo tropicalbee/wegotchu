@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunIt } from "../landing/Sections";
+import { Faq, RunIt } from "../landing/Sections";
 import { RecoveryCode } from "./Access";
 import { ApiError, type Api } from "./api";
 import { COPY_FAILED, copyText } from "./copy";
@@ -58,6 +58,22 @@ describe("the landing commands", () => {
       expect(shown.length).toBeGreaterThan(0);
       for (const command of shown) expect(documented).toContain(command);
     }
+  });
+});
+
+describe("the landing page on live AI", () => {
+  const command = "tasks.py demo LIVE=1";
+
+  it("gives the README's start command in the note under the commands", () => {
+    expect(readFileSync("../README.md", "utf8")).toContain(command);
+    render(<RunIt />);
+    expect(screen.getByText(/Live agents are optional/).textContent).toContain(command);
+  });
+
+  it("gives it in the API key answer", () => {
+    render(<Faq />);
+    fireEvent.click(screen.getByRole("button", { name: "Do I need an API key?" }));
+    expect(screen.getByText(/^No\. The demo runs/).textContent).toContain(command);
   });
 });
 

@@ -216,7 +216,7 @@ export function RunIt() {
         {failed && <p role="alert" className="px-4 pb-3 text-[0.875rem] text-ink-2">{COPY_FAILED}</p>}
       </div>
       <p className="mt-4 text-[0.875rem] text-ink-3">
-        These are for macOS and Linux; the README has the Windows ones. Live agents are optional: set LLM_PROVIDER to nvidia, groq or gemini and add your key in .env.
+        These are for macOS and Linux; the README has the Windows ones. Live agents are optional: set LLM_PROVIDER to nvidia, groq or gemini and add your key in .env, then start the backend with tasks.py demo LIVE=1.
       </p>
     </section>
   );
@@ -226,7 +226,7 @@ export function Faq() {
   const items = [
     {
       q: "Do I need an API key?",
-      a: "No. The demo runs on a built-in mock model. For live agents, set LLM_PROVIDER to nvidia, groq or gemini and add your own key in .env.",
+      a: "No. The demo runs on a built-in mock model. For live agents, set LLM_PROVIDER to nvidia, groq or gemini and add your own key in .env, then start the backend with tasks.py demo LIVE=1. Without LIVE=1 it stays on the mock model.",
     },
     {
       q: "Does it message anyone for me?",
