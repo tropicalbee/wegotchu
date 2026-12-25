@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODELS = {
     "mock": "replay",
-    "nvidia": "nvidia/nemotron-3.5-bolt-e4b",
+    "nvidia": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     "groq": "openai/gpt-oss-120b",
     "gemini": "gemini-3.5-flash-lite",
 }

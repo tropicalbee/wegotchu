@@ -215,7 +215,7 @@ A real family uses one of these; the table below lists the key variable for each
 
 | Provider | Key variable | Default model | Endpoint |
 |---|---|---|---|
-| `nvidia` (recommended) | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-bolt-e4b` | `https://integrate.api.nvidia.com/v1` |
+| `nvidia` (recommended) | `NVIDIA_API_KEY` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | `https://integrate.api.nvidia.com/v1` |
 | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` | `https://api.groq.com/openai/v1` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
 
