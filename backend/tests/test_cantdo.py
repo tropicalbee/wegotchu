@@ -215,18 +215,31 @@ def test_the_baseline_may_say_nothing_has_to_change(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "headers, message",
+    "headers, body",
     [
-        ({}, "Rate limit reached. Please try again in 14m24s."),
-        ({"retry-after": "864"}, "Rate limit reached."),
+        ({}, {"error": {"message": "Rate limit reached. Please try again in 14m24s."}}),
+        ({"retry-after": "864"}, {"error": {"message": "Rate limit reached."}}),
+        # Gemini answers with a list, and can name a short wait for a limit that lasts all day.
+        ({}, [{"error": {"message": "Quota exceeded.\nPlease retry in 9h12m4.5s."}}]),
+        (
+            {},
+            [
+                {
+                    "error": {
+                        "message": "Quota exceeded.\nPlease retry in 4.877565622s.",
+                        "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel"}],
+                    }
+                }
+            ],
+        ),
     ],
 )
-def test_a_long_wait_stops_at_once(headers, message):
+def test_a_long_wait_stops_at_once(headers, body):
     calls = []
 
     def limited(request):
         calls.append(request)
-        return httpx.Response(429, headers=headers, json={"error": {"message": message}})
+        return httpx.Response(429, headers=headers, json=body)
 
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.MockTransport(limited)) as client:

@@ -1,7 +1,8 @@
 """How well a message is understood: made-up families, their messages, and labelled right answers.
 
-One model call per message. Answers are kept in a cache file per model and prompt, so a run that
-stops (a rate limit) goes on where it was and nothing is asked twice.
+One model call per message. The model's own answers are kept in a file per model and prompt, so a
+run that stops (a rate limit) goes on where it was, nothing is asked twice, and a change to the
+rules in code is measured without new calls.
 """
 
 import argparse
@@ -19,6 +20,7 @@ from backend.app.config import Settings
 from backend.app.embed.embedder import get_embedder
 from backend.app.graph.actor import StoreActor
 from backend.app.graph.schema import HOUSEHOLD_CONSTRAINTS, apply_schema
+from backend.app.llm import client
 from backend.app.llm.client import CallLog, get_llm, load_prompt
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,6 +125,20 @@ def judge(right: list[dict], got: dict) -> str:
     return "ignored" if any(a["kind"] not in ("question", "other") for a in right) else "asked"
 
 
+class Kept:
+    """The model, or the answer it gave to this message in an earlier run."""
+
+    def __init__(self, llm, answer: dict | None) -> None:
+        self.llm, self.answer = llm, answer
+        self.provider, self.model = llm.provider, llm.model
+
+    async def complete_json(self, *, schema, **kwargs):
+        if self.answer is None:
+            read = await self.llm.complete_json(schema=schema, **kwargs)
+            self.answer = read.model_dump()
+        return schema(**self.answer)
+
+
 async def read_family(family, settings, cache_file, limit, only):
     embedder = get_embedder(settings)
     llm = get_llm(settings, CallLog(10_000))
@@ -130,9 +146,9 @@ async def read_family(family, settings, cache_file, limit, only):
     if cache_file.exists():
         for line in cache_file.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
-            cache[row["id"]] = row["got"]
+            cache[row["id"]] = row["answer"]
     messages = [m for m in family["messages"] if only is None or m["id"] in only]
-    todo = [m for m in messages if m["id"] not in cache]
+    results = {}
     gate, lock = asyncio.Semaphore(limit), asyncio.Lock()
     with tempfile.TemporaryDirectory(dir=cache_file.parent, ignore_cleanup_errors=True) as folder:
         store = StoreActor(Path(folder) / "household")
@@ -141,11 +157,12 @@ async def read_family(family, settings, cache_file, limit, only):
             await build(store, family, embedder)
 
             async def one(message):
+                kept = Kept(llm, cache.get(message["id"]))
                 async with gate:
                     read = await reader.understand(
                         store,
                         embedder,
-                        llm,
+                        kept,
                         message["text"],
                         today=date.fromisoformat(family["today"]),
                         reporter=message["from"],
@@ -156,26 +173,28 @@ async def read_family(family, settings, cache_file, limit, only):
                     got |= {"kind": change.kind, "event": read.match.commitment_id}
                     for key, value in (("start", change.new_start), ("end", change.new_end)):
                         got[key] = f"{value.astimezone(ZONE):%H:%M}" if value else None
-                async with lock:
-                    cache[message["id"]] = got
-                    with cache_file.open("a", encoding="utf-8") as out:
-                        out.write(json.dumps({"id": message["id"], "got": got}) + "\n")
+                results[message["id"]] = got
+                if message["id"] not in cache:
+                    async with lock:
+                        with cache_file.open("a", encoding="utf-8") as out:
+                            row = {"id": message["id"], "answer": kept.answer}
+                            out.write(json.dumps(row) + "\n")
 
-            results = await asyncio.gather(*(one(m) for m in todo), return_exceptions=True)
+            done = await asyncio.gather(*(one(m) for m in messages), return_exceptions=True)
         finally:
             await store.close()
-    errors = Counter(type(r).__name__ for r in results if isinstance(r, Exception))
+    errors = Counter(type(r).__name__ for r in done if isinstance(r, Exception))
     if errors:
         print(f"{family['family']}: not answered {dict(errors)}", flush=True)
     return [
         {
             **m,
             "family": family["family"],
-            "got": cache[m["id"]],
-            "outcome": judge(m["right"], cache[m["id"]]),
+            "got": results[m["id"]],
+            "outcome": judge(m["right"], results[m["id"]]),
         }
         for m in messages
-        if m["id"] in cache
+        if m["id"] in results
     ]
 
 
@@ -202,13 +221,16 @@ def summary(rows: list[dict]) -> str:
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=("nvidia", "groq", "gemini"), required=True)
+    parser.add_argument("--model", default="", help="another model than the provider's default")
     parser.add_argument("--split", choices=("dev", "test"), required=True)
     parser.add_argument("--set", type=Path, default=SET)
     parser.add_argument("--out", type=Path, default=ROOT / ".scratch/understanding")
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--misses", action="store_true", help="print what was not right (dev only)")
     args = parser.parse_args()
-    settings = Settings(llm_provider=args.provider, llm_model="", embeddings="mock")
+    # Nobody is waiting here, so sit out a per-minute limit; a daily one still stops at once.
+    client.LLM_MAX_WAIT_S = 65.0
+    settings = Settings(llm_provider=args.provider, llm_model=args.model, embeddings="mock")
     prompt = hashlib.sha256(load_prompt("understand").encode()).hexdigest()[:8]
     args.out.mkdir(parents=True, exist_ok=True)
     split = json.loads((args.set / "split.json").read_text(encoding="utf-8"))
@@ -223,12 +245,13 @@ async def main():
         if only:
             cache = (
                 args.out
-                / f"{settings.effective_model.replace('/', '_')}-{prompt}-{family['family']}.jsonl"
+                / f"answers-{settings.effective_model.replace('/', '_')}-{prompt}-{family['family']}.jsonl"
             )
             rows += await read_family(family, settings, cache, args.parallel, only)
             print(f"{family['family']}: {len(rows)} so far", flush=True)
     print(f"\n{args.split}, {settings.effective_model}, prompt {prompt}\n\n{summary(rows)}")
-    (args.out / f"{args.split}-{prompt}.json").write_text(
+    model = settings.effective_model.replace("/", "_")
+    (args.out / f"{args.split}-{model}-{prompt}.json").write_text(
         json.dumps(rows, indent=1), encoding="utf-8"
     )
     if args.misses and args.split == "dev":

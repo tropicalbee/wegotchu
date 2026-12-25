@@ -2,6 +2,7 @@ import asyncio
 import pathlib
 from datetime import date, datetime
 
+import pytest
 import yaml
 from backend.app.agents import baseline as baseline_module
 from backend.app.agents.baseline import flat_calendar_text, load_day_rows, run_baseline
@@ -256,5 +257,64 @@ def test_baseline_unknown_commitment_is_invalid(seed_demo):
             plan = (await run_baseline(demo.ctx, DEMO)).plans[0]
             assert not plan.sandbox.valid and plan.rejected_for == "invalid"
             assert any("missing-id" in v.message for v in plan.sandbox.violations)
+
+    asyncio.run(scenario())
+
+
+class Answers:
+    """The practice model, with a fixed answer from the plain assistant."""
+
+    def __init__(self, delegate, changes):
+        self.delegate, self.changes = delegate, changes
+        self.provider, self.model = delegate.provider, delegate.model
+
+    async def complete_json(self, **kwargs):
+        if kwargs["purpose"] == "baseline_plan":
+            return kwargs["schema"].model_validate({"changes": self.changes, "explanation": "x"})
+        return await self.delegate.complete_json(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "text, title, change",
+    [
+        ("Emma's gym is cancelled", "Gym", {"kind": "drop"}),
+        # The offset is a guess: the assistant only sees clock times.
+        (
+            "Sophie's school pickup is moved to 17:00",
+            "Sophie school pickup",
+            {
+                "kind": "move",
+                "new_start": "2026-12-15T17:00:00Z",
+                "new_end": "2026-12-15T17:15:00Z",
+            },
+        ),
+    ],
+)
+def test_repeating_what_the_family_said_is_no_mistake(seed_demo, text, title, change):
+    async def scenario():
+        async with seed_demo() as demo:
+            rows = await load_day_rows(demo.household, DAY)
+            cid = next(r["id"] for r in rows if r["title"] == title)
+            demo.ctx.llm = Answers(demo.ctx.llm, [{**change, "commitment_id": cid}])
+            assert (await run_baseline(demo.ctx, text)).plans == []
+
+    asyncio.run(scenario())
+
+
+def test_the_assistants_times_are_the_familys_clock(seed_demo):
+    async def scenario():
+        async with seed_demo() as demo:
+            rows = await load_day_rows(demo.household, DAY)
+            gym = next(r["id"] for r in rows if r["title"] == "Gym")
+            move = {
+                "kind": "move",
+                "commitment_id": gym,
+                "new_start": "2026-12-15T19:00:00Z",
+                "new_end": "2026-12-15T20:00:00-05:00",
+            }
+            demo.ctx.llm = Answers(demo.ctx.llm, [move])
+            (plan,) = (await run_baseline(demo.ctx, DEMO)).plans
+            assert plan.changes[0].new_start.isoformat() == "2026-12-15T19:00:00-08:00"
+            assert plan.changes[0].new_end.isoformat() == "2026-12-15T20:00:00-08:00"
 
     asyncio.run(scenario())

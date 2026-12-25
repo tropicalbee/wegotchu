@@ -346,6 +346,88 @@ def test_a_carer_who_is_ill_leaves_their_event_needing_someone(household_store):
     assert result.match.change.kind == "cover"
 
 
+@pytest.mark.parametrize("change, still", [("cover", None), ("cancel", True), ("cancel", False)])
+@pytest.mark.parametrize(
+    "text, reporter, title, covers",
+    [
+        # Whoever does it says they cannot: the words decide, also when the model hesitates.
+        ("I can't take mom to the clinic today", "william", RIDE, True),
+        ("ugh. cant do the pickup, sorry", "sarah", PICKUP, True),
+        ("the car is dead so I won't be able to do it", "william", RIDE, True),
+        ("my car won't start, cant take her", "william", RIDE, True),
+        # The words also name a reason it may be off, or someone else who cannot: ask.
+        ("train cancelled, I can't make it to the pickup", "sarah", PICKUP, False),
+        ("I have a fever and can't come", "sarah", PICKUP, False),
+        ("she can't go", "william", RIDE, False),
+        ("mum is so tired, can't go", "william", RIDE, False),
+        ("I can't believe this drive", "william", RIDE, False),
+        ("I can't, she doesn't need it any more", "william", RIDE, False),
+        # Not the one who does it.
+        ("I can't see how that works", "emma", PICKUP, False),
+    ],
+)
+def test_i_cannot_do_it_needs_someone_else(
+    household_store, text, reporter, title, covers, change, still
+):
+    llm = Live(title=title, change=change, still_happens=still)
+    result = read(household_store, llm, text, reporter)
+    if covers:
+        assert facts(result)[:3] == (title, "cover", reporter)
+    else:
+        assert result.kind == "unclear" and [c["change"] for c in result.choices] == [
+            "cancel",
+            "cover",
+        ]
+
+
+@pytest.mark.parametrize(
+    "text, reporter, kind",
+    [
+        ("Can someone get Sophie? I'm not going to make it", "sarah", "change"),
+        ("Can someone tell me when the pickup is?", "sarah", "question"),
+        ("I can't remember when the pickup is?", "sarah", "question"),
+        # Not the one who does it: only asking.
+        ("Can someone get Sophie?", "emma", "question"),
+    ],
+)
+def test_asking_for_someone_hands_over_the_writers_own_job(household_store, text, reporter, kind):
+    result = read(household_store, Live("question", title=PICKUP), text, reporter)
+    assert result.kind == kind
+    if kind == "change":
+        assert facts(result)[:3] == (PICKUP, "cover", "sarah")
+
+
+def test_i_cannot_get_them_there_is_about_the_writers_own_drive(household_store):
+    llm = Live(title=CLINIC, change="cover", still_happens=True)
+    # The appointment itself names no driver; only the drive that belongs to it does.
+    setup = f"MATCH (:Commitment {{title: '{CLINIC}'}})-[r:REQUIRES|FOR]->() DELETE r"
+    text = "I can't get Ellie to the clinic"
+    result = read(household_store, llm, text, "william", setup=setup)
+    assert facts(result)[:3] == (RIDE, "cover", "william")
+
+
+def test_a_carer_who_cannot_come_never_calls_off_the_care(household_store):
+    # A nanny's hours: nobody is named on the event, and it is the carer's own.
+    setup = (
+        "MATCH (p:Person {id: 'emma'}) MATCH (p)-[:ATTENDS]->(c:Commitment {title: 'Gym'}) "
+        "SET c.title = 'Emma with the kids' CREATE (c)-[:REQUIRES {capability: 'supervisor'}]->(p)"
+    )
+    llm = Live(title="Emma with the kids", change="cover", still_happens=True)
+    result = read(household_store, llm, "I have to be at the hospital", "emma", setup=setup)
+    assert facts(result)[:3] == ("Emma with the kids", "cover", "emma")
+
+
+def test_the_person_it_is_for_calls_it_off_by_not_going(household_store):
+    # Ellie is the patient; that somebody has to drive does not make her the one who does it.
+    setup = (
+        "MATCH (p:Person {id: 'ellie'}), (c:Commitment {title: 'Clinic appointment'}) "
+        "CREATE (c)-[:REQUIRES {capability: 'driver'}]->(p)"
+    )
+    llm = Live(title=CLINIC, change="cancel", still_happens=False)
+    result = read(household_store, llm, "Can't make the clinic today", "ellie", setup=setup)
+    assert facts(result)[:2] == (CLINIC, "cancel")
+
+
 def test_a_later_day_is_too_far(household_store):
     assert read(household_store, Live("later_date"), "the 4th of January").kind == "too_far"
 
@@ -398,6 +480,11 @@ OFF = {"change": "cancel", "still_happens": False}
         ("her cancer scan, what a morning", "william", RIDE, False),
         ("I said yes to opening at the cinema", "william", PICKUP, False),
         ("I have a fever", "william", RIDE, False),
+        ("I have a fever", "sarah", PICKUP, False),
+        ("she refuses to go. I give up", "sarah", PICKUP, True),
+        ("no pick up today", "sarah", PICKUP, True),
+        ("no pickup from me today", "sarah", PICKUP, False),
+        ("they binned it", "sarah", PICKUP, True),
         ("Sophie has a fever", "sarah", PICKUP, True),
         ("not for me today", "emma", "Gym", True),
     ],

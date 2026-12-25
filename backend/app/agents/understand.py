@@ -42,12 +42,33 @@ CHOICES = (("cancel", "It\u2019s cancelled"), ("cover", "Someone else needs to d
 # A second reading by the model is no safety net: what somebody else needs is only called off
 # when the message itself says so.
 NOT_HAPPENING = re.compile(
-    r"\b(?:cancel\w*|called off|is off|it'?s off|off today|no school|closed|skip\w*"
+    r"\b(?:cancel\w*|called off|is off|it'?s off|off today|closed|skip\w*|binned|scrapped"
+    r"|no (?:school|class(?:es)?|lessons?|sessions?|practice|training|pick ?up)\b(?! from me)"
+    r"|refus\w* to go"
     r"|(?:don'?t|doesn'?t|do not|does not|no longer) need\w*|not needed"
     r"|(?:not|isn'?t) happening)\b",
     re.IGNORECASE,
 )
 SICK = re.compile(r"\b(?:sick|ill|fever|unwell)\b", re.IGNORECASE)
+# The writer, not the person it is for.
+SICK_ME = re.compile(
+    r"\bi(?:'m| am|'ve| have| feel| got|'ve got)\b[^.!?,;]*\b(?:sick|ill|fever|unwell)\b",
+    re.IGNORECASE,
+)
+_CANNOT = (
+    r"(?:(?:really|just|still|also|honestly|definitely)\s+)?"
+    r"(?:can'?t|cannot|can not|won'?t be able to|will not be able to|(?:am )?(?:unable|not able) to)\b"
+)
+_JOB = r"\s+(?:do|take|drive|get|grab|pick|collect|fetch|bring|drop|cover|watch|mind)\b"
+SOMEONE_ELSE = re.compile(rf"\bcan (?:someone|somebody|anyone){_JOB}", re.IGNORECASE)
+# "I can't", also with the "I" left out at the start of a sentence, or after a comma when a job
+# follows ("car broke, can't take him"); never "she can't" or "she is tired, can't go".
+I_CANNOT = re.compile(
+    rf"(?:(?:^|[.!?;:\n\u2013\u2014-])\s*|\b(?:i|sorry)\s+){_CANNOT}"
+    r"(?!\s+(?:believe|remember|recall|wait|tell|think|say|see|find|help)\b)"
+    rf"|,\s*{_CANNOT}{_JOB}|{SOMEONE_ELSE.pattern}",
+    re.IGNORECASE,
+)
 AM_PM = re.compile(r"\d\s*[ap]\.?m\b", re.IGNORECASE)
 PEOPLE = """
 MATCH (p:Person)
@@ -168,6 +189,15 @@ async def understand(
     )
     if reading.message == "later_date":
         return Understood(kind="too_far", detail=TOO_FAR)
+    if (
+        reading.message == "question"
+        and reading.event is not None
+        and 1 <= reading.event <= len(events)
+        and (asked := events[reading.event - 1])["owner_id"] == reporter
+        and asked["about"]
+        and SOMEONE_ELSE.search(text)
+    ):  # "can someone get her?" from the one who does it is no question
+        reading = reading.model_copy(update={"message": "change", "change": "cover"})
     if reading.message != "change":
         return await unclear() if about is not None else Understood(kind=reading.message)
     if event_day(text, today).too_far:
@@ -194,20 +224,32 @@ async def _gone(household, text, hit, reading: Reading, reporter, people) -> Und
     changed and whether the event still happens; when the two do not fit, ask."""
     edges = await household.read(COVER_EDGES, {"id": hit["id"]})
     for_ids = {e["for_id"] for e in edges} - {None}
-    needed = bool(for_ids or any(e["required"] or e["dependent"] for e in edges))
+    needed = bool(for_ids or any(e["required"] or e["dependent"] or e["support"] for e in edges))
+    # A sitter's own hours, say; needing a driver does not make a patient the one who does it.
+    carer = any(e["required"] == reporter and e["capability"] != "driver" for e in edges)
+    carer = carer and not any(p["dependent"] for p in people if p["id"] == reporter)
+    said = text.replace("\u2019", "'")
+    # Whoever does it says they cannot, which is no reason to think it is off.
+    does_it = {hit["owner_id"], *(e["support_owner"] for e in edges)}
+    cannot = reporter in does_it and bool(I_CANNOT.search(said))
+    sick, off = bool(SICK.search(said)), says_off(text)
     # Something only the writer attends: not going themselves calls it off.
     solo = (
         hit["owner_id"] == reporter
         and for_ids <= {reporter}
         and not any(e["dependent"] for e in edges)
     )
-    if solo or not needed:
+    called_off = reading.change == "cancel" and reading.still_happens is False
+    if not needed or (solo and not carer) or (solo and called_off and not cannot):
         return _changed(hit, None, CommitmentChange(kind="cancel"))
-    if reading.change == "cancel" and reading.still_happens is False:
+    if called_off and not cannot:
         dependents = {p["id"] for p in people if p["dependent"]}
-        if says_off(text) or (SICK.search(text) and dependents & {hit["owner_id"], *for_ids}):
+        theirs = sick and not SICK_ME.search(said) and dependents & {hit["owner_id"], *for_ids}
+        if off or theirs:
             return _changed(hit, None, CommitmentChange(kind="cancel"))
-    if reading.change == "cover" and reading.still_happens is True:
+    if (cannot and not off and not sick) or (
+        reading.change == "cover" and reading.still_happens is True
+    ):
         cover = await _cover(household, text, hit, reporter)
         return None if cover is None else _changed(*cover, CommitmentChange(kind="cover"))
     return Understood(

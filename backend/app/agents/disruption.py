@@ -53,10 +53,10 @@ RETURN c.id AS id, p.id AS person
 COVER_EDGES = """
 MATCH (c:Commitment {id: $id})
 OPTIONAL MATCH (c)-[:FOR]->(f:Person)
-OPTIONAL MATCH (c)-[:REQUIRES]->(r:Person)
+OPTIONAL MATCH (c)-[q:REQUIRES]->(r:Person)
 OPTIONAL MATCH (d:Commitment)-[:DEPENDS_ON]->(c)
 OPTIONAL MATCH (c)-[:DEPENDS_ON]->(s:Commitment)
-RETURN f.id AS for_id, r.id AS required, d.id AS dependent, s.id AS support,
+RETURN f.id AS for_id, r.id AS required, q.capability AS capability, d.id AS dependent, s.id AS support,
        s.owner_id AS support_owner
 """
 CANNOT = re.compile(
@@ -351,11 +351,16 @@ async def _cover(household, text: str, hit: dict, reporter: str | None) -> tuple
     for_ids = {e["for_id"] for e in edges} - {None}
     holders = {hit["owner_id"], *(e["required"] for e in edges)} - {None}
     people = await household.read("MATCH (p:Person) RETURN p.id AS id, p.name AS name")
+    owner = hit["owner_id"]
     named = _named(people, text) - for_ids
     if reporter in holders:
         dropper = reporter
-    elif named:
-        dropper = min(named & holders or named)
+    elif named & holders - {owner}:
+        dropper = min(named & holders - {owner})
+    elif named <= {owner} and reporter in {e["support_owner"] for e in edges} - {None}:
+        dropper = reporter  # their own drive to it
+    elif named and owner not in named:
+        dropper = min(named)
     else:
         dropper = hit["owner_id"]
     if dropper != hit["owner_id"]:

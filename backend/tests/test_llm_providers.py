@@ -188,12 +188,15 @@ def test_rate_limit_and_outage_are_retried_after_the_asked_wait(monkeypatch):
         [
             httpx.Response(429, json={"error": {"message": "Please try again in 6.9s."}}),
             httpx.Response(503, json={"error": {"message": "busy"}}),
+            # Gemini's shape: a list, and "retry in".
+            httpx.Response(429, json=[{"error": {"message": "Please retry in 20.877565622s."}}]),
             httpx.Response(200, json=completion('{"value": 3}')),
         ]
     )
     llm, _ = make(lambda request: next(replies))
     assert ask(llm) == Answer(value=3)
-    assert waits[0] == pytest.approx(6.9, abs=0.5) and len(waits) == 2
+    assert waits[0] == pytest.approx(6.9, abs=0.5) and len(waits) == 3
+    assert waits[2] == pytest.approx(20.9, abs=0.5)
 
 
 def test_rate_limit_gives_up_after_bounded_retries(monkeypatch):

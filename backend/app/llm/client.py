@@ -126,6 +126,10 @@ def _retry_wait(exc: Exception, attempt: int) -> float | None:
     """
     response = getattr(exc, "response", None)
     header = response.headers.get("retry-after") if response is not None else None
+    # Gemini's error is a list, which the SDK leaves out of str(exc).
+    body = response.text if response is not None else str(exc)
+    if "PerDay" in body:  # Gemini can name a short wait for a limit that lasts all day
+        return None
     asked = None
     if header:
         try:
@@ -133,7 +137,9 @@ def _retry_wait(exc: Exception, attempt: int) -> float | None:
         except ValueError:
             pass
     if asked is None:
-        said = re.search(r"try again in ((?:[0-9.]+(?:ms|h|m|s))+|[0-9.]+ (?:ms|s))", str(exc))
+        said = re.search(
+            r"(?:try again|retry) in ((?:[0-9.]+(?:ms|h|m|s))+|[0-9.]+ (?:ms|s))", body
+        )
         if said:
             units = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
             parts = re.findall(r"([0-9.]+) ?(ms|h|m|s)", said[1])

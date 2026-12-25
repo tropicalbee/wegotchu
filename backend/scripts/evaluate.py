@@ -20,6 +20,7 @@ from backend.app.graph.household import build_household
 from backend.app.graph.private import PrivateStore, build_private
 from backend.app.graph.vault import KeyRing
 from backend.app.ingest.seed import load_seed
+from backend.app.llm import client
 from backend.app.llm.client import CallLog, get_llm
 from backend.app.planning.cascade import find_cascade, followed_flexibility, new_violations
 from backend.app.planning.models import PlanChange
@@ -201,6 +202,8 @@ async def main():
     targets = [args.out / "evaluation-results.json", args.out / "EVALUATION.md"]
     if any(path.exists() for path in targets) or args.stores.exists():
         raise FileExistsError("evaluation outputs or store directory already exist")
+    # Nobody is waiting here, so sit out a per-minute limit; a daily one still stops at once.
+    client.LLM_MAX_WAIT_S = 65.0
     settings = Settings(llm_provider=args.provider, llm_model="", embeddings=args.embeddings)
     # Fail before the expensive run if the provider is not configured.
     get_llm(settings, CallLog(settings.llm_max_calls_per_run))

@@ -107,6 +107,25 @@ def _extra_travel(subgraph, change: PlanChange) -> int:
     return travel.get((at.get(latest["id"]), at.get(target["id"])), 0)
 
 
+def _on_the_clock(change: PlanChange, zone) -> PlanChange:
+    """The assistant sees clock times without a zone, so any offset it adds is a guess."""
+    times = {"new_start": change.new_start, "new_end": change.new_end}
+    return change.model_copy(update={k: v.replace(tzinfo=zone) for k, v in times.items() if v})
+
+
+def _repeats(change: PlanChange, trigger: PlanChange, event: dict) -> bool:
+    """Whether a change only says again what the family reported."""
+    if change.commitment_id != trigger.commitment_id:
+        return False
+    if change.kind == "drop" or trigger.kind == "drop":
+        return change.kind == trigger.kind
+    if change.kind != "move" or trigger.kind not in ("move", "extend"):
+        return False
+    if change.new_start != (trigger.new_start or _dt(event["start"])):
+        return False
+    return trigger.kind == "move" or change.new_end == trigger.new_end
+
+
 def person_id(chosen: str, names: dict[str, str]) -> str:
     """The model may answer with an id ("emma") or the name it was shown ("Emma")."""
     if chosen in names:
@@ -176,7 +195,10 @@ async def run_baseline(
         schema=BaselinePlan,
         agent="baseline",
     )
-    changes = answer.changes or []
+    event = next(r for r in rows if r["id"] == match.commitment_id)
+    zone = _dt(event["start"]).tzinfo
+    changes = [_on_the_clock(c, zone) for c in answer.changes or []]
+    changes = [c for c in changes if not _repeats(c, trigger, event)]
     if not changes:
         result = RunResult(run_id=run_id, mode="baseline", match=match, breaks=[], plans=[])
         await write_run(

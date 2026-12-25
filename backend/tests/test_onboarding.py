@@ -15,7 +15,12 @@ from backend.tests.test_api import parse_sse, running, use_member
 from backend.tests.test_e2e import run_to_done
 from icalendar import Calendar, Event
 
-ZONE = "America/Los_Angeles"
+# Somewhere it is still morning, so that a plan for later today is never already too late.
+ZONE = next(
+    zone
+    for zone in ("America/Los_Angeles", "Europe/London", "Asia/Tokyo")
+    if datetime.now(ZoneInfo(zone)).hour < 12
+)
 
 
 def test_person_patch_scope_precedes_lookup(tmp_path):

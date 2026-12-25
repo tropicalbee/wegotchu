@@ -77,9 +77,11 @@ Every time, wegotchu also asks an ordinary AI the same question, giving it only 
 
 In the example household, the flat-calendar answer is "William picks up Sophie". The checks reject it: William is already driving Ellie, who can't drive, so it double-books him and leaves Sophie with nobody at 17:30. wegotchu's plan moves Ellie to the 16:30 slot only her helper knew about, passes every check, and does not ask Emma again.
 
-On fourteen situations with a real model (Gemini, 24 December 2026, one run each), wegotchu left a day that works in 12, and the plain assistant in 5. Ten of the fourteen had also been used to find faults, so take it as a check, not a benchmark. The table, the two misses and the limits are in [documentation/EVALUATION.md](documentation/EVALUATION.md).
+On fourteen situations with a real model (Gemini, 25 December 2026, one run each), wegotchu left a day that works in 12, and the plain assistant in 8. When somebody else had to take over a job, wegotchu solved four of six and the assistant none. These situations were also used to find faults, so take it as a check, not a benchmark.
 
-What this comparison is, and what it isn't: the baseline stands in for a simple calendar assistant. It sees what a shared calendar shows and answers with one person to cover. It cannot move an appointment, make several changes at once, ask anyone, or see private alternatives. So it shows what a family gets from a calendar app plus a chatbot today. It is not a controlled test of the graph alone, because wegotchu also has more ways to fix things.
+How well it understands a message depends on the model. On 131 messages kept aside for the test, Gemini's `gemini-3.5-flash-lite` read 83% correctly and a small NVIDIA model 68%. When it is unsure, wegotchu usually asks. The tables, the misses and the limits are in [documentation/EVALUATION.md](documentation/EVALUATION.md).
+
+What this comparison is, and what it isn't: the baseline stands in for a simple calendar assistant. It sees what a shared calendar shows and may hand over, move or drop up to three events. It cannot ask anyone, and it does not know travel times, who depends on whom, or private alternatives. So it shows what a family gets from a calendar app plus a chatbot today. It is not a controlled test of the graph alone, because wegotchu also has more ways to fix things.
 
 ## Quickstart
 
