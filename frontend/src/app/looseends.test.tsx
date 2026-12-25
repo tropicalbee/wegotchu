@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunIt } from "../landing/Sections";
 import { RecoveryCode } from "./Access";
@@ -43,6 +44,20 @@ describe("copyText", () => {
     render(element);
     fireEvent.click(screen.getByRole("button", { name }));
     expect(await screen.findByText(COPY_FAILED)).toBeTruthy();
+  });
+});
+
+describe("the landing commands", () => {
+  it("are the ones the README's quickstart gives", () => {
+    const quickstart = readFileSync("../README.md", "utf8").split("## Quickstart")[1].split("### Using a real AI model")[0];
+    const documented = quickstart.split(/\r?\n/).map((line) => line.replace(/\s+#.*$/, "").trim());
+    render(<RunIt />);
+    for (const tab of ["Set up", "Start the backend", "Start the web app"]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      const shown = [...document.querySelectorAll("pre > span")].map((line) => line.textContent!.replace(/^\$ /, "").trim());
+      expect(shown.length).toBeGreaterThan(0);
+      for (const command of shown) expect(documented).toContain(command);
+    }
   });
 });
 

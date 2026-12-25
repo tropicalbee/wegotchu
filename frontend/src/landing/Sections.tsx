@@ -127,7 +127,16 @@ export function Privacy() {
 }
 
 const COMMANDS = [
-  { tab: "Run the demo", lines: ["make setup", "make demo"] },
+  {
+    tab: "Set up",
+    lines: [
+      "git clone https://github.com/tropicalbee/wegotchu.git && cd wegotchu",
+      "python3 tasks.py setup",
+      "cd frontend && npm install && cd ..",
+    ],
+  },
+  { tab: "Start the backend", lines: ["backend/.venv/bin/python tasks.py demo"] },
+  { tab: "Start the web app", lines: ["cd frontend && npm run dev"] },
   { tab: "Your Claude (MCP)", lines: ["relate serve --mcp stdio --database relate-data/household --read-only=live"] },
   {
     tab: "CLI query",
@@ -155,8 +164,8 @@ export function RunIt() {
     <section id="run-it" aria-labelledby="run-title-2" className="scroll-mt-20 pt-16 pb-24">
       <Heading
         id="run-title-2"
-        title="Run it in two commands."
-        rest="No accounts, no API keys. The demo household ships with the repo."
+        title="Run it on your computer."
+        rest="No accounts, no API keys. Set up once, then use two terminals."
       />
       <div className="mt-12 max-w-[56rem] overflow-hidden rounded-xl border border-line bg-window">
         <div className="flex items-center justify-between gap-2 border-b border-line pr-2 pl-1">
@@ -207,7 +216,7 @@ export function RunIt() {
         {failed && <p role="alert" className="px-4 pb-3 text-[0.875rem] text-ink-2">{COPY_FAILED}</p>}
       </div>
       <p className="mt-4 text-[0.875rem] text-ink-3">
-        Live agents are optional: set LLM_PROVIDER to nvidia, groq or gemini and add your key in .env.
+        These are for macOS and Linux; the README has the Windows ones. Live agents are optional: set LLM_PROVIDER to nvidia, groq or gemini and add your key in .env.
       </p>
     </section>
   );
